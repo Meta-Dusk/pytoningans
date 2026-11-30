@@ -94,7 +94,7 @@ class StatsOverlayItem(QGraphicsItem):
         painter.setPen(_TEXT_COLOR)
         painter.drawText(
             QRectF(x, 7, _WIDTH - x * 2, 12),
-            Qt.AlignmentFlag.AlignLeft, "SYSTEM STATS"
+            Qt.AlignmentFlag.AlignCenter, "SYSTEM STATS"
         )
 
         # FPS row
@@ -103,7 +103,7 @@ class StatsOverlayItem(QGraphicsItem):
         fps_str: str = f"{fps:.1f} FPS"
         painter.drawText(
             QRectF(x, 20, _WIDTH - x * 2, 18),
-            Qt.AlignmentFlag.AlignLeft, fps_str
+            Qt.AlignmentFlag.AlignCenter, fps_str
         )
 
         # Entity row
@@ -111,7 +111,7 @@ class StatsOverlayItem(QGraphicsItem):
         painter.setPen(_TEXT_COLOR)
         painter.drawText(
             QRectF(x, 42, _WIDTH - x * 2, 14),
-            Qt.AlignmentFlag.AlignLeft,
+            Qt.AlignmentFlag.AlignCenter,
             f"Entities: {entities}",
         )
 
