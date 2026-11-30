@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Protocol, Union, runtime_checkable
+from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable
 from ...types import IGraphicsItem
 
 if TYPE_CHECKING:
     from ...components import IComponent
     from ..core import IWorld, IModInfo
-    from ...types import EntityState, IRect, ItemState, StructureState, Pos2D
+    from ...types import AnimationName, IRect, Pos2D, StateName
 
 
 @runtime_checkable
@@ -34,8 +34,17 @@ class IBaseEntity(IGraphicsItem, Protocol):
         ...
 
     @state.setter
-    def state(self, value: Union[str, EntityState, StructureState, ItemState]) -> None:
+    def state(self, value: StateName) -> None:
         """Transitions the entity to a new state, updating animation and callbacks."""
+        ...
+
+    @property
+    def animation(self) -> Optional[str]:
+        """Returns the active visual animation override, or None if using the state's mapped animation."""
+        ...
+
+    def play_animation(self, anim_name: Optional[AnimationName]) -> None:
+        """Plays a named visual animation independently of the entity's logical state. Pass None to clear."""
         ...
     
     @property

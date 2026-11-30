@@ -8,15 +8,13 @@ from PySide6.QtWidgets import (
 from PySide6.QtGui import QPixmap
 from PySide6.QtCore import Qt, QPoint, QRect
 
-from pytoningans.core.constants import (
-    AnimationMeta, EntityType, StructureState, EntityState, ItemState
-)
+from pytoningans.core.constants import AnimationMeta, EntityType
 from ...components import CollapsibleSection, create_info_label, VerticalResizeHandle
 from ..base_panel import BasePanel
 from .canvas import PhysicsCanvas
 
 if TYPE_CHECKING:
-    from pytoningans.ui.mod_editor.controller import ModEditorController
+    from ...controller import ModEditorController
 
 
 class PhysicsPanel(BasePanel):
@@ -269,18 +267,10 @@ class PhysicsPanel(BasePanel):
         self.state_combo.blockSignals(True)
         self.state_combo.clear()
         
-        if self.controller.manager.entity_type == EntityType.STRUCTURE.value:
-            state_enum = StructureState
-        elif self.controller.manager.entity_type == EntityType.ITEM.value:
-            state_enum = ItemState
-        else:
-            state_enum = EntityState
-        
         target_idx: int = 0
-        for i, state in enumerate(state_enum):
-            state_val: str = str(state.value)
-            self.state_combo.addItem(state_val.capitalize(), userData=state_val)
-            if current_selection and state_val == current_selection:
+        for i, anim_name in enumerate(self.controller.manager.animations.keys()):
+            self.state_combo.addItem(anim_name, userData=anim_name)
+            if current_selection and anim_name == current_selection:
                 target_idx = i
                 
         if self.state_combo.count() > 0:

@@ -5,11 +5,12 @@ from .constants import (
     EntityState, BehaviorType, AnimationMeta, AttackType, DeathAnimation, EntityType
 )
 
-CURRENT_CONFIG_VERSION = 10
+CURRENT_CONFIG_VERSION = 11
 
 @dataclass(slots=True, kw_only=True)
 class BehaviorConfig:
     type: str = BehaviorType.NEUTRAL
+    can_drag: bool = True
     can_fly: bool = False
     can_climb_walls: bool = False
     can_move_windows: bool = False
@@ -66,8 +67,12 @@ class ModConfig:
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
     animations: dict[str, AnimationMeta] = field(
         default_factory=lambda: {
-            state.value: AnimationMeta(row=i, start_frame=0, end_frame=3) 
-            for i, state in enumerate(EntityState)
+            "idle": AnimationMeta(row=0, start_frame=0, end_frame=3)
+        }
+    )
+    state_animations: dict[str, str] = field(
+        default_factory=lambda: {
+            EntityState.IDLE.value: "idle"
         }
     )
     dialogue: DialogueConfig = field(default_factory=DialogueConfig)

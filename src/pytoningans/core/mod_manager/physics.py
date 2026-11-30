@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Optional, Any
 from PySide6.QtCore import QPoint, QRect
 
 from ..constants import EntityType, ItemState
+from .config_io import resolve_animation_meta
 
 if TYPE_CHECKING:
     from ..constants import AnimationMeta
@@ -16,9 +17,18 @@ def get_frame_physics(
     tick_index: int,
     is_static: bool = False,
     entity_type: str = EntityType.ENTITY,
+    *,
+    state_animations: Optional[dict[str, str]] = None,
+    anim_override: Optional[str] = None,
 ) -> tuple[QPoint, QRect]:
     """Returns the (Anchor Point, Hitbox Rect) for the current frame."""
-    anim_meta: Optional[AnimationMeta] = animations.get(state)
+    anim_meta: Optional[AnimationMeta] = resolve_animation_meta(
+        animations,
+        state_animations,
+        state,
+        anim_override=anim_override,
+        fallback_first_frame=not is_static,
+    )
     if is_static:
         if anim_meta is None:
             anim_meta = (
@@ -116,9 +126,18 @@ def get_frame_hold_point(
     tick_index: int,
     is_static: bool = False,
     entity_type: str = EntityType.ENTITY,
+    *,
+    state_animations: Optional[dict[str, str]] = None,
+    anim_override: Optional[str] = None,
 ) -> Optional[QPoint]:
     """Returns the custom Item Hold Anchor Point for the current frame if configured, or None."""
-    anim_meta: Optional[AnimationMeta] = animations.get(state)
+    anim_meta: Optional[AnimationMeta] = resolve_animation_meta(
+        animations,
+        state_animations,
+        state,
+        anim_override=anim_override,
+        fallback_first_frame=False,
+    )
     if is_static:
         if anim_meta is None:
             anim_meta = (

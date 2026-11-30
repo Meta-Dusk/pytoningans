@@ -474,6 +474,7 @@ class ModCreationDialog(QDialog):
         selected_data: str = self.type_combo.currentData()
         is_static: bool = selected_data in ("static_item", "static_structure")
         entity_type: EntityType
+        state_animations: dict[str, str]
 
         if selected_data in ("static_item", "animated_item", EntityType.ITEM):
             entity_type = EntityType.ITEM
@@ -487,19 +488,24 @@ class ModCreationDialog(QDialog):
 
         if is_static:
             animations = {
-                state.value: AnimationMeta(row=0, start_frame=0, end_frame=0, loop=True)
-                for state in state_enum
+                "idle": AnimationMeta(
+                    row=0,
+                    start_frame=0,
+                    end_frame=0,
+                    loop=True
+                )
             }
+            state_animations = {state.value: "idle" for state in state_enum}
         else:
             animations = {
-                state.value: AnimationMeta(
-                    row=min(i, max(0, rows - 1)),
+                "idle": AnimationMeta(
+                    row=0,
                     start_frame=0,
                     end_frame=max(0, cols - 1),
                     loop=True,
                 )
-                for i, state in enumerate(state_enum)
             }
+            state_animations = {state_enum.IDLE.value: "idle"}
 
         new_config = ModConfig(
             name=display_name,
@@ -508,6 +514,7 @@ class ModCreationDialog(QDialog):
             columns=cols,
             rows=rows,
             animations=animations,
+            state_animations=state_animations,
         )
 
         config_dict = new_config.to_dict()

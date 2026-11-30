@@ -10,6 +10,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QPixmap
     from ..entity import BaseEntity, BaseItem
     from ..entity.indicators import DebugHitboxOverlayItem
+    from ..mod_manager import ModManager
 
 type _EntityTransforms = tuple[int, bool, int]
 
@@ -27,6 +28,7 @@ class AnimationSystem(QObject):
     def __init__(self, entity: Optional[BaseEntity] = None) -> None:
         super().__init__()
         self.entity: Optional[BaseEntity] = entity
+        self.animation_override: Optional[str] = None
         self.current_frame: int = 0
         self.time_since_last_frame: int = 0
         self._last_anchor: Optional[QPoint] = None
@@ -34,8 +36,23 @@ class AnimationSystem(QObject):
         
         self._update_frame(advance=False)
 
+    def play_animation(self, anim_name: Optional[str]) -> None:
+        """
+        Plays a named visual animation independently of the entity's logical state.
+        Pass `None` to clear.
+        """
+        normalized: Optional[str] = str(anim_name) if anim_name else None
+        if self.animation_override == normalized:
+            return
+        self.animation_override = normalized
+        self.current_frame = 0
+        self.time_since_last_frame = 0
+        self._update_frame(advance=False)
+
     def refresh_frame(self) -> None:
-        """Re-applies transforms (facing_left, rotation) to the current frame without advancing."""
+        """
+        Re-applies transforms (facing_left, rotation) to the current frame without advancing.
+        """
         self._update_frame(advance=False)
 
     def update(self, dt: int) -> None:
@@ -48,7 +65,9 @@ class AnimationSystem(QObject):
         if self.entity is None or self.entity.mod_manager is None:
             meta = None
         else:
-            meta = self.entity.mod_manager.animations.get(self.entity.state)
+            meta = self.entity.mod_manager.resolve_animation_meta(
+                self.entity.state, anim_override=self.animation_override
+            )
         if not meta: return
         
         frame_duration: int = 1000 // max(1, meta.fps)
@@ -59,24 +78,28 @@ class AnimationSystem(QObject):
             self._update_frame(advance=True)
 
     def has_state(self, state: str) -> bool:
-        """Returns True if the entity's mod defines an animation for the given state."""
+        """Returns True if the entity's mod defines or maps an animation for the given state."""
         if self.entity is None or self.entity.mod_manager is None:
             return False
-        return state in self.entity.mod_manager.animations
+        mm: ModManager = self.entity.mod_manager
+        return state in mm.state_animations or state in mm.animations
 
     def set_state(self, new_state: str) -> None:
         if self.entity is None: return
         if self.entity.state == new_state: return
         
         self.entity._state = new_state
+        self.animation_override = None
         self.current_frame = 0
         self.time_since_last_frame = 0
         self._update_frame(advance=False)
 
     def _update_frame(self, advance: bool = True) -> None:
         if self.entity is None or self.entity.mod_manager is None: return
-        meta: Optional[AnimationMeta] = self.entity.mod_manager.animations.get(self.entity.state)
-        if not meta: return
+        meta: Optional[AnimationMeta] = self.entity.mod_manager.resolve_animation_meta(
+            self.entity.state, anim_override=self.animation_override
+        )
+        if meta is None: return
         
         total_play_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1)
         
@@ -91,11 +114,15 @@ class AnimationSystem(QObject):
             else:
                 self.current_frame = min(self.current_frame, total_play_frames - 1)
 
-        frame: Optional[QPixmap] = self.entity.mod_manager.get_frame(self.entity.state, self.current_frame)
+        frame: Optional[QPixmap] = self.entity.mod_manager.get_frame(
+            self.entity.state, self.current_frame, anim_override=self.animation_override
+        )
         if frame is None: return
 
         # Physics Extraction
-        raw_anchor, current_hitbox = self.entity.mod_manager.get_frame_physics(self.entity.state, self.current_frame)
+        raw_anchor, current_hitbox = self.entity.mod_manager.get_frame_physics(
+            self.entity.state, self.current_frame, anim_override=self.animation_override
+        )
         ax, ay = raw_anchor.x(), raw_anchor.y()
         hw, hh = current_hitbox.width(), current_hitbox.height()
         hb_cx: float = current_hitbox.x() + hw / 2.0
@@ -189,7 +216,9 @@ class AnimationSystem(QObject):
                 hw, hh,
             )
         else:
-            mapped_hb: QRect = transform.mapRect(QRect(int(current_hitbox.x()), int(current_hitbox.y()), hw, hh))
+            mapped_hb: QRect = transform.mapRect(
+                QRect(int(current_hitbox.x()), int(current_hitbox.y()), hw, hh)
+            )
             final_hbx: int = mapped_hb.x() - mapped_rect.x()
             final_hby: int = mapped_hb.y() - mapped_rect.y()
             current_hitbox = QRect(final_hbx, final_hby, mapped_hb.width(), mapped_hb.height())
@@ -211,7 +240,7 @@ class AnimationSystem(QObject):
 
         # Item Hold Anchor Extraction and Transformation
         raw_hold: Optional[QPoint] = self.entity.mod_manager.get_frame_hold_point(
-            self.entity.state, self.current_frame
+            self.entity.state, self.current_frame, anim_override=self.animation_override
         )
         if raw_hold is not None:
             final_hold_pt: QPoint = transform.map(raw_hold)

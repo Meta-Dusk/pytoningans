@@ -24,7 +24,6 @@ but around medium effort required.
 - [P3.5] Add animation triggers (to call the event attached to it).
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Optional Audio Systems.
-- [P2] Update the config to be a lot more flexible; instead of hardcoding states, make it support dynamic states, such as making it of type `str | Literal` instead (make sure to add a new supporting class for this, or just update the existing one).
 - [P4] Add "Disable AI" toggle in entity context menu for living entities; which just makes them basically just stand still and not do anything.
 
 ### [P6] Immersive Conversations Modpack
@@ -43,6 +42,7 @@ but around medium effort required.
 
 - [P2] Make sure to bundle a modpack as sample content when installing offline.
 - [P2] Fix the `pack.json` modpack manifest, as it lacks fields.
+- [P1.5] Fix issue with world overlays blocking mouse cursors from opening the taskbar when an application is maximized in the main monitor.
 
 ## Main Features
 
@@ -55,3 +55,4 @@ but around medium effort required.
 - [P4] Fix the interactive cropping feature, since it kinda doesn't work that well.
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
 - [P4] Make the sprite viewer universal; wherein instead of having a separate manual animation frame viewer for the physics tab, just make it act like an overlay with toggles, and add a manual mode for to keep the functionality of it instead.
+- [P1] Make the live view reset everytime the "expand" button gets toggled.

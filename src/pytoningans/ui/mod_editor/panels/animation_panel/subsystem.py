@@ -3,7 +3,7 @@ from __future__ import annotations
 import copy
 from typing import Optional, TYPE_CHECKING
 
-from PySide6.QtWidgets import QLabel, QMessageBox
+from PySide6.QtWidgets import QComboBox, QInputDialog, QLabel, QMessageBox
 from PySide6.QtCore import QTimer, QRect
 
 from pytoningans.core.constants import (
@@ -15,6 +15,7 @@ from .settings_panel import GridSettingsPanel, DebugSettingsPanel
 from .state_panel import StateConfigPanel
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QFormLayout
     from pytoningans.ui.mod_editor.controller import ModEditorController
 
 
@@ -98,6 +99,9 @@ class AnimationSubsystem(BasePanel):
         self.rows_spin.valueChanged.connect(self._on_global_edited)
         
         self.state_combo.currentIndexChanged.connect(self._on_state_changed)
+        self.state_panel.add_anim_btn.clicked.connect(self._on_add_animation)
+        self.state_panel.rename_anim_btn.clicked.connect(self._on_rename_animation)
+        self.state_panel.delete_anim_btn.clicked.connect(self._on_delete_animation)
         self.copy_btn.clicked.connect(self._on_copy)
         self.paste_btn.clicked.connect(self._on_paste)
         self.swap_btn.clicked.connect(self._on_swap)
@@ -131,8 +135,10 @@ class AnimationSubsystem(BasePanel):
 
     def _refresh_state_dropdown(self, selected_state: Optional[str] = None) -> None:
         # Determine previous selection as a raw string
-        prev_data = self.state_combo.currentData()
-        current_selection: Optional[str] = selected_state or (str(prev_data) if prev_data else None)
+        prev_data: Optional[str] = self.state_combo.currentData()
+        current_selection: Optional[str] = (
+            selected_state or (prev_data if prev_data is not None else None)
+        )
 
         self.state_combo.blockSignals(True)
         self.state_combo.clear()
@@ -140,41 +146,131 @@ class AnimationSubsystem(BasePanel):
         self.swap_combo.blockSignals(True)
         self.swap_combo.clear()
 
-        if self.controller.manager.entity_type == EntityType.STRUCTURE:
-            state_enum = StructureState
-        elif self.controller.manager.entity_type == EntityType.ITEM:
-            state_enum = ItemState
-        else:
-            state_enum = EntityState
-
+        anim_names: list[str] = self.controller.get_animation_names()
         target_idx: int = 0
-        for i, state in enumerate(state_enum):
-            state_val: str = state.value
-            exists, row = self.controller.has_mapped_row(state_val)
+        for i, anim_name in enumerate(anim_names):
+            exists, row = self.controller.has_mapped_row(anim_name)
             display_name: str = (
-                f"{state_val.capitalize()} [{'Row ' + str(row) if exists else 'Unmapped'}]"
+                f"{anim_name} [{'Row ' + str(row) if exists else 'Unmapped'}]"
             )
             
-            # Store pure string keys in both combo boxes
-            self.state_combo.addItem(display_name, userData=state_val)
-            self.swap_combo.addItem(state_val.capitalize(), userData=state_val)
+            self.state_combo.addItem(display_name, userData=anim_name)
+            self.swap_combo.addItem(anim_name, userData=anim_name)
                 
-            if current_selection and state_val == current_selection:
+            if current_selection and anim_name == current_selection:
                 target_idx = i
 
         if self.state_combo.count() > 0:
             self.state_combo.setCurrentIndex(target_idx)
             
         if self.swap_combo.count() > 0:
-            # Set swap_combo to a different item by default if possible
-            swap_idx = 1 if self.swap_combo.count() > 1 else 0
+            swap_idx: int = 1 if self.swap_combo.count() > 1 else 0
             self.swap_combo.setCurrentIndex(swap_idx)
 
+        self.state_panel.delete_anim_btn.setEnabled(len(anim_names) > 1)
         self.state_combo.blockSignals(False)
         self.swap_combo.blockSignals(False)
 
-        # Explicitly reload the data for the active selection
+        self.refresh_state_mappings()
         self._on_state_changed()
+
+    def refresh_state_mappings(self, *_) -> None:
+        """Rebuilds the State -> Animation mapping dropdowns for the current entity type."""
+        form: QFormLayout = self.state_panel.mapping_form
+        while form.rowCount() > 0:
+            form.removeRow(0)
+        self.state_panel.state_mapping_combos.clear()
+
+        entity_type: str = self.controller.manager.entity_type
+        if entity_type == EntityType.STRUCTURE:
+            state_enum = StructureState
+        elif entity_type == EntityType.ITEM:
+            state_enum = ItemState
+        else:
+            state_enum = EntityState
+
+        anim_names: list[str] = self.controller.get_animation_names()
+        mappings: dict[str, str] = self.controller.get_state_animations()
+        can_drag: bool = self.controller.manager.can_drag
+
+        for state in state_enum:
+            state_val: str = state.value
+            combo = QComboBox()
+            combo.addItem("(None - Frame 0,0)", userData="")
+            for anim_name in anim_names:
+                combo.addItem(anim_name, userData=anim_name)
+
+            mapped_anim: str = mappings.get(state_val, "")
+            idx: int = combo.findData(mapped_anim)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+            label_text: str = f"{state_val.capitalize()}:"
+            if entity_type == EntityType.ENTITY:
+                if state_val == EntityState.DRAG and not can_drag:
+                    combo.setEnabled(False)
+                    combo.setToolTip(
+                        "Disabled because 'Allow Dragging' is unchecked in Behavior Stats."
+                    )
+                elif state_val == EntityState.CLICKED and can_drag:
+                    combo.setEnabled(False)
+                    combo.setToolTip(
+                        "Disabled while 'Allow Dragging' is enabled (dragging is prioritized on click)."
+                    )
+
+            combo.currentIndexChanged.connect(
+                lambda _, s=state_val, c=combo: self.controller.set_state_animation(s, c.currentData() or "")
+            )
+            self.state_panel.state_mapping_combos[state_val] = combo
+            form.addRow(label_text, combo)
+
+    def _on_add_animation(self) -> None:
+        name, ok = QInputDialog.getText(
+            self.state_panel, "New Animation Config", "Animation name (e.g. singing, walk):"
+        )
+        if not ok or not name.strip():
+            return
+        if not self.controller.add_animation(name):
+            QMessageBox.warning(
+                self.state_panel, "Invalid Name",
+                f"Animation '{name.strip()}' already exists or is invalid."
+            )
+            return
+        self._refresh_state_dropdown(selected_state=name.strip())
+
+    def _on_rename_animation(self) -> None:
+        old_name: Optional[str] = self.state_combo.currentData()
+        if not old_name:
+            return
+        new_name, ok = QInputDialog.getText(
+            self.state_panel, "Rename Animation", f"New name for '{old_name}':", text=old_name
+        )
+        if not ok or not new_name.strip() or new_name.strip() == old_name:
+            return
+        if not self.controller.rename_animation(old_name, new_name):
+            QMessageBox.warning(
+                self.state_panel, "Invalid Name",
+                f"Animation '{new_name.strip()}' already exists or is invalid."
+            )
+            return
+        self._refresh_state_dropdown(selected_state=new_name.strip())
+
+    def _on_delete_animation(self) -> None:
+        name: Optional[str] = self.state_combo.currentData()
+        if not name:
+            return
+        if len(self.controller.get_animation_names()) <= 1:
+            QMessageBox.warning(
+                self.state_panel, "Cannot Delete", "At least one animation config must remain."
+            )
+            return
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self.state_panel, "Delete Animation",
+            f"Delete animation '{name}'? Any states mapped to it will fall back to Frame 0,0.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            if self.controller.delete_animation(name):
+                self._refresh_state_dropdown()
 
     def _on_global_edited(self, *_) -> None:
         if self._is_updating_ui: return
@@ -256,7 +352,9 @@ class AnimationSubsystem(BasePanel):
         
         self._preview_frame += 1
         
-        anchor, hitbox = self.controller.manager.get_frame_physics(state, self._preview_frame)
+        anchor, hitbox = self.controller.manager.get_frame_physics(
+            state, self._preview_frame, anim_override=state
+        )
         self.preview_label.current_anchor = anchor
         self.preview_label.current_hitbox = hitbox
         self.preview_label.attack_range = self.controller.manager.attack_range

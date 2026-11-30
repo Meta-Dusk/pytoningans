@@ -232,6 +232,9 @@ class ModEditorWindow(QWidget):
         self.behavior_stats.attack_range_changed.connect(
             self.physics_panel.refresh_attack_range
         )
+        self.behavior_stats.can_drag_changed.connect(
+            self.anim_sys.refresh_state_mappings
+        )
     
     def _on_combo_index_changed(self, index: int) -> None:
         if index < 0: return
