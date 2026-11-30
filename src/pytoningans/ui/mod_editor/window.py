@@ -95,7 +95,10 @@ class ModEditorWindow(QWidget):
         self.structure_behavior = StructureBehaviorPanel(self.controller)
         self.item_behavior = ItemBehaviorPanel(self.controller)
         self.anim_sys = AnimationSubsystem(self.controller, self.sheet_info_label)
-        self.physics_panel = PhysicsPanel(self.controller)
+        self.anim_sys.preview_label.physics_editable = True
+        self.physics_panel = PhysicsPanel(
+            self.controller, preview_label=self.anim_sys.preview_label
+        )
         self.instance_names_panel = InstanceNamesPanel(self.controller)
         self.tags_panel = TagsPanel(self.controller)
         
@@ -235,7 +238,27 @@ class ModEditorWindow(QWidget):
         self.behavior_stats.can_drag_changed.connect(
             self.anim_sys.refresh_state_mappings
         )
+        self.anim_sys.active_animation_changed.connect(
+            self.physics_panel.set_active_animation
+        )
+        self.anim_sys.manual_frame_changed.connect(
+            self.physics_panel.set_active_frame
+        )
+        self.physics_panel.animation_selected.connect(
+            self.anim_sys.select_animation
+        )
+        self.physics_panel.frame_selected.connect(
+            self.anim_sys.set_manual_frame
+        )
+        self.physics_panel.section.btn.toggled.connect(
+            self._on_physics_section_toggled
+        )
     
+    def _on_physics_section_toggled(self, expanded: bool) -> None:
+        self.anim_sys.physics_overlay_check.setChecked(expanded)
+        if expanded:
+            self.physics_panel.load_data()
+
     def _on_combo_index_changed(self, index: int) -> None:
         if index < 0: return
         mod_folder: str = self.mod_combo.itemData(index)

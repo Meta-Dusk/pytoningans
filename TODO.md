@@ -54,5 +54,4 @@ but around medium effort required.
 - [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder.
 - [P4] Fix the interactive cropping feature, since it kinda doesn't work that well.
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
-- [P4] Make the sprite viewer universal; wherein instead of having a separate manual animation frame viewer for the physics tab, just make it act like an overlay with toggles, and add a manual mode for to keep the functionality of it instead.
 - [P1] Make the live view reset everytime the "expand" button gets toggled.

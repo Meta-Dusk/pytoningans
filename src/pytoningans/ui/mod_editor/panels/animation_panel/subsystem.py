@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import copy
-from typing import Optional, TYPE_CHECKING
+from copy import deepcopy
+from typing import Any, Optional, TYPE_CHECKING
 
 from PySide6.QtWidgets import QComboBox, QInputDialog, QLabel, QMessageBox
-from PySide6.QtCore import QTimer, QRect
+from PySide6.QtCore import QPoint, QRect, QTimer, Signal
 
 from pytoningans.core.constants import (
     EntityState, AnimationMeta, EntityType, StructureState, ItemState
@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 class AnimationSubsystem(BasePanel):
     """Manages all animation-related UI panels, timers, and state bridging."""
 
+    manual_frame_changed = Signal(int)
+    active_animation_changed = Signal(str)
+
     def __init__(
         self, controller: ModEditorController, dynamic_info_label: QLabel
     ) -> None:
@@ -30,6 +33,7 @@ class AnimationSubsystem(BasePanel):
         self._is_updating_ui: bool = False
         self._copied_meta: Optional[AnimationMeta] = None
         self._preview_frame: int = 0
+        self._is_manual_mode: bool = False
         
         self._preview_timer: QTimer = QTimer(self)
         self._preview_timer.timeout.connect(self._update_preview)
@@ -59,6 +63,11 @@ class AnimationSubsystem(BasePanel):
         self.debug_section = self.debug_panel.debug_section
         self.borders_check = self.debug_panel.borders_check
         self.range_check = self.debug_panel.range_check
+        self.physics_overlay_check = self.debug_panel.physics_overlay_check
+        self.manual_mode_btn = self.preview_panel.manual_mode_btn
+        self.prev_frame_btn = self.preview_panel.prev_frame_btn
+        self.manual_frame_spin = self.preview_panel.frame_spin
+        self.next_frame_btn = self.preview_panel.next_frame_btn
 
         self.state_section = self.state_panel.state_section
         self.state_combo = self.state_panel.state_combo
@@ -112,7 +121,12 @@ class AnimationSubsystem(BasePanel):
         
         self.borders_check.stateChanged.connect(self._on_borders_toggled)
         self.range_check.stateChanged.connect(self._on_range_toggled)
+        self.physics_overlay_check.stateChanged.connect(self._on_physics_overlay_toggled)
         self.crop_check.stateChanged.connect(self._on_crop_toggled)
+        self.manual_mode_btn.toggled.connect(self.set_manual_mode)
+        self.prev_frame_btn.clicked.connect(lambda: self.set_manual_frame(self._preview_frame - 1))
+        self.next_frame_btn.clicked.connect(lambda: self.set_manual_frame(self._preview_frame + 1))
+        self.manual_frame_spin.valueChanged.connect(self._on_manual_frame_spin_changed)
         
         for widget in (
             self.row_spin, self.start_spin, self.end_spin, self.width_spin,
@@ -298,13 +312,29 @@ class AnimationSubsystem(BasePanel):
         self._is_updating_ui = False
         
         self._preview_timer.setInterval(1000 // max(1, meta.fps))
+        self._sync_manual_frame_bounds(meta)
+        self.active_animation_changed.emit(state_data)
         self._restart_preview()
+
+    def _sync_manual_frame_bounds(self, meta: Optional[AnimationMeta] = None) -> None:
+        if meta is None:
+            state: Optional[str] = self.state_combo.currentData()
+            if state is None:
+                return
+            meta = self.controller.get_meta(state)
+        total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1)
+        self.manual_frame_spin.blockSignals(True)
+        self.manual_frame_spin.setMaximum(total_frames - 1)
+        self.manual_frame_spin.setSuffix(f"/{total_frames - 1}")
+        self.manual_frame_spin.setValue(min(max(0, self._preview_frame), total_frames - 1))
+        self.manual_frame_spin.blockSignals(False)
 
     def _on_meta_edited(self, *_) -> None:
         if self._is_updating_ui: return
         state: Optional[str] = self.state_combo.currentData()
         if state is None: return
         
+        existing: AnimationMeta = self.controller.get_meta(state)
         new_meta = AnimationMeta(
             row=self.row_spin.value(),
             start_frame=self.start_spin.value(),
@@ -315,21 +345,34 @@ class AnimationSubsystem(BasePanel):
             override_height=self.height_spin.value(),
             offset_x=self.offset_x_spin.value(),
             offset_y=self.offset_y_spin.value(),
-            fps=self.fps_spin.value()
+            fps=self.fps_spin.value(),
+            anchor_x=existing.anchor_x,
+            anchor_y=existing.anchor_y,
+            hitbox_x=existing.hitbox_x,
+            hitbox_y=existing.hitbox_y,
+            hitbox_w=existing.hitbox_w,
+            hitbox_h=existing.hitbox_h,
+            has_hold_point=existing.has_hold_point,
+            hold_x=existing.hold_x,
+            hold_y=existing.hold_y,
+            frame_overrides=deepcopy(existing.frame_overrides),
         )
         self.controller.update_meta(state, new_meta)
+        self._sync_manual_frame_bounds(new_meta)
         self._preview_timer.setInterval(1000 // max(1, self.fps_spin.value()))
+        if self._is_manual_mode:
+            self._update_preview()
 
     def _on_copy(self) -> None:
         state: Optional[str] = self.state_combo.currentData()
         if state is None: return
-        self._copied_meta = copy.deepcopy(self.controller.get_meta(state))
+        self._copied_meta = deepcopy(self.controller.get_meta(state))
         self.paste_btn.setEnabled(True)
 
     def _on_paste(self) -> None:
         state: Optional[str] = self.state_combo.currentData()
         if state is None or self._copied_meta is None: return
-        self.controller.update_meta(state, copy.deepcopy(self._copied_meta))
+        self.controller.update_meta(state, deepcopy(self._copied_meta))
         self._refresh_state_dropdown(selected_state=state)
         self._on_state_changed()
         self._restart_preview()
@@ -338,8 +381,8 @@ class AnimationSubsystem(BasePanel):
         state_a, state_b = self.state_combo.currentData(), self.swap_combo.currentData()
         if state_a is None or state_b is None or state_a == state_b: return
             
-        meta_a: AnimationMeta = copy.deepcopy(self.controller.get_meta(state_a))
-        meta_b: AnimationMeta = copy.deepcopy(self.controller.get_meta(state_b))
+        meta_a: AnimationMeta = deepcopy(self.controller.get_meta(state_a))
+        meta_b: AnimationMeta = deepcopy(self.controller.get_meta(state_b))
         self.controller.update_meta(state_a, meta_b)
         self.controller.update_meta(state_b, meta_a)
         self._refresh_state_dropdown(selected_state=state_a)
@@ -350,26 +393,112 @@ class AnimationSubsystem(BasePanel):
         state: Optional[str] = self.state_combo.currentData()
         if state is None: return
         
-        self._preview_frame += 1
-        
-        anchor, hitbox = self.controller.manager.get_frame_physics(
-            state, self._preview_frame, anim_override=state
+        if not self._is_manual_mode:
+            self._preview_frame += 1
+
+        meta: Optional[AnimationMeta] = self.controller.manager.animations.get(state)
+        total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1) if meta else 1
+        frame_idx: int = (
+            max(0, min(self._preview_frame, total_frames - 1))
+            if self._is_manual_mode
+            else self._preview_frame
         )
-        self.preview_label.current_anchor = anchor
-        self.preview_label.current_hitbox = hitbox
+
+        anchor, hitbox = self.controller.manager.get_frame_physics(
+            state, frame_idx, anim_override=state
+        )
+        hold_pt: Optional[QPoint] = self.controller.manager.get_frame_hold_point(
+            state, frame_idx, anim_override=state
+        )
+        is_attack: bool = False
+        atk_hitbox = QRect(0, 0, 0, 0)
+        if meta is not None:
+            mapped_idx: int = (
+                frame_idx % total_frames if meta.loop
+                else min(frame_idx, total_frames - 1)
+            )
+            if meta.reverse:
+                mapped_idx = (total_frames - 1) - mapped_idx
+            ov: Optional[dict[str, Any]] = meta.frame_overrides.get(str(mapped_idx))
+            if ov:
+                is_attack = bool(ov.get("is_attack_frame", False))
+                atk_hitbox = QRect(
+                    ov.get("attack_x", 0), ov.get("attack_y", 0),
+                    ov.get("attack_w", 0), ov.get("attack_h", 0),
+                )
+
         self.preview_label.attack_range = self.controller.manager.attack_range
+        self.preview_label.update_physics_overlay(
+            anchor, hitbox, atk_hitbox,
+            hold_anchor=hold_pt,
+            has_hold_point=hold_pt is not None,
+            is_attack_frame=is_attack,
+        )
         
         if self.preview_label.show_crop:
-            frame, crop_rect = self.controller.get_raw_preview(state, self._preview_frame)
+            frame, crop_rect = self.controller.get_raw_preview(state, frame_idx)
             self.preview_label.crop_rect = crop_rect
         else:
-            frame = self.controller.get_frame(state, self._preview_frame)
+            frame = self.controller.get_frame(state, frame_idx)
             
         self.preview_label.setPixmap(frame) if frame else self.preview_label.setText("No Image")
 
     def _restart_preview(self) -> None:
-        self._preview_frame = -1
+        self._preview_frame = 0 if self._is_manual_mode else -1
         self._update_preview()
+
+    def set_manual_mode(self, enabled: bool) -> None:
+        self._is_manual_mode = enabled
+        self.manual_mode_btn.blockSignals(True)
+        self.manual_mode_btn.setChecked(enabled)
+        self.manual_mode_btn.setText("▶ Live Mode" if enabled else "|| Manual Mode")
+        self.manual_mode_btn.blockSignals(False)
+
+        self.prev_frame_btn.setEnabled(enabled)
+        self.manual_frame_spin.setEnabled(enabled)
+        self.next_frame_btn.setEnabled(enabled)
+
+        if enabled:
+            self._preview_timer.stop()
+            meta: Optional[AnimationMeta] = self.controller.manager.animations.get(
+                self.state_combo.currentData() or ""
+            )
+            total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1) if meta else 1
+            self._preview_frame = max(0, min(self._preview_frame, total_frames - 1))
+            self._sync_manual_frame_bounds(meta)
+            self._update_preview()
+        else:
+            self._preview_timer.start()
+
+    def set_manual_frame(self, frame_idx: int) -> None:
+        state: Optional[str] = self.state_combo.currentData()
+        meta: Optional[AnimationMeta] = self.controller.manager.animations.get(state or "")
+        total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1) if meta else 1
+        clamped: int = max(0, min(frame_idx, total_frames - 1))
+        self._preview_frame = clamped
+        self.manual_frame_spin.blockSignals(True)
+        self.manual_frame_spin.setValue(clamped)
+        self.manual_frame_spin.blockSignals(False)
+        if not self._is_manual_mode:
+            self.set_manual_mode(True)
+        else:
+            self._update_preview()
+        self.manual_frame_changed.emit(clamped)
+
+    def _on_manual_frame_spin_changed(self, value: int) -> None:
+        if self._is_manual_mode:
+            self._preview_frame = value
+            self._update_preview()
+            self.manual_frame_changed.emit(value)
+
+    def select_animation(self, anim_name: str) -> None:
+        idx: int = self.state_combo.findData(anim_name)
+        if idx >= 0 and idx != self.state_combo.currentIndex():
+            self.state_combo.setCurrentIndex(idx)
+
+    def _on_physics_overlay_toggled(self, checked: bool) -> None:
+        self.preview_label.show_physics_overlay = bool(checked)
+        self.preview_label.update()
 
     def _on_borders_toggled(self, checked: bool) -> None:
         self.preview_label.show_borders = checked

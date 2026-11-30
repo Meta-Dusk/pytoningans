@@ -81,18 +81,33 @@ def resolve_animation_meta(
     if not fallback_first_frame:
         return None
 
-    ref_meta: Optional[AnimationMeta] = next(iter(animations.values()), None)
+    idle_name: Optional[str] = (
+        state_animations.get("idle") if state_animations is not None else None
+    )
+    ref_meta: Optional[AnimationMeta] = (
+        (animations.get(idle_name) if idle_name else None) or
+        animations.get("idle") or
+        animations.get("default") or
+        next(iter(animations.values()), None)
+    )
     fallback = AnimationMeta(row=0, start_frame=0, end_frame=0, loop=False)
     if ref_meta is not None:
         fallback.base_h = ref_meta.base_h
         fallback.computed_w = ref_meta.computed_w
         fallback.computed_h = ref_meta.computed_h
-        fallback.anchor_x = ref_meta.anchor_x
-        fallback.anchor_y = ref_meta.anchor_y
-        fallback.hitbox_x = ref_meta.hitbox_x
-        fallback.hitbox_y = ref_meta.hitbox_y
-        fallback.hitbox_w = ref_meta.hitbox_w
-        fallback.hitbox_h = ref_meta.hitbox_h
+        ov0: dict[str, Any] = ref_meta.frame_overrides.get("0", {})
+        fallback.anchor_x = ref_meta.anchor_x or int(ov0.get("anchor_x", 0))
+        fallback.anchor_y = ref_meta.anchor_y or int(ov0.get("anchor_y", 0))
+        if ref_meta.hitbox_w > 0 and ref_meta.hitbox_h > 0:
+            fallback.hitbox_x = ref_meta.hitbox_x
+            fallback.hitbox_y = ref_meta.hitbox_y
+            fallback.hitbox_w = ref_meta.hitbox_w
+            fallback.hitbox_h = ref_meta.hitbox_h
+        else:
+            fallback.hitbox_x = int(ov0.get("hitbox_x", ref_meta.hitbox_x))
+            fallback.hitbox_y = int(ov0.get("hitbox_y", ref_meta.hitbox_y))
+            fallback.hitbox_w = int(ov0.get("hitbox_w", ref_meta.hitbox_w))
+            fallback.hitbox_h = int(ov0.get("hitbox_h", ref_meta.hitbox_h))
     return fallback
 
 
@@ -112,7 +127,9 @@ def _to_enum_member_name(name: str, used: set[str]) -> str:
 
 
 def generate_animations_enum(mod_path: Path, animations: dict[str, AnimationMeta]) -> None:
-    """Generates `animations.py` in the mod directory with a StrEnum of all named animations."""
+    """
+    Generates `animations.py` in the mod directory with a StrEnum of all named animations.
+    """
     lines: list[str] = [
         '"""Auto-generated animation enum for this mod. Do not edit manually."""',
         "from enum import StrEnum",

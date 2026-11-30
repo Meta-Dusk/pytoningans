@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 
-from pytoningans.ui.mod_editor.components import PreviewLabel, VerticalResizeHandle
+from ...components import PreviewLabel, VerticalResizeHandle
 
 
 class AnimationPreviewPanel(QWidget):
@@ -17,7 +17,7 @@ class AnimationPreviewPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(0)
         
-        title = QLabel("Live Animation Preview")
+        title = QLabel("Sprite Viewer")
         title.setAlignment(Qt.AlignmentFlag.AlignCenter)
         title.setObjectName("PreviewTitle")
         
@@ -51,11 +51,39 @@ class AnimationPreviewPanel(QWidget):
         preview_ctrls.addWidget(self.restart_btn)
         preview_ctrls.addWidget(self.expand_btn)
 
+        # Manual / Frame-by-Frame Mode Controls
+        manual_ctrls = QHBoxLayout()
+        manual_ctrls.setContentsMargins(0, 4, 0, 0)
+        self.manual_mode_btn = QPushButton("|| Manual Mode")
+        self.manual_mode_btn.setCheckable(True)
+        self.manual_mode_btn.setToolTip(
+            "Toggle between live animation playback and manual frame-by-frame inspection."
+        )
+
+        self.prev_frame_btn = QPushButton("◀")
+        self.prev_frame_btn.setFixedWidth(64)
+        self.prev_frame_btn.setEnabled(False)
+
+        self.frame_spin = QSpinBox()
+        self.frame_spin.setPrefix("Frame: ")
+        self.frame_spin.setMinimum(0)
+        self.frame_spin.setEnabled(False)
+
+        self.next_frame_btn = QPushButton("▶")
+        self.next_frame_btn.setFixedWidth(64)
+        self.next_frame_btn.setEnabled(False)
+
+        manual_ctrls.addWidget(self.manual_mode_btn)
+        manual_ctrls.addWidget(self.prev_frame_btn)
+        manual_ctrls.addWidget(self.frame_spin, stretch=1)
+        manual_ctrls.addWidget(self.next_frame_btn)
+
         layout.addWidget(title)
         layout.addSpacing(4)
         layout.addWidget(self.preview_label)
         layout.addWidget(self.resize_handle)
         layout.addLayout(preview_ctrls)
+        layout.addLayout(manual_ctrls)
 
     def _toggle_expand(self) -> None:
         if self.preview_label.height() >= 360:
