@@ -14,6 +14,7 @@ from .base_panel import BasePanel, BaseBehaviorPanel
 
 class BehaviorStatsPanel(BasePanel):
     attack_range_changed = Signal(int)
+    can_drag_changed = Signal(bool)
 
     def __init__(self, controller: ModEditorController) -> None:
         super().__init__(controller)
@@ -27,6 +28,8 @@ class BehaviorStatsPanel(BasePanel):
         self.section = CollapsibleSection("Core Entity Stats")
         form = QFormLayout()
         
+        self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
+        self.can_drag_check.setChecked(True)
         self.can_fly_check = QCheckBox("Enable Flight (Ignores Gravity)")
         self.ignore_window_physics_check = QCheckBox("Ignore Window Physics (Ghost Through Windows)")
         self.can_climb_walls_check = QCheckBox("Allow Wall Climbing (Runs up Window Sides)")
@@ -58,6 +61,7 @@ class BehaviorStatsPanel(BasePanel):
             create_info_label("Behavior Type:", "Determines engine AI logic."),
             self.behavior_type_combo
         )
+        form.addRow("", self.can_drag_check)
         form.addRow("", self.can_fly_check)
         form.addRow("", self.ignore_window_physics_check)
         form.addRow("", self.can_climb_walls_check)
@@ -102,6 +106,7 @@ class BehaviorStatsPanel(BasePanel):
 
     def _connect_signals(self) -> None:
         self.behavior_type_combo.currentIndexChanged.connect(self._on_edited)
+        self.can_drag_check.stateChanged.connect(self._on_can_drag_toggled)
         self.can_fly_check.stateChanged.connect(self._on_edited)
         self.ignore_window_physics_check.stateChanged.connect(self._on_ignore_window_physics_toggled)
         self.can_climb_walls_check.stateChanged.connect(self._on_edited)
@@ -124,10 +129,16 @@ class BehaviorStatsPanel(BasePanel):
         self.window_move_mode_combo.setEnabled(self.can_move_windows_check.isChecked())
         self._on_edited()
 
+    def _on_can_drag_toggled(self, *_) -> None:
+        self._on_edited()
+        if not self._is_updating_ui:
+            self.can_drag_changed.emit(self.can_drag_check.isChecked())
+
     def _on_edited(self, *_) -> None:
         if self._is_updating_ui: return
         stats: dict[str, Any] = {
             "type": self.behavior_type_combo.currentData(),
+            "can_drag": self.can_drag_check.isChecked(),
             "can_fly": self.can_fly_check.isChecked(),
             "ignore_window_physics": self.ignore_window_physics_check.isChecked(),
             "can_climb_walls": self.can_climb_walls_check.isChecked(),
@@ -147,6 +158,7 @@ class BehaviorStatsPanel(BasePanel):
     def load_data(self) -> None:
         self._is_updating_ui = True
         stats: dict[str, Any] = self.controller.get_behavior_stats()
+        self.can_drag_check.setChecked(stats.get("can_drag", True))
         self.can_fly_check.setChecked(stats.get("can_fly", False))
         self.ignore_window_physics_check.setChecked(stats.get("ignore_window_physics", False))
         self.can_climb_walls_check.setChecked(stats.get("can_climb_walls", False))

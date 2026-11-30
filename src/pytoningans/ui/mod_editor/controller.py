@@ -36,15 +36,76 @@ class ModEditorController:
         self.manager.clear_shared_cache()  # Flush old grid cuts
 
     def get_meta(self, state: str) -> AnimationMeta:
-        return self.manager.animations.get(state, AnimationMeta(row=0, start_frame=0, end_frame=1))
+        return self.manager.animations.get(
+            state, AnimationMeta(row=0, start_frame=0, end_frame=1)
+        )
 
     def update_meta(self, state: str, meta: AnimationMeta) -> None:
         self.manager.animations[state] = meta
         self.manager._resolve_dimensions()
         self.manager.clear_shared_cache()
 
-    def get_frame(self, state: str, frame_index: int) -> Optional[QPixmap]:
-        return self.manager.get_frame(state, frame_index)
+    def get_frame(self, anim_name: str, frame_index: int) -> Optional[QPixmap]:
+        return self.manager.get_frame(
+            anim_name, frame_index, anim_override=anim_name
+        )
+
+    def get_animation_names(self) -> list[str]:
+        return list(self.manager.animations.keys())
+
+    def add_animation(self, name: str) -> bool:
+        clean: str = name.strip()
+        if not clean or clean in self.manager.animations:
+            return False
+        self.manager.animations[clean] = AnimationMeta(
+            row=0,
+            start_frame=0,
+            end_frame=max(0, self.manager.global_columns - 1),
+            loop=True,
+        )
+        self.manager._resolve_dimensions()
+        self.manager.clear_shared_cache()
+        return True
+
+    def rename_animation(self, old_name: str, new_name: str) -> bool:
+        clean: str = new_name.strip()
+        if (
+            not clean or
+            old_name not in self.manager.animations or
+            clean in self.manager.animations
+        ):
+            return False
+        
+        new_anims: dict[str, AnimationMeta] = {}
+        for key, val in self.manager.animations.items():
+            new_anims[clean if key == old_name else key] = val
+        self.manager.animations = new_anims
+        
+        for state_key, mapped in list(self.manager.state_animations.items()):
+            if mapped == old_name:
+                self.manager.state_animations[state_key] = clean
+        return True
+
+    def delete_animation(self, name: str) -> bool:
+        if name not in self.manager.animations or len(self.manager.animations) <= 1:
+            return False
+        
+        del self.manager.animations[name]
+        for state_key, mapped in list(self.manager.state_animations.items()):
+            if mapped == name:
+                del self.manager.state_animations[state_key]
+                
+        self.manager.clear_shared_cache()
+        return True
+
+    def get_state_animations(self) -> dict[str, str]:
+        return self.manager.state_animations
+
+    def set_state_animation(self, state: str, anim_name: str) -> None:
+        if anim_name:
+            self.manager.state_animations[state] = anim_name
+        else:
+            self.manager.state_animations.pop(state, None)
         
     def has_mapped_row(self, state: str) -> tuple[bool, int]:
         meta: Optional[AnimationMeta] = self.manager.animations.get(state)
@@ -63,6 +124,7 @@ class ModEditorController:
     def get_behavior_stats(self) -> dict[str, Any]:
         return {
             "type": self.manager.behavior_type,
+            "can_drag": self.manager.can_drag,
             "can_fly": self.manager.can_fly,
             "can_climb_walls": self.manager.can_climb_walls,
             "can_move_windows": self.manager.can_move_windows,
@@ -81,6 +143,7 @@ class ModEditorController:
 
     def update_behavior_stats(self, stats: dict[str, Any]) -> None:
         self.manager.behavior_type = stats.get("type", self.manager.behavior_type)
+        self.manager.can_drag = bool(stats.get("can_drag", self.manager.can_drag))
         self.manager.can_fly = stats.get("can_fly", self.manager.can_fly)
         self.manager.can_climb_walls = stats.get("can_climb_walls", self.manager.can_climb_walls)
         self.manager.can_move_windows = stats.get("can_move_windows", self.manager.can_move_windows)

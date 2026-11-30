@@ -2,26 +2,31 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING, Any
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QSpinBox, QLabel,
+    QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QSpinBox, QLabel,
     QPushButton, QMessageBox, QCheckBox, QSpacerItem
 )
 from PySide6.QtGui import QPixmap
-from PySide6.QtCore import Qt, QPoint, QRect
+from PySide6.QtCore import Qt, QPoint, QRect, Signal
 
-from pytoningans.core.constants import (
-    AnimationMeta, EntityType, StructureState, EntityState, ItemState
-)
-from ...components import CollapsibleSection, create_info_label, VerticalResizeHandle
+from pytoningans.core.constants import AnimationMeta, EntityType
+from ...components import CollapsibleSection, PreviewLabel, create_info_label
 from ..base_panel import BasePanel
-from .canvas import PhysicsCanvas
 
 if TYPE_CHECKING:
-    from pytoningans.ui.mod_editor.controller import ModEditorController
+    from ...controller import ModEditorController
 
 
 class PhysicsPanel(BasePanel):
-    def __init__(self, controller: ModEditorController) -> None:
+    animation_selected = Signal(str)
+    frame_selected = Signal(int)
+
+    def __init__(
+        self,
+        controller: ModEditorController,
+        preview_label: Optional[PreviewLabel] = None,
+    ) -> None:
         super().__init__(controller)
+        self.preview_label: Optional[PreviewLabel] = preview_label
         self._is_loading: bool = False
         self._copied_physics: dict[str, Any] = {}
         self._setup_ui()
@@ -31,7 +36,7 @@ class PhysicsPanel(BasePanel):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         
-        section = CollapsibleSection("Physics and Alignment")
+        self.section = CollapsibleSection("Physics and Alignment")
         
         # Top Controls (organized in 2 clean rows to prevent horizontal overflow)
         top_controls_layout = QVBoxLayout()
@@ -60,42 +65,27 @@ class PhysicsPanel(BasePanel):
         row_1.addStretch()
 
         row_2 = QHBoxLayout()
-        self.zoom_spin = QSpinBox()
-        self.zoom_spin.setPrefix("Zoom: "); self.zoom_spin.setSuffix("x")
-        self.zoom_spin.setRange(1, 20)
-        self.reset_view_btn = QPushButton("⛶ Reset View")
-        self.expand_canvas_btn = QPushButton("[+] Expand")
-        self.expand_canvas_btn.setToolTip(
-            "Quickly toggle between standard (340px) and large (520px) canvas height"
-        )
-        self.expand_canvas_btn.clicked.connect(self._toggle_canvas_expand)
+        self.overlay_hitbox_check = QCheckBox("Hitbox")
+        self.overlay_hitbox_check.setChecked(True)
+        self.overlay_anchor_check = QCheckBox("Anchor")
+        self.overlay_anchor_check.setChecked(True)
+        self.overlay_attack_check = QCheckBox("Attack Box")
+        self.overlay_attack_check.setChecked(True)
+        self.overlay_hold_check = QCheckBox("Hold Point")
+        self.overlay_hold_check.setChecked(True)
 
-        row_2.addWidget(self.zoom_spin)
-        row_2.addWidget(self.reset_view_btn)
-        row_2.addWidget(self.expand_canvas_btn)
+        row_2.addWidget(QLabel("Overlays:"))
+        row_2.addWidget(self.overlay_hitbox_check)
+        row_2.addWidget(self.overlay_anchor_check)
+        row_2.addWidget(self.overlay_attack_check)
+        row_2.addWidget(self.overlay_hold_check)
         row_2.addStretch()
 
         top_controls_layout.addLayout(row_1)
         top_controls_layout.addLayout(row_2)
 
-        # Canvas and Form Controls
+        # Form Controls (uses the universal left-side Sprite Viewer)
         editor_layout = QHBoxLayout()
-        
-        canvas_container = QWidget()
-        canvas_layout = QVBoxLayout(canvas_container)
-        canvas_layout.setContentsMargins(0, 0, 0, 0); canvas_layout.setSpacing(0)
-
-        self.canvas = PhysicsCanvas()
-        self.canvas.setFixedHeight(340)
-        self.canvas_handle = VerticalResizeHandle(
-            self.canvas, default_height=340, min_height=180, max_height=800
-        )
-        self.canvas_handle.height_changed.connect(self._on_canvas_height_changed)
-        canvas_layout.addWidget(self.canvas)
-        canvas_layout.addWidget(self.canvas_handle)
-
-        editor_layout.addWidget(canvas_container, stretch=1)
-        self.zoom_spin.setValue(self.canvas.zoom)
         
         form_flags: Qt.AlignmentFlag = (
             Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignRight
@@ -181,21 +171,24 @@ class PhysicsPanel(BasePanel):
 
         editor_layout.addLayout(self.form)
         
-        section.content_layout.addLayout(top_controls_layout)
-        section.content_layout.addLayout(editor_layout)
-        layout.addWidget(section)
+        self.section.content_layout.addLayout(top_controls_layout)
+        self.section.content_layout.addLayout(editor_layout)
+        layout.addWidget(self.section)
 
     def _connect_signals(self) -> None:
         self.state_combo.currentIndexChanged.connect(self._on_state_combo_changed)
-        self.frame_spin.valueChanged.connect(self.load_data)
-        self.zoom_spin.valueChanged.connect(self.canvas.set_zoom)
-        self.canvas.zoom_changed.connect(self.zoom_spin.setValue)
-        self.reset_view_btn.clicked.connect(self.canvas.reset_view)
+        self.frame_spin.valueChanged.connect(self._on_frame_spin_changed)
         
+        self.overlay_hitbox_check.stateChanged.connect(self._on_overlay_toggles_changed)
+        self.overlay_anchor_check.stateChanged.connect(self._on_overlay_toggles_changed)
+        self.overlay_attack_check.stateChanged.connect(self._on_overlay_toggles_changed)
+        self.overlay_hold_check.stateChanged.connect(self._on_overlay_toggles_changed)
+
         self.copy_btn.clicked.connect(self._on_copy)
         self.paste_btn.clicked.connect(self._on_paste)
         
-        self.canvas.physics_changed.connect(self._on_canvas_dragged)
+        if self.preview_label is not None:
+            self.preview_label.physics_changed.connect(self._on_canvas_dragged)
         self.apply_base_btn.clicked.connect(self._apply_to_base)
         self.hold_check.stateChanged.connect(self._on_hold_check_toggled)
         self.hold_x_spin.valueChanged.connect(self._on_spinbox_changed)
@@ -255,8 +248,10 @@ class PhysicsPanel(BasePanel):
                 is_checked and self.hold_x_spin.value() == 0 and
                 self.hold_y_spin.value() == 0
             ):
-                pixmap: QPixmap = self.canvas.frame_pixmap
-                if not pixmap.isNull():
+                pixmap: Optional[QPixmap] = (
+                    self.preview_label.pixmap() if self.preview_label is not None else None
+                )
+                if pixmap is not None and not pixmap.isNull():
                     self.hold_x_spin.setValue(pixmap.width() // 2)
                     self.hold_y_spin.setValue(max(0, int(pixmap.height() * 0.2)))
             self._on_spinbox_changed()
@@ -269,18 +264,10 @@ class PhysicsPanel(BasePanel):
         self.state_combo.blockSignals(True)
         self.state_combo.clear()
         
-        if self.controller.manager.entity_type == EntityType.STRUCTURE.value:
-            state_enum = StructureState
-        elif self.controller.manager.entity_type == EntityType.ITEM.value:
-            state_enum = ItemState
-        else:
-            state_enum = EntityState
-        
         target_idx: int = 0
-        for i, state in enumerate(state_enum):
-            state_val: str = str(state.value)
-            self.state_combo.addItem(state_val.capitalize(), userData=state_val)
-            if current_selection and state_val == current_selection:
+        for i, anim_name in enumerate(self.controller.manager.animations.keys()):
+            self.state_combo.addItem(anim_name, userData=anim_name)
+            if current_selection and anim_name == current_selection:
                 target_idx = i
                 
         if self.state_combo.count() > 0:
@@ -293,7 +280,40 @@ class PhysicsPanel(BasePanel):
 
     def _on_state_combo_changed(self) -> None:
         self.frame_spin.setValue(0)
+        state: Optional[str] = self.state_combo.currentData()
+        if state and not self._is_loading:
+            self.animation_selected.emit(state)
         self.load_data()
+
+    def _on_frame_spin_changed(self, value: int) -> None:
+        if not self._is_loading:
+            self.frame_selected.emit(value)
+        self.load_data()
+
+    def _on_overlay_toggles_changed(self) -> None:
+        if self.preview_label is None:
+            return
+        self.preview_label.show_hitbox_overlay = self.overlay_hitbox_check.isChecked()
+        self.preview_label.show_anchor_overlay = self.overlay_anchor_check.isChecked()
+        self.preview_label.show_attack_overlay = self.overlay_attack_check.isChecked()
+        self.preview_label.show_hold_overlay = self.overlay_hold_check.isChecked()
+        self.preview_label.update()
+
+    def set_active_animation(self, anim_name: str) -> None:
+        idx: int = self.state_combo.findData(anim_name)
+        if idx >= 0 and idx != self.state_combo.currentIndex():
+            self._is_loading = True
+            self.state_combo.setCurrentIndex(idx)
+            self.frame_spin.setValue(0)
+            self._is_loading = False
+            self.load_data()
+
+    def set_active_frame(self, frame_idx: int) -> None:
+        if frame_idx != self.frame_spin.value():
+            self._is_loading = True
+            self.frame_spin.setValue(frame_idx)
+            self._is_loading = False
+            self.load_data()
 
     def load_data(self) -> None:
         if not self.controller.manager.current_mod_folder: return
@@ -369,12 +389,16 @@ class PhysicsPanel(BasePanel):
                 hold_x = overrides.get("hold_x", hold_x)
                 hold_y = overrides.get("hold_y", hold_y)
         
-        pixmap: Optional[QPixmap] = self.controller.manager.get_frame(state, frame_idx)
+        pixmap: Optional[QPixmap] = self.controller.manager.get_frame(
+            state, frame_idx, anim_override=state
+        )
         if pixmap is None:
             self._is_loading = False
             return
             
-        anchor, hitbox = self.controller.manager.get_frame_physics(state, frame_idx)
+        anchor, hitbox = self.controller.manager.get_frame_physics(
+            state, frame_idx, anim_override=state
+        )
         
         self.ax_spin.setValue(anchor.x())
         self.ay_spin.setValue(anchor.y())
@@ -400,15 +424,17 @@ class PhysicsPanel(BasePanel):
         self.attack_frame_check.setChecked(is_attack)
         self.attack_frame_check.blockSignals(False)
         self._update_attack_hitbox_visibility()
-        self.canvas.attack_range = self.controller.manager.attack_range if is_combat_entity else 0
-        
-        self.canvas.update_data(
-            pixmap, anchor, hitbox,
-            atk_hitbox=atk_hitbox if is_combat_entity else QRect(),
-            hold_anchor=QPoint(hold_x, hold_y) if is_living else None,
-            has_hold_point=has_hold if is_living else False,
-            is_attack_frame=is_attack if is_combat_entity else False
-        )
+        if self.preview_label is not None:
+            self.preview_label.attack_range = (
+                self.controller.manager.attack_range if is_combat_entity else 0
+            )
+            self.preview_label.update_physics_overlay(
+                anchor, hitbox,
+                atk_hitbox=atk_hitbox if is_combat_entity else QRect(),
+                hold_anchor=QPoint(hold_x, hold_y) if is_living else None,
+                has_hold_point=has_hold if is_living else False,
+                is_attack_frame=is_attack if is_combat_entity else False,
+            )
         self._is_loading = False
 
     def _on_canvas_dragged(
@@ -452,20 +478,21 @@ class PhysicsPanel(BasePanel):
             self.atkw_spin.value(), self.atkh_spin.value()
         )
         has_hold: bool = self.hold_check.isChecked() if is_living else False
-        hold_anchor = (
-            QPoint(self.hold_x_spin.value(), self.hold_y_spin.value()) if is_living else QPoint(0, 0)
+        hold_anchor: QPoint = (
+            QPoint(self.hold_x_spin.value(), self.hold_y_spin.value()) if is_living
+            else QPoint(0, 0)
         )
         is_attack: bool = self.attack_frame_check.isChecked() and not is_structure
 
-        self.canvas.update_data(
-            self.canvas.frame_pixmap,
-            anchor,
-            hitbox,
-            atk_hitbox,
-            hold_anchor,
-            has_hold,
-            is_attack_frame=is_attack
-        )
+        if self.preview_label is not None:
+            self.preview_label.update_physics_overlay(
+                anchor,
+                hitbox,
+                atk_hitbox,
+                hold_anchor,
+                has_hold,
+                is_attack_frame=is_attack,
+            )
         self._save_to_override()
         self._update_hold_anchor_visibility()
         self._update_attack_hitbox_visibility()
@@ -657,32 +684,23 @@ class PhysicsPanel(BasePanel):
         )
     
     def _on_show_range_toggled(self, state: int) -> None:
-        self.canvas.show_attack_range = bool(state)
-        self.canvas.update()
+        if self.preview_label is not None:
+            self.preview_label.show_attack_range = bool(state)
+            self.preview_label.update()
 
     def refresh_attack_range(self, attack_range: Optional[int] = None) -> None:
-        """Refreshes the aggro range circle on the canvas when attack_range changes."""
+        """
+        Refreshes the aggro range circle on the universal sprite viewer when attack_range changes.
+        """
+        if self.preview_label is None:
+            return
         is_combat_entity: bool = self.controller.manager.entity_type in (
             EntityType.ENTITY, EntityType.ITEM
         )
         if not is_combat_entity:
-            self.canvas.attack_range = 0
+            self.preview_label.attack_range = 0
         elif attack_range is not None:
-            self.canvas.attack_range = attack_range
+            self.preview_label.attack_range = attack_range
         else:
-            self.canvas.attack_range = self.controller.manager.attack_range
-        self.canvas.update()
-
-    def _toggle_canvas_expand(self) -> None:
-        if self.canvas.height() >= 460:
-            self.canvas.setFixedHeight(340)
-            self.expand_canvas_btn.setText("[+] Expand")
-        else:
-            self.canvas.setFixedHeight(520)
-            self.expand_canvas_btn.setText("[-] Compact")
-
-    def _on_canvas_height_changed(self, height: int) -> None:
-        if height >= 460:
-            self.expand_canvas_btn.setText("[-] Compact")
-        else:
-            self.expand_canvas_btn.setText("[+] Expand")
+            self.preview_label.attack_range = self.controller.manager.attack_range
+        self.preview_label.update()

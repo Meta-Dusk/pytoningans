@@ -1,9 +1,13 @@
 from typing import Optional
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QLabel, QPushButton, QSizeGrip, QHBoxLayout, QSpinBox, QDoubleSpinBox, QFrame
+    QWidget, QVBoxLayout, QLabel, QPushButton, QSizeGrip, QHBoxLayout,
+    QSpinBox, QDoubleSpinBox, QFrame
 )
 from PySide6.QtCore import Qt, QRect, Signal, QPoint, QPointF
-from PySide6.QtGui import QImage, QPaintEvent, QPainter, QPen, QColor, QMouseEvent, QWheelEvent, QPixmap, QResizeEvent
+from PySide6.QtGui import (
+    QImage, QPaintEvent, QPainter, QPen, QColor, QMouseEvent,
+    QWheelEvent, QPixmap, QResizeEvent
+)
 
 from pytoningans.ui.tool_tip import ToolTipLabel
 
@@ -38,6 +42,19 @@ class PreviewLabel(QLabel):
     """Emits the raw coordinates whenever the red box is dragged"""
     
     zoom_changed = Signal(int)
+    
+    physics_changed = Signal(QPoint, QRect, QRect, QPoint, bool)
+    """Emits the following when the PreviewLabel gets dragged:
+    ```python
+    (
+        current_anchor,
+        current_hitbox,
+        atk_hitbox,
+        hold_anchor,
+        has_hold_point
+    )
+    ```
+    """
 
     def __init__(self) -> None:
         super().__init__()
@@ -58,11 +75,66 @@ class PreviewLabel(QLabel):
         self._drag_start_pos: QPoint = QPoint()
         self._original_rect: QRect = QRect()
         
-        # Attack Range Debug
+        # Attack Range & Physics Overlays
         self.show_attack_range: bool = False
+        self.show_physics_overlay: bool = False
+        self.show_hitbox_overlay: bool = True
+        self.show_anchor_overlay: bool = True
+        self.show_attack_overlay: bool = True
+        self.show_hold_overlay: bool = True
+        self.physics_editable: bool = False
+
         self.current_anchor: QPoint = QPoint(0, 0)
         self.attack_range: int = 0
         self.current_hitbox: QRect = QRect()
+        self.atk_hitbox: QRect = QRect(0, 0, 0, 0)
+        self.is_attack_frame: bool = False
+        self.hold_anchor: QPoint = QPoint(0, 0)
+        self.has_hold_point: bool = False
+
+        self._dragging_anchor: bool = False
+        self._dragging_hitbox: bool = False
+        self._dragging_attack: bool = False
+        self._dragging_hold: bool = False
+        self._physics_drag_offset: QPoint = QPoint()
+
+    def update_physics_overlay(
+        self,
+        anchor: QPoint,
+        hitbox: QRect,
+        atk_hitbox: Optional[QRect] = None,
+        hold_anchor: Optional[QPoint] = None,
+        has_hold_point: bool = False,
+        is_attack_frame: bool = False,
+    ) -> None:
+        self.current_anchor = anchor
+        self.current_hitbox = hitbox
+        self.atk_hitbox = atk_hitbox if atk_hitbox is not None else QRect(0, 0, 0, 0)
+        self.hold_anchor = hold_anchor if hold_anchor is not None else QPoint(0, 0)
+        self.has_hold_point = has_hold_point
+        self.is_attack_frame = is_attack_frame
+        self.update()
+
+    def _to_screen(self, pt: QPoint) -> QPoint:
+        return QPoint(
+            pt.x() * self.zoom + self.pan_offset.x(),
+            pt.y() * self.zoom + self.pan_offset.y(),
+        )
+
+    def _to_screen_rect(self, rect: QRect) -> QRect:
+        return QRect(
+            rect.x() * self.zoom + self.pan_offset.x(),
+            rect.y() * self.zoom + self.pan_offset.y(),
+            rect.width() * self.zoom,
+            rect.height() * self.zoom,
+        )
+
+    def _to_frame(self, screen_pt: QPoint) -> QPoint:
+        z: int = max(1, self.zoom)
+        return QPoint(
+            int((screen_pt.x() - self.pan_offset.x()) / z),
+            int((screen_pt.y() - self.pan_offset.y()) / z),
+        )
 
     def setPixmap(self, pixmapOrImage: QPixmap | QImage) -> None:
         super().setPixmap(pixmapOrImage)
@@ -163,6 +235,47 @@ class PreviewLabel(QLabel):
                 max(0, scaled_w - (crop_left_scaled + cw)), ch
             )
 
+        if self.show_physics_overlay:
+            # Hitbox (Red)
+            if self.show_hitbox_overlay and not self.current_hitbox.isNull():
+                scaled_hb = self._to_screen_rect(self.current_hitbox)
+                painter.setPen(Qt.GlobalColor.red)
+                painter.setBrush(QColor(255, 0, 0, 60))
+                painter.drawRect(scaled_hb)
+
+            # Attack Hitbox (Orange)
+            if (
+                self.show_attack_overlay and
+                self.is_attack_frame and
+                not self.atk_hitbox.isNull() and
+                self.atk_hitbox.width() > 0
+            ):
+                scaled_atk = self._to_screen_rect(self.atk_hitbox)
+                painter.setPen(QColor("#ffa500"))
+                painter.setBrush(QColor(255, 165, 0, 80))
+                painter.drawRect(scaled_atk)
+
+            # Primary Anchor (Cyan Crosshair)
+            if self.show_anchor_overlay:
+                anchor_s: QPoint = self._to_screen(self.current_anchor)
+                ax, ay = anchor_s.x(), anchor_s.y()
+                painter.setPen(QPen(Qt.GlobalColor.cyan, 2))
+                painter.drawLine(ax - 10, ay, ax + 10, ay)
+                painter.drawLine(ax, ay - 10, ax, ay + 10)
+
+            # Item Hold Anchor (Gold Crosshair)
+            if self.show_hold_overlay and self.has_hold_point:
+                hold_s: QPoint = self._to_screen(self.hold_anchor)
+                hx, hy = hold_s.x(), hold_s.y()
+                painter.setPen(QPen(QColor("#fbbf24"), 2))
+                painter.drawLine(hx - 8, hy, hx + 8, hy)
+                painter.drawLine(hx, hy - 8, hx, hy + 8)
+                painter.setBrush(QColor(251, 191, 36, 120))
+                painter.drawRect(hx - 3, hy - 3, 6, 6)
+                painter.setPen(QColor("#fbbf24"))
+                painter.setFont(self.font())
+                painter.drawText(hx + 7, hy - 5, "Hold")
+
         if self.show_attack_range and self.attack_range > 0 and not self.current_hitbox.isEmpty():
             center_x: float = pan_x + (self.current_hitbox.x() + self.current_hitbox.width() / 2.0) * self.zoom
             center_y: float = pan_y + (self.current_hitbox.y() + self.current_hitbox.height() / 2.0) * self.zoom
@@ -223,12 +336,56 @@ class PreviewLabel(QLabel):
                 if self._drag_edge:
                     self._drag_start_pos = event.pos()
                     self._original_rect = QRect(self.crop_rect)
+            elif self.show_physics_overlay and self.physics_editable:
+                click_pos: QPoint = self._to_frame(event.pos())
+                cx, cy = click_pos.x(), click_pos.y()
+                if self.show_hold_overlay and self.has_hold_point and (
+                    abs(cx - self.hold_anchor.x()) <= 4 and abs(cy - self.hold_anchor.y()) <= 4
+                ):
+                    self._dragging_hold = True
+                elif self.show_anchor_overlay and (
+                    abs(cx - self.current_anchor.x()) <= 4 and abs(cy - self.current_anchor.y()) <= 4
+                ):
+                    self._dragging_anchor = True
+                elif self.show_attack_overlay and self.is_attack_frame and self.atk_hitbox.contains(click_pos):
+                    self._dragging_attack = True
+                    self._physics_drag_offset = click_pos - self.atk_hitbox.topLeft()
+                elif self.show_hitbox_overlay and self.current_hitbox.contains(click_pos):
+                    self._dragging_hitbox = True
+                    self._physics_drag_offset = click_pos - self.current_hitbox.topLeft()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if self._is_panning:
             delta: QPoint = event.pos() - self._pan_start
             self._pan_start = event.pos()
             self.pan_offset += delta
+            self.update()
+            return
+
+        if (
+            self._dragging_anchor or self._dragging_hitbox or
+            self._dragging_attack or self._dragging_hold
+        ):
+            frame_pos: QPoint = self._to_frame(event.pos())
+            nx, ny = frame_pos.x(), frame_pos.y()
+            if self._dragging_hold:
+                self.hold_anchor = QPoint(nx, ny)
+            elif self._dragging_anchor:
+                px_w: int = self.pixmap().width() if not self.pixmap().isNull() else 2048
+                px_h: int = self.pixmap().height() if not self.pixmap().isNull() else 2048
+                self.current_anchor = QPoint(max(0, min(nx, px_w)), max(0, min(ny, px_h)))
+            elif self._dragging_attack:
+                self.atk_hitbox.moveTo(
+                    nx - self._physics_drag_offset.x(), ny - self._physics_drag_offset.y()
+                )
+            elif self._dragging_hitbox:
+                self.current_hitbox.moveTo(
+                    nx - self._physics_drag_offset.x(), ny - self._physics_drag_offset.y()
+                )
+            self.physics_changed.emit(
+                self.current_anchor, self.current_hitbox, self.atk_hitbox,
+                self.hold_anchor, self.has_hold_point
+            )
             self.update()
             return
 
@@ -276,6 +433,10 @@ class PreviewLabel(QLabel):
             self._is_panning = False
             self.unsetCursor()
         self._drag_edge = ""
+        self._dragging_anchor = False
+        self._dragging_hitbox = False
+        self._dragging_attack = False
+        self._dragging_hold = False
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         angle: int = event.angleDelta().y()
@@ -320,7 +481,7 @@ class CollapsibleSection(QWidget):
         
         self.btn = QPushButton(f"▼  {title}")
         self.btn.setCheckable(True)
-        self.btn.setChecked(True)
+        self.btn.setChecked(checked)
         self.btn.toggled.connect(self._on_toggle)
         self.btn.setStyleSheet("""
             QPushButton {

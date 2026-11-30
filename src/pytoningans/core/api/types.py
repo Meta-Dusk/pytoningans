@@ -255,6 +255,10 @@ class DeathAnimation(StrEnum):
     ROTATE_LEFT_OR_RIGHT = "rotate_left_or_right"
 
 
+type StateName = Union[str, EntityState, StructureState, ItemState]
+type AnimationName = Union[str, StrEnum]
+
+
 # =============================================================================
 #* Particle System Callbacks
 # =============================================================================

@@ -1,6 +1,6 @@
 from dataclasses import dataclass, field
 from enum import StrEnum, unique
-from typing import Any
+from typing import Any, Union
 
 @unique
 class VerificationStatus(StrEnum):
@@ -58,6 +58,9 @@ class BehaviorType(StrEnum):
     PASSIVE = "passive"
     NEUTRAL = "neutral"
     HOSTILE = "hostile"
+
+type StateName = Union[str, EntityState, StructureState, ItemState]
+type AnimationName = Union[str, StrEnum]
 
 @dataclass(slots=True, kw_only=True)
 class AnimationMeta:

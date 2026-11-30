@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import copy
-from typing import Optional, TYPE_CHECKING
+from copy import deepcopy
+from typing import Any, Optional, TYPE_CHECKING
 
-from PySide6.QtWidgets import QLabel, QMessageBox
-from PySide6.QtCore import QTimer, QRect
+from PySide6.QtWidgets import QComboBox, QInputDialog, QLabel, QMessageBox
+from PySide6.QtCore import QPoint, QRect, QTimer, Signal
 
 from pytoningans.core.constants import (
     EntityState, AnimationMeta, EntityType, StructureState, ItemState
@@ -15,11 +15,15 @@ from .settings_panel import GridSettingsPanel, DebugSettingsPanel
 from .state_panel import StateConfigPanel
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QFormLayout
     from pytoningans.ui.mod_editor.controller import ModEditorController
 
 
 class AnimationSubsystem(BasePanel):
     """Manages all animation-related UI panels, timers, and state bridging."""
+
+    manual_frame_changed = Signal(int)
+    active_animation_changed = Signal(str)
 
     def __init__(
         self, controller: ModEditorController, dynamic_info_label: QLabel
@@ -29,6 +33,7 @@ class AnimationSubsystem(BasePanel):
         self._is_updating_ui: bool = False
         self._copied_meta: Optional[AnimationMeta] = None
         self._preview_frame: int = 0
+        self._is_manual_mode: bool = False
         
         self._preview_timer: QTimer = QTimer(self)
         self._preview_timer.timeout.connect(self._update_preview)
@@ -58,6 +63,11 @@ class AnimationSubsystem(BasePanel):
         self.debug_section = self.debug_panel.debug_section
         self.borders_check = self.debug_panel.borders_check
         self.range_check = self.debug_panel.range_check
+        self.physics_overlay_check = self.debug_panel.physics_overlay_check
+        self.manual_mode_btn = self.preview_panel.manual_mode_btn
+        self.prev_frame_btn = self.preview_panel.prev_frame_btn
+        self.manual_frame_spin = self.preview_panel.frame_spin
+        self.next_frame_btn = self.preview_panel.next_frame_btn
 
         self.state_section = self.state_panel.state_section
         self.state_combo = self.state_panel.state_combo
@@ -98,6 +108,9 @@ class AnimationSubsystem(BasePanel):
         self.rows_spin.valueChanged.connect(self._on_global_edited)
         
         self.state_combo.currentIndexChanged.connect(self._on_state_changed)
+        self.state_panel.add_anim_btn.clicked.connect(self._on_add_animation)
+        self.state_panel.rename_anim_btn.clicked.connect(self._on_rename_animation)
+        self.state_panel.delete_anim_btn.clicked.connect(self._on_delete_animation)
         self.copy_btn.clicked.connect(self._on_copy)
         self.paste_btn.clicked.connect(self._on_paste)
         self.swap_btn.clicked.connect(self._on_swap)
@@ -108,7 +121,12 @@ class AnimationSubsystem(BasePanel):
         
         self.borders_check.stateChanged.connect(self._on_borders_toggled)
         self.range_check.stateChanged.connect(self._on_range_toggled)
+        self.physics_overlay_check.stateChanged.connect(self._on_physics_overlay_toggled)
         self.crop_check.stateChanged.connect(self._on_crop_toggled)
+        self.manual_mode_btn.toggled.connect(self.set_manual_mode)
+        self.prev_frame_btn.clicked.connect(lambda: self.set_manual_frame(self._preview_frame - 1))
+        self.next_frame_btn.clicked.connect(lambda: self.set_manual_frame(self._preview_frame + 1))
+        self.manual_frame_spin.valueChanged.connect(self._on_manual_frame_spin_changed)
         
         for widget in (
             self.row_spin, self.start_spin, self.end_spin, self.width_spin,
@@ -131,8 +149,10 @@ class AnimationSubsystem(BasePanel):
 
     def _refresh_state_dropdown(self, selected_state: Optional[str] = None) -> None:
         # Determine previous selection as a raw string
-        prev_data = self.state_combo.currentData()
-        current_selection: Optional[str] = selected_state or (str(prev_data) if prev_data else None)
+        prev_data: Optional[str] = self.state_combo.currentData()
+        current_selection: Optional[str] = (
+            selected_state or (prev_data if prev_data is not None else None)
+        )
 
         self.state_combo.blockSignals(True)
         self.state_combo.clear()
@@ -140,41 +160,131 @@ class AnimationSubsystem(BasePanel):
         self.swap_combo.blockSignals(True)
         self.swap_combo.clear()
 
-        if self.controller.manager.entity_type == EntityType.STRUCTURE:
-            state_enum = StructureState
-        elif self.controller.manager.entity_type == EntityType.ITEM:
-            state_enum = ItemState
-        else:
-            state_enum = EntityState
-
+        anim_names: list[str] = self.controller.get_animation_names()
         target_idx: int = 0
-        for i, state in enumerate(state_enum):
-            state_val: str = state.value
-            exists, row = self.controller.has_mapped_row(state_val)
+        for i, anim_name in enumerate(anim_names):
+            exists, row = self.controller.has_mapped_row(anim_name)
             display_name: str = (
-                f"{state_val.capitalize()} [{'Row ' + str(row) if exists else 'Unmapped'}]"
+                f"{anim_name} [{'Row ' + str(row) if exists else 'Unmapped'}]"
             )
             
-            # Store pure string keys in both combo boxes
-            self.state_combo.addItem(display_name, userData=state_val)
-            self.swap_combo.addItem(state_val.capitalize(), userData=state_val)
+            self.state_combo.addItem(display_name, userData=anim_name)
+            self.swap_combo.addItem(anim_name, userData=anim_name)
                 
-            if current_selection and state_val == current_selection:
+            if current_selection and anim_name == current_selection:
                 target_idx = i
 
         if self.state_combo.count() > 0:
             self.state_combo.setCurrentIndex(target_idx)
             
         if self.swap_combo.count() > 0:
-            # Set swap_combo to a different item by default if possible
-            swap_idx = 1 if self.swap_combo.count() > 1 else 0
+            swap_idx: int = 1 if self.swap_combo.count() > 1 else 0
             self.swap_combo.setCurrentIndex(swap_idx)
 
+        self.state_panel.delete_anim_btn.setEnabled(len(anim_names) > 1)
         self.state_combo.blockSignals(False)
         self.swap_combo.blockSignals(False)
 
-        # Explicitly reload the data for the active selection
+        self.refresh_state_mappings()
         self._on_state_changed()
+
+    def refresh_state_mappings(self, *_) -> None:
+        """Rebuilds the State -> Animation mapping dropdowns for the current entity type."""
+        form: QFormLayout = self.state_panel.mapping_form
+        while form.rowCount() > 0:
+            form.removeRow(0)
+        self.state_panel.state_mapping_combos.clear()
+
+        entity_type: str = self.controller.manager.entity_type
+        if entity_type == EntityType.STRUCTURE:
+            state_enum = StructureState
+        elif entity_type == EntityType.ITEM:
+            state_enum = ItemState
+        else:
+            state_enum = EntityState
+
+        anim_names: list[str] = self.controller.get_animation_names()
+        mappings: dict[str, str] = self.controller.get_state_animations()
+        can_drag: bool = self.controller.manager.can_drag
+
+        for state in state_enum:
+            state_val: str = state.value
+            combo = QComboBox()
+            combo.addItem("(None - Frame 0,0)", userData="")
+            for anim_name in anim_names:
+                combo.addItem(anim_name, userData=anim_name)
+
+            mapped_anim: str = mappings.get(state_val, "")
+            idx: int = combo.findData(mapped_anim)
+            combo.setCurrentIndex(idx if idx >= 0 else 0)
+
+            label_text: str = f"{state_val.capitalize()}:"
+            if entity_type == EntityType.ENTITY:
+                if state_val == EntityState.DRAG and not can_drag:
+                    combo.setEnabled(False)
+                    combo.setToolTip(
+                        "Disabled because 'Allow Dragging' is unchecked in Behavior Stats."
+                    )
+                elif state_val == EntityState.CLICKED and can_drag:
+                    combo.setEnabled(False)
+                    combo.setToolTip(
+                        "Disabled while 'Allow Dragging' is enabled (dragging is prioritized on click)."
+                    )
+
+            combo.currentIndexChanged.connect(
+                lambda _, s=state_val, c=combo: self.controller.set_state_animation(s, c.currentData() or "")
+            )
+            self.state_panel.state_mapping_combos[state_val] = combo
+            form.addRow(label_text, combo)
+
+    def _on_add_animation(self) -> None:
+        name, ok = QInputDialog.getText(
+            self.state_panel, "New Animation Config", "Animation name (e.g. singing, walk):"
+        )
+        if not ok or not name.strip():
+            return
+        if not self.controller.add_animation(name):
+            QMessageBox.warning(
+                self.state_panel, "Invalid Name",
+                f"Animation '{name.strip()}' already exists or is invalid."
+            )
+            return
+        self._refresh_state_dropdown(selected_state=name.strip())
+
+    def _on_rename_animation(self) -> None:
+        old_name: Optional[str] = self.state_combo.currentData()
+        if not old_name:
+            return
+        new_name, ok = QInputDialog.getText(
+            self.state_panel, "Rename Animation", f"New name for '{old_name}':", text=old_name
+        )
+        if not ok or not new_name.strip() or new_name.strip() == old_name:
+            return
+        if not self.controller.rename_animation(old_name, new_name):
+            QMessageBox.warning(
+                self.state_panel, "Invalid Name",
+                f"Animation '{new_name.strip()}' already exists or is invalid."
+            )
+            return
+        self._refresh_state_dropdown(selected_state=new_name.strip())
+
+    def _on_delete_animation(self) -> None:
+        name: Optional[str] = self.state_combo.currentData()
+        if not name:
+            return
+        if len(self.controller.get_animation_names()) <= 1:
+            QMessageBox.warning(
+                self.state_panel, "Cannot Delete", "At least one animation config must remain."
+            )
+            return
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self.state_panel, "Delete Animation",
+            f"Delete animation '{name}'? Any states mapped to it will fall back to Frame 0,0.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            if self.controller.delete_animation(name):
+                self._refresh_state_dropdown()
 
     def _on_global_edited(self, *_) -> None:
         if self._is_updating_ui: return
@@ -202,13 +312,29 @@ class AnimationSubsystem(BasePanel):
         self._is_updating_ui = False
         
         self._preview_timer.setInterval(1000 // max(1, meta.fps))
+        self._sync_manual_frame_bounds(meta)
+        self.active_animation_changed.emit(state_data)
         self._restart_preview()
+
+    def _sync_manual_frame_bounds(self, meta: Optional[AnimationMeta] = None) -> None:
+        if meta is None:
+            state: Optional[str] = self.state_combo.currentData()
+            if state is None:
+                return
+            meta = self.controller.get_meta(state)
+        total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1)
+        self.manual_frame_spin.blockSignals(True)
+        self.manual_frame_spin.setMaximum(total_frames - 1)
+        self.manual_frame_spin.setSuffix(f"/{total_frames - 1}")
+        self.manual_frame_spin.setValue(min(max(0, self._preview_frame), total_frames - 1))
+        self.manual_frame_spin.blockSignals(False)
 
     def _on_meta_edited(self, *_) -> None:
         if self._is_updating_ui: return
         state: Optional[str] = self.state_combo.currentData()
         if state is None: return
         
+        existing: AnimationMeta = self.controller.get_meta(state)
         new_meta = AnimationMeta(
             row=self.row_spin.value(),
             start_frame=self.start_spin.value(),
@@ -219,21 +345,34 @@ class AnimationSubsystem(BasePanel):
             override_height=self.height_spin.value(),
             offset_x=self.offset_x_spin.value(),
             offset_y=self.offset_y_spin.value(),
-            fps=self.fps_spin.value()
+            fps=self.fps_spin.value(),
+            anchor_x=existing.anchor_x,
+            anchor_y=existing.anchor_y,
+            hitbox_x=existing.hitbox_x,
+            hitbox_y=existing.hitbox_y,
+            hitbox_w=existing.hitbox_w,
+            hitbox_h=existing.hitbox_h,
+            has_hold_point=existing.has_hold_point,
+            hold_x=existing.hold_x,
+            hold_y=existing.hold_y,
+            frame_overrides=deepcopy(existing.frame_overrides),
         )
         self.controller.update_meta(state, new_meta)
+        self._sync_manual_frame_bounds(new_meta)
         self._preview_timer.setInterval(1000 // max(1, self.fps_spin.value()))
+        if self._is_manual_mode:
+            self._update_preview()
 
     def _on_copy(self) -> None:
         state: Optional[str] = self.state_combo.currentData()
         if state is None: return
-        self._copied_meta = copy.deepcopy(self.controller.get_meta(state))
+        self._copied_meta = deepcopy(self.controller.get_meta(state))
         self.paste_btn.setEnabled(True)
 
     def _on_paste(self) -> None:
         state: Optional[str] = self.state_combo.currentData()
         if state is None or self._copied_meta is None: return
-        self.controller.update_meta(state, copy.deepcopy(self._copied_meta))
+        self.controller.update_meta(state, deepcopy(self._copied_meta))
         self._refresh_state_dropdown(selected_state=state)
         self._on_state_changed()
         self._restart_preview()
@@ -242,8 +381,8 @@ class AnimationSubsystem(BasePanel):
         state_a, state_b = self.state_combo.currentData(), self.swap_combo.currentData()
         if state_a is None or state_b is None or state_a == state_b: return
             
-        meta_a: AnimationMeta = copy.deepcopy(self.controller.get_meta(state_a))
-        meta_b: AnimationMeta = copy.deepcopy(self.controller.get_meta(state_b))
+        meta_a: AnimationMeta = deepcopy(self.controller.get_meta(state_a))
+        meta_b: AnimationMeta = deepcopy(self.controller.get_meta(state_b))
         self.controller.update_meta(state_a, meta_b)
         self.controller.update_meta(state_b, meta_a)
         self._refresh_state_dropdown(selected_state=state_a)
@@ -254,24 +393,112 @@ class AnimationSubsystem(BasePanel):
         state: Optional[str] = self.state_combo.currentData()
         if state is None: return
         
-        self._preview_frame += 1
-        
-        anchor, hitbox = self.controller.manager.get_frame_physics(state, self._preview_frame)
-        self.preview_label.current_anchor = anchor
-        self.preview_label.current_hitbox = hitbox
+        if not self._is_manual_mode:
+            self._preview_frame += 1
+
+        meta: Optional[AnimationMeta] = self.controller.manager.animations.get(state)
+        total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1) if meta else 1
+        frame_idx: int = (
+            max(0, min(self._preview_frame, total_frames - 1))
+            if self._is_manual_mode
+            else self._preview_frame
+        )
+
+        anchor, hitbox = self.controller.manager.get_frame_physics(
+            state, frame_idx, anim_override=state
+        )
+        hold_pt: Optional[QPoint] = self.controller.manager.get_frame_hold_point(
+            state, frame_idx, anim_override=state
+        )
+        is_attack: bool = False
+        atk_hitbox = QRect(0, 0, 0, 0)
+        if meta is not None:
+            mapped_idx: int = (
+                frame_idx % total_frames if meta.loop
+                else min(frame_idx, total_frames - 1)
+            )
+            if meta.reverse:
+                mapped_idx = (total_frames - 1) - mapped_idx
+            ov: Optional[dict[str, Any]] = meta.frame_overrides.get(str(mapped_idx))
+            if ov:
+                is_attack = bool(ov.get("is_attack_frame", False))
+                atk_hitbox = QRect(
+                    ov.get("attack_x", 0), ov.get("attack_y", 0),
+                    ov.get("attack_w", 0), ov.get("attack_h", 0),
+                )
+
         self.preview_label.attack_range = self.controller.manager.attack_range
+        self.preview_label.update_physics_overlay(
+            anchor, hitbox, atk_hitbox,
+            hold_anchor=hold_pt,
+            has_hold_point=hold_pt is not None,
+            is_attack_frame=is_attack,
+        )
         
         if self.preview_label.show_crop:
-            frame, crop_rect = self.controller.get_raw_preview(state, self._preview_frame)
+            frame, crop_rect = self.controller.get_raw_preview(state, frame_idx)
             self.preview_label.crop_rect = crop_rect
         else:
-            frame = self.controller.get_frame(state, self._preview_frame)
+            frame = self.controller.get_frame(state, frame_idx)
             
         self.preview_label.setPixmap(frame) if frame else self.preview_label.setText("No Image")
 
     def _restart_preview(self) -> None:
-        self._preview_frame = -1
+        self._preview_frame = 0 if self._is_manual_mode else -1
         self._update_preview()
+
+    def set_manual_mode(self, enabled: bool) -> None:
+        self._is_manual_mode = enabled
+        self.manual_mode_btn.blockSignals(True)
+        self.manual_mode_btn.setChecked(enabled)
+        self.manual_mode_btn.setText("▶ Live Mode" if enabled else "|| Manual Mode")
+        self.manual_mode_btn.blockSignals(False)
+
+        self.prev_frame_btn.setEnabled(enabled)
+        self.manual_frame_spin.setEnabled(enabled)
+        self.next_frame_btn.setEnabled(enabled)
+
+        if enabled:
+            self._preview_timer.stop()
+            meta: Optional[AnimationMeta] = self.controller.manager.animations.get(
+                self.state_combo.currentData() or ""
+            )
+            total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1) if meta else 1
+            self._preview_frame = max(0, min(self._preview_frame, total_frames - 1))
+            self._sync_manual_frame_bounds(meta)
+            self._update_preview()
+        else:
+            self._preview_timer.start()
+
+    def set_manual_frame(self, frame_idx: int) -> None:
+        state: Optional[str] = self.state_combo.currentData()
+        meta: Optional[AnimationMeta] = self.controller.manager.animations.get(state or "")
+        total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1) if meta else 1
+        clamped: int = max(0, min(frame_idx, total_frames - 1))
+        self._preview_frame = clamped
+        self.manual_frame_spin.blockSignals(True)
+        self.manual_frame_spin.setValue(clamped)
+        self.manual_frame_spin.blockSignals(False)
+        if not self._is_manual_mode:
+            self.set_manual_mode(True)
+        else:
+            self._update_preview()
+        self.manual_frame_changed.emit(clamped)
+
+    def _on_manual_frame_spin_changed(self, value: int) -> None:
+        if self._is_manual_mode:
+            self._preview_frame = value
+            self._update_preview()
+            self.manual_frame_changed.emit(value)
+
+    def select_animation(self, anim_name: str) -> None:
+        idx: int = self.state_combo.findData(anim_name)
+        if idx >= 0 and idx != self.state_combo.currentIndex():
+            self.state_combo.setCurrentIndex(idx)
+
+    def _on_physics_overlay_toggled(self, checked: bool) -> None:
+        self.preview_label.show_physics_overlay = bool(checked)
+        self.preview_label.update()
 
     def _on_borders_toggled(self, checked: bool) -> None:
         self.preview_label.show_borders = checked

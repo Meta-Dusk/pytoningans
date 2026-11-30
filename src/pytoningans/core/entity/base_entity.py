@@ -186,6 +186,21 @@ class BaseEntity(
         self._on_state_change(old_state, value)
 
     @property
+    def animation(self) -> Optional[str]:
+        """
+        Returns the active visual animation override, or None if using the state's default.
+        """
+        return self.anim_sys.animation_override if self.anim_sys is not None else None
+
+    def play_animation(self, anim_name: Optional[str]) -> None:
+        """
+        Plays a named visual animation without changing the entity's logical state.
+        Pass `None` to clear.
+        """
+        if self.anim_sys is not None:
+            self.anim_sys.play_animation(anim_name)
+
+    @property
     def target_pos(self) -> Optional[QPointF]:
         """Destination point the entity is currently moving towards, or None."""
         return self._target_pos
@@ -203,7 +218,9 @@ class BaseEntity(
 
     @property
     def current_hold_pos(self) -> Optional[QPointF]:
-        """Returns the world scene coordinates where held items should be positioned, or None."""
+        """
+        Returns the world scene coordinates where held items should be positioned, or None.
+        """
         if self.current_hold_offset is None:
             return None
         return QPointF(
@@ -257,7 +274,9 @@ class BaseEntity(
             print(f"Custom Behavior on_state_change Error: {e}")
 
     def flip(self) -> None:
-        """Toggles horizontal facing direction and horizontally mirrors collision hitboxes."""
+        """
+        Toggles horizontal facing direction and horizontally mirrors collision hitboxes.
+        """
         self.facing_left = not self.facing_left
         if self.anim_sys is not None:
             self.anim_sys.refresh_frame()
@@ -310,7 +329,9 @@ class BaseEntity(
         self._fade_anim = anim
         anim.start()
 
-    def fade_out(self, duration_ms: int = 500, destroy_on_complete: bool = False) -> None:
+    def fade_out(
+        self, duration_ms: int = 500, destroy_on_complete: bool = False
+    ) -> None:
         """Smoothly fades out the entity from current opacity to 0.0."""
         if self._fade_anim is not None:
             self._fade_anim.stop()

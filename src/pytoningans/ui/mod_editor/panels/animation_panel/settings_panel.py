@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional
 from PySide6.QtWidgets import QWidget, QVBoxLayout, QFormLayout, QCheckBox, QSpinBox
 
-from pytoningans.ui.mod_editor.components import (
+from ...components import (
     CollapsibleSection, create_info_label, create_spinbox
 )
 
@@ -39,9 +39,10 @@ class DebugSettingsPanel(QWidget):
         
         self.borders_check = QCheckBox("Show Sprite Borders (Blue)")
         self.range_check = QCheckBox("Show Attack Range (Red Circle)")
+        self.physics_overlay_check = QCheckBox("Show Physics Overlay (Hitbox and Anchor)")
         
         sec_layout.addWidget(self.borders_check)
         sec_layout.addWidget(self.range_check)
+        sec_layout.addWidget(self.physics_overlay_check)
         self.debug_section.content_layout.addLayout(sec_layout)
         layout.addWidget(self.debug_section)
-

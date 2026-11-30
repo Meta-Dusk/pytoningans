@@ -17,7 +17,8 @@ from .cache import (
     clear_mod_cache, clear_shared_cache, shared_frame_cache, shared_sheets
 )
 from .config_io import (
-    ensure_config_file, ensure_fallback_animations, parse_animations,
+    ensure_config_file, ensure_fallback_animations, generate_animations_enum,
+    parse_animations, parse_state_animations, resolve_animation_meta,
     save_config_file, sync_static_physics,
 )
 from .discovery import (
@@ -67,6 +68,7 @@ class ModManager:
         self._static_physics_cache: Optional[tuple[QPoint, QRect]] = None
 
         self.config_version: int = CURRENT_CONFIG_VERSION
+        self.can_drag: bool = True
         self.can_fly: bool = False
         self.can_climb_walls: bool = False
         self.can_move_windows: bool = False
@@ -83,6 +85,7 @@ class ModManager:
         self.max_targets: int = 1
 
         self.animations: dict[str, AnimationMeta] = {}
+        self.state_animations: dict[str, str] = {}
         self._global_sheet: Optional[QPixmap] = None
         self.config: Optional[ModConfig] = None
         self.custom_behavior: Optional[BaseBehavior] = None
@@ -199,6 +202,7 @@ class ModManager:
         self.global_rows = data.get("rows", 1)
         self.config_version = data.get("version", 1)
 
+        self.can_drag = behavior_data.get("can_drag", True)
         self.can_fly = behavior_data.get("can_fly", False)
         self.can_climb_walls = behavior_data.get("can_climb_walls", False)
         self.can_move_windows = behavior_data.get("can_move_windows", False)
@@ -237,8 +241,18 @@ class ModManager:
         self.instance_names = list(behavior_data.get("instance_names", []))
 
         anim_data: dict[str, Any] = data.get("animations", {})
-        self.animations = parse_animations(anim_data, self.entity_type)
-        ensure_fallback_animations(self.animations, self.entity_type, self.global_columns)
+        is_legacy: bool = ("state_animations" not in data) and (self.config_version < 11)
+        self.animations = parse_animations(anim_data, self.entity_type, is_legacy=is_legacy)
+        if is_legacy:
+            ensure_fallback_animations(self.animations, self.entity_type, self.global_columns)
+        self.state_animations = parse_state_animations(
+            data.get("state_animations"), self.animations, is_legacy=is_legacy
+        )
+        if not (mod_path / "animations.py").exists():
+            try:
+                generate_animations_enum(mod_path, self.animations)
+            except Exception as e:
+                print(f"Failed to generate animations.py for {mod_folder_name}: {e}")
 
         # For static entities, ensure baseline physics and overrides match idle across all states
         if self.is_static:
@@ -298,6 +312,7 @@ class ModManager:
             rows=self.global_rows,
             behavior=BehaviorConfig(
                 type=self.behavior_type,
+                can_drag=self.can_drag,
                 can_fly=self.can_fly,
                 can_climb_walls=self.can_climb_walls,
                 can_move_windows=self.can_move_windows,
@@ -316,7 +331,8 @@ class ModManager:
                 fade_in_on_spawn=self.fade_in_on_spawn,
                 instance_names=self.instance_names,
             ),
-            animations={str(state): meta for state, meta in self.animations.items()},
+            animations={str(name): meta for name, meta in self.animations.items()},
+            state_animations={str(k): str(v) for k, v in self.state_animations.items() if v},
             dialogue=DialogueConfig(
                 plain_dialogue=self.plain_dialogue,
                 death_dialogue=self.death_dialogue,
@@ -326,8 +342,34 @@ class ModManager:
 
         self.config = config
         save_config_file(config_path, config)
+        try:
+            generate_animations_enum(mod_path, self.animations)
+        except Exception as e:
+            print(f"Failed to generate animations.py for {mod_folder_name}: {e}")
 
-    def get_frame(self, state: str, tick_index: int) -> Optional[QPixmap]:
+    def resolve_animation_meta(
+        self,
+        state: str,
+        *,
+        anim_override: Optional[str] = None,
+        fallback_first_frame: bool = True,
+    ) -> Optional[AnimationMeta]:
+        """Resolves AnimationMeta for an entity state or explicit visual animation override."""
+        return resolve_animation_meta(
+            self.animations,
+            self.state_animations,
+            state,
+            anim_override=anim_override,
+            fallback_first_frame=fallback_first_frame,
+        )
+
+    def get_frame(
+        self,
+        state: str,
+        tick_index: int,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> Optional[QPixmap]:
         """Crops and returns the specific animation frame from the sprite sheet with caching."""
         return get_frame(
             self._global_sheet,
@@ -335,6 +377,8 @@ class ModManager:
             self.animations,
             state,
             tick_index,
+            state_animations=self.state_animations,
+            anim_override=anim_override,
         )
 
     def bake_sprite_sheet(self) -> bool:
@@ -362,10 +406,16 @@ class ModManager:
             self.animations,
         )
 
-    def get_frame_physics(self, state: str, tick_index: int) -> tuple[QPoint, QRect]:
+    def get_frame_physics(
+        self,
+        state: str,
+        tick_index: int,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> tuple[QPoint, QRect]:
         """Returns the (Anchor Point, Hitbox Rect) for the current frame."""
         if self.is_static:
-            if self._static_physics_cache is not None:
+            if self._static_physics_cache is not None and anim_override is None:
                 return self._static_physics_cache
             result: tuple[QPoint, QRect] = get_frame_physics(
                 self.animations,
@@ -373,8 +423,11 @@ class ModManager:
                 tick_index,
                 self.is_static,
                 self.entity_type,
+                state_animations=self.state_animations,
+                anim_override=anim_override,
             )
-            self._static_physics_cache = result
+            if anim_override is None:
+                self._static_physics_cache = result
             return result
 
         return get_frame_physics(
@@ -383,9 +436,17 @@ class ModManager:
             tick_index,
             self.is_static,
             self.entity_type,
+            state_animations=self.state_animations,
+            anim_override=anim_override,
         )
 
-    def get_frame_hold_point(self, state: str, tick_index: int) -> Optional[QPoint]:
+    def get_frame_hold_point(
+        self,
+        state: str,
+        tick_index: int,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> Optional[QPoint]:
         """
         Returns the custom Item Hold Anchor Point for the current frame if configured, or None.
         """
@@ -395,5 +456,7 @@ class ModManager:
             tick_index,
             self.is_static,
             self.entity_type,
+            state_animations=self.state_animations,
+            anim_override=anim_override,
         )
 

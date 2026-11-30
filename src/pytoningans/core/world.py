@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
-from typing import TYPE_CHECKING, cast, Optional
+from typing import TYPE_CHECKING, cast, Optional, Union
 
 from PySide6.QtCore import Qt, QPoint, QPointF, QEvent
 from PySide6.QtGui import QColor, QBrush
@@ -15,7 +15,7 @@ from .particle import ParticleManager
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect, QRectF, QObject, QByteArray
     from PySide6.QtGui import QScreen, QKeyEvent, QMouseEvent
-    from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem
+    from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem, QWidget
     from .entity_manager import EntityManager
     from .entity import BaseEntity, BaseStructure, BaseItem, Entity
     from .window_tracker import TrackedWindow
@@ -41,13 +41,19 @@ class WorldView(QGraphicsView):
             spawning_sys: SpawningSystem = self.overlay.entity_manager.spawning_system
             match event.type():
                 case QEvent.Type.MouseMove:
-                    if spawning_sys.handle_mouse_move(self.overlay, cast("QMouseEvent", event)):
+                    if spawning_sys.handle_mouse_move(
+                        self.overlay, cast("QMouseEvent", event)
+                    ):
                         return True
                 case QEvent.Type.MouseButtonPress:
-                    if spawning_sys.handle_mouse_press(self.overlay, cast("QMouseEvent", event)):
+                    if spawning_sys.handle_mouse_press(
+                        self.overlay, cast("QMouseEvent", event)
+                    ):
                         return True
                 case QEvent.Type.MouseButtonRelease:
-                    if spawning_sys.handle_mouse_release(self.overlay, cast("QMouseEvent", event)):
+                    if spawning_sys.handle_mouse_release(
+                        self.overlay, cast("QMouseEvent", event)
+                    ):
                         return True
         return super().eventFilter(watched, event)
 
@@ -56,7 +62,9 @@ class WorldView(QGraphicsView):
             for entity in self.overlay.active_entities:
                 if not entity.is_cursor_grabbed: continue
                 entity.release_cursor()
-        if self.overlay.entity_manager.spawning_system.handle_key_press(self.overlay, event):
+        if self.overlay.entity_manager.spawning_system.handle_key_press(
+            self.overlay, event
+        ):
             event.accept()
             return
         super().keyPressEvent(event)
@@ -89,7 +97,8 @@ class WorldOverlay(QMainWindow):
         screen_geom: QRect = self.target_screen.availableGeometry()
         self.scene.setSceneRect(0, 0, screen_geom.width(), screen_geom.height())
         
-        #? Invisible alpha=1 backing to enable Windows DWM hit testing when placement mode is active
+        #? Invisible alpha=1 backing to enable
+        #? Windows DWM hit testing when placement mode is active
         self.capture_item: QGraphicsRectItem = self.scene.addRect(
             0, 0, screen_geom.width(), screen_geom.height(),
             brush=QBrush(QColor(0, 0, 0, 1)),
@@ -106,12 +115,15 @@ class WorldOverlay(QMainWindow):
         self.setGeometry(screen_geom)
 
     def set_input_capture(self, enabled: bool) -> None:
-        """Toggles invisible alpha=1 surface backing so Windows DWM hit tests the overlay."""
+        """
+        Toggles invisible alpha=1 surface backing so
+        Windows DWM hit tests the overlay.
+        """
         self.capture_item.setVisible(enabled)
         self.view.viewport().update()
         
     def nativeEvent(
-        self, eventType: QByteArray | bytes | bytearray | memoryview[int],
+        self, eventType: Union[QByteArray, bytes, bytearray, memoryview[int]],
         message: int
     ) -> object:
         msg: wintypes.MSG = wintypes.MSG.from_address(message.__int__())
@@ -122,15 +134,20 @@ class WorldOverlay(QMainWindow):
             # If interactive placement or region selection mode is active
             if self.entity_manager.spawning_system.is_active:
                 cursor_global = QPoint(x, y)
-                widget_under = QApplication.widgetAt(cursor_global)
-                if widget_under is not None and widget_under.window() not in self.entity_manager.active_worlds:
+                widget_under: Optional[QWidget] = QApplication.widgetAt(cursor_global)
+                if (
+                    widget_under is not None and
+                    widget_under.window() not in self.entity_manager.active_worlds
+                ):
                     return True, HTTRANSPARENT
                 return True, HTCLIENT
 
             local_pos: QPoint = self.view.mapFromGlobal(QPoint(x, y))
             scene_pos: QPointF = self.view.mapToScene(local_pos)
             
-            item: Optional[QGraphicsItem] = self.scene.itemAt(scene_pos, self.view.transform())
+            item: Optional[QGraphicsItem] = self.scene.itemAt(
+                scene_pos, self.view.transform()
+            )
             # Ignore background capture surface AND passthrough particles
             if (
                 item is not None and
@@ -168,7 +185,9 @@ class WorldOverlay(QMainWindow):
             return False
 
         tw, lr = target_entry
-        success, actual_dx, actual_dy = self.entity_manager.window_tracker.move_window(tw.hwnd, dx, dy)
+        success, actual_dx, actual_dy = self.entity_manager.window_tracker.move_window(
+            tw.hwnd, dx, dy
+        )
         if success and (actual_dx != 0 or actual_dy != 0):
             lr.translate(actual_dx, actual_dy)
             if win_rect is not lr:
@@ -219,7 +238,7 @@ class WorldOverlay(QMainWindow):
         # Tick floating combat numbers
         for num in list(self.active_damage_numbers):
             if not num.tick(dt): continue
-            if num.scene():
+            if num.scene() is not None:
                 self.scene.removeItem(num)
             if num in self.active_damage_numbers:
                 self.active_damage_numbers.remove(num)

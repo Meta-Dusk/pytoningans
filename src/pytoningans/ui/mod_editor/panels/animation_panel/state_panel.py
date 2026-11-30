@@ -18,13 +18,13 @@ class StateConfigPanel(QWidget):
         super().__init__(parent)
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.state_section = CollapsibleSection("Animation State Config")
+        self.state_section = CollapsibleSection("Animation Configs")
         
         h_layout = QHBoxLayout()
         h_layout.addWidget(
             create_info_label(
-                "State:",
-                "The State of the Entity to edit the values for."
+                "Animation:",
+                "Named animation config on this sprite sheet. States can reference any animation below."
             )
         )
         
@@ -38,6 +38,16 @@ class StateConfigPanel(QWidget):
         h_layout.addWidget(self.copy_btn)
         h_layout.addWidget(self.paste_btn)
         self.state_section.content_layout.addLayout(h_layout)
+
+        crud_layout = QHBoxLayout()
+        self.add_anim_btn = QPushButton("+ New")
+        self.rename_anim_btn = QPushButton("Rename")
+        self.delete_anim_btn = QPushButton("Delete")
+        crud_layout.addWidget(self.add_anim_btn)
+        crud_layout.addWidget(self.rename_anim_btn)
+        crud_layout.addWidget(self.delete_anim_btn)
+        crud_layout.addStretch()
+        self.state_section.content_layout.addLayout(crud_layout)
         
         swap_layout = QHBoxLayout()
         swap_layout.addWidget(
@@ -144,4 +154,10 @@ class StateConfigPanel(QWidget):
         
         self.state_section.content_layout.addLayout(form)
         layout.addWidget(self.state_section)
+
+        self.mapping_section = CollapsibleSection("State -> Animation Mapping")
+        self.mapping_form = QFormLayout()
+        self.mapping_section.content_layout.addLayout(self.mapping_form)
+        layout.addWidget(self.mapping_section)
+        self.state_mapping_combos: dict[str, QComboBox] = {}
 

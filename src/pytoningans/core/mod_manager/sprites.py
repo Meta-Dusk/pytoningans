@@ -7,6 +7,7 @@ from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QPainter, QPixmap
 
 from .cache import clear_shared_cache, shared_frame_cache
+from .config_io import resolve_animation_meta
 
 if TYPE_CHECKING:
     from ..constants import AnimationMeta
@@ -37,11 +38,20 @@ def get_frame(
     animations: dict[str, AnimationMeta],
     state: str,
     tick_index: int,
+    *,
+    state_animations: Optional[dict[str, str]] = None,
+    anim_override: Optional[str] = None,
 ) -> Optional[QPixmap]:
     """Crops and returns the specific animation frame from the sprite sheet with caching."""
     if not global_sheet:
         return None
-    anim_meta: Optional[AnimationMeta] = animations.get(state)
+    anim_meta: Optional[AnimationMeta] = resolve_animation_meta(
+        animations,
+        state_animations,
+        state,
+        anim_override=anim_override,
+        fallback_first_frame=True,
+    )
     if anim_meta is None:
         return None
 
