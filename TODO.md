@@ -42,7 +42,7 @@ but around medium effort required.
 
 - [P2] Make sure to bundle a modpack as sample content when installing offline.
 - [P2] Fix the `pack.json` modpack manifest, as it lacks fields.
-- [P1.5] Fix issue with world overlays blocking mouse cursors from opening the taskbar when an application is maximized in the main monitor.
+- [P2] Fix issue with world overlays blocking mouse cursors from opening the taskbar when an application is maximized in the main monitor.
 
 ## Main Features
 
@@ -51,7 +51,6 @@ but around medium effort required.
 
 ## Mod Editor Improvements
 
-- [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder.
-- [P4] Fix the interactive cropping feature, since it kinda doesn't work that well.
+- [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).
+- [P4] Fix the interactive cropping feature, since it kinda doesn't work that well (in specific cases).
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
-- [P1] Make the live view reset everytime the "expand" button gets toggled.
