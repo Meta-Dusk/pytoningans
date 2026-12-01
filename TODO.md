@@ -28,6 +28,7 @@ but around medium effort required.
 - [P4] Improve dialogue boxes to support rendering text that must be grouped always
 - [P2] Make some procedural fireworks (particles)
 - [P2] Make it snow (particles)
+- [P6] Make some unit tests if possible
 
 ### [P6] Immersive Conversations Modpack
 
@@ -55,3 +56,4 @@ but around medium effort required.
 - [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).
 - [P4] Fix the interactive cropping feature, since it kinda doesn't work that well (in specific cases).
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
+- [P4] Improve mod selector by no longer using just the QComboBox
