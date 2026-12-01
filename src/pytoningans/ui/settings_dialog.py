@@ -21,10 +21,11 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 
+from pytoningans.core.mod_manager import sync_mods_api, get_local_api_version
 from pytoningans.core.settings import SettingsManager, HealthBarMode
 from ..utils import (
     get_settings_path, get_base_path, get_google_icon, get_github_icon,
-    AvatarLabel, get_avatar_cache_dir
+    AvatarLabel, get_avatar_cache_dir, get_app_version, get_mods_directory
 )
 from ..ui.title_bar import CustomTitleBar
 from ..ui.mod_editor.components import CustomSizeGrip
@@ -464,6 +465,24 @@ class SettingsDialog(QDialog):
         btn_row_2.addWidget(self.open_assets_btn)
         actions_layout.addLayout(btn_row_2)
 
+        actions_layout.addWidget(self._create_separator())
+
+        api_label = QLabel("Modding API:"); api_label.setObjectName("SectionHeader")
+        actions_layout.addWidget(api_label)
+
+        api_row = QHBoxLayout(); api_row.setSpacing(8)
+        self.api_version_lbl = QLabel("")
+        self.api_version_lbl.setObjectName("HelperText")
+        api_row.addWidget(self.api_version_lbl, stretch=1)
+
+        self.update_api_btn = QPushButton("Update Mods API")
+        self.update_api_btn.setToolTip(
+            "Syncs Documents/PyToNingans/mods/api/ with the current app's modding API"
+        )
+        self.update_api_btn.clicked.connect(self._on_update_mods_api)
+        api_row.addWidget(self.update_api_btn)
+        actions_layout.addLayout(api_row)
+
         dev_layout.addWidget(self.dev_actions_box)
         dev_layout.addStretch()
         self.tabs.addTab(self._wrap_tab_in_scroll(dev_tab), "Developer")
@@ -832,6 +851,7 @@ class SettingsDialog(QDialog):
         self.debug_mode_cb.setChecked(settings.enable_debug_mode)
         self.dev_actions_box.setEnabled(settings.enable_debug_mode)
         self.show_fps_cb.setChecked(settings.show_fps)
+        self._refresh_api_version_label()
 
     def _on_debug_mode_toggled(self, checked: bool) -> None:
         self.dev_actions_box.setEnabled(checked)
@@ -888,3 +908,36 @@ class SettingsDialog(QDialog):
         mods_dir: Path = get_base_path() / "assets"
         mods_dir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(mods_dir)))
+
+    def _refresh_api_version_label(self) -> None:
+        api_dir: Path = get_mods_directory() / "api"
+        app_ver: str = get_app_version()
+        local_status: str = ""
+        if not api_dir.exists():
+            local_status = "Not installed"
+        else:
+            local_ver: Optional[str] = get_local_api_version(api_dir)
+            local_status = f"v{local_ver}" if local_ver else "Unversioned"
+        self.api_version_lbl.setText(f"Local API: {local_status} (App: v{app_ver})")
+
+    def _on_update_mods_api(self) -> None:
+        mods_dir: Path = get_mods_directory()
+        app_ver: str = get_app_version()
+        try:
+            status, msg = sync_mods_api(mods_dir, app_ver)
+            if status == "needs_confirm":
+                reply: QMessageBox.StandardButton = QMessageBox.warning(
+                    self,
+                    "Overwrite Local Modding API?",
+                    msg,
+                    QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                    QMessageBox.StandardButton.Cancel,
+                )
+                if reply != QMessageBox.StandardButton.Yes:
+                    return
+                _, msg = sync_mods_api(mods_dir, app_ver, force_overwrite=True)
+
+            self._refresh_api_version_label()
+            QMessageBox.information(self, "Modding API", msg)
+        except Exception as e:
+            QMessageBox.warning(self, "Modding API Error", f"Failed to update modding API: {e}")

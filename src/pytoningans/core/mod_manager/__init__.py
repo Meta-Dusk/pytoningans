@@ -24,6 +24,11 @@ from .modpack import (
     sync_pack_manifest,
 )
 
+from .api_sync import (
+    sync_mods_api,
+    get_local_api_version,
+)
+
 from .archive import (
     export_mod_or_pack_to_zip,
     extract_mod_or_pack_from_zip,
@@ -58,6 +63,8 @@ __all__ = [
     "ModPackRegistry",
     "load_pack_manifest",
     "sync_pack_manifest",
+    "sync_mods_api",
+    "get_local_api_version",
     
     # Archive
     "export_mod_or_pack_to_zip",
