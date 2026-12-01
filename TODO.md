@@ -29,6 +29,7 @@ but around medium effort required.
 - [P2] Make some procedural fireworks (particles)
 - [P2] Make it snow (particles)
 - [P6] Make some unit tests if possible
+- [P6] App auto-updater (probably possible by using GitHub as the download mirror)
 
 ### [P6] Immersive Conversations Modpack
 
