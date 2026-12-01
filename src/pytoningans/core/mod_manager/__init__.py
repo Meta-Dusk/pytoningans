@@ -13,6 +13,7 @@ from .discovery import (
     get_detailed_mod_list,
     get_available_packs,
     resolve_mod_path,
+    scan_pack_sub_mods,
     ModEntryInfo,
 )
 
@@ -20,6 +21,7 @@ from .modpack import (
     ModPack,
     ModPackRegistry,
     load_pack_manifest,
+    sync_pack_manifest,
 )
 
 from .archive import (
@@ -48,12 +50,14 @@ __all__ = [
     "get_detailed_mod_list",
     "get_available_packs",
     "resolve_mod_path",
+    "scan_pack_sub_mods",
     "ModEntryInfo",
     
     # Modpacks
     "ModPack",
     "ModPackRegistry",
     "load_pack_manifest",
+    "sync_pack_manifest",
     
     # Archive
     "export_mod_or_pack_to_zip",

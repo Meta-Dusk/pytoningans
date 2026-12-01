@@ -31,7 +31,7 @@ but around medium effort required.
 - Add AI conversations for the pets (shared conversation to save performance).
 - "Dumb Mode": disable AI, and leave only player interactions to it.
 
-### [P3] Idler Modpack
+### [P4] Idler Modpack
 
 - Find a better name for the modpack.
 - Add a "Town Hall" where it represents as the house, where the pets can go in/out of.
@@ -40,9 +40,9 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] Make sure to bundle a modpack as sample content when installing offline.
-- [P2] Fix the `pack.json` modpack manifest, as it lacks fields.
+- [P4] Make sure to bundle a modpack as sample content when installing offline.
 - [P2] Fix issue with world overlays blocking mouse cursors from opening the taskbar when an application is maximized in the main monitor.
+- [P2] Fix the Mod Browser window not showing itself first before loading, when opening it in online mode.
 
 ## Main Features
 

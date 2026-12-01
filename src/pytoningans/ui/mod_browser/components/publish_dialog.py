@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (
 from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.constants import EntityType, VerificationStatus
 from pytoningans.core.mod_manager import (
-    resolve_mod_path, export_mod_or_pack_to_zip, scan_mod_or_pack, SecurityRiskLevel, ModPackRegistry
+    resolve_mod_path, export_mod_or_pack_to_zip, scan_mod_or_pack,
+    scan_pack_sub_mods, SecurityRiskLevel, ModPackRegistry
 )
 from pytoningans.ui.title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon, formatted_size
@@ -318,41 +319,17 @@ class PublishModDialog(QDialog):
             except Exception as e:
                 print(f"[PublishModDialog::publish] Error reading pack.json: {e}")
 
-            seen_config_paths: set[Path] = set()
-
-            # Parse explicitly declared sub_mods from pack.json if present
-            explicit_subs = pack_data.get("sub_mods", [])
-            for sub in explicit_subs:
-                sub_cfg: Path = target_dir / Path(sub) / "config.json"
+            for sub_rel in scan_pack_sub_mods(target_dir):
+                sub_cfg: Path = target_dir / sub_rel / "config.json"
                 if sub_cfg.exists():
-                    seen_config_paths.add(sub_cfg.resolve())
                     try:
                         sub_data = json.loads(sub_cfg.read_text(encoding="utf-8"))
-                        contained_entities.append(sub_data.get("name", sub_cfg.parent.name))
-                    except Exception:
-                        contained_entities.append(sub_cfg.parent.name)
-
-            #? Always scan all subdirectories (entities/, items/, structures/, etc.)
-            #? for remaining config.json files
-            for cfg_path in target_dir.rglob("config.json"):
-                # Skip root config.json or cache/hidden directories
-                if cfg_path.parent == target_dir:
-                    continue
-                if any(part.startswith(".") or part == "__pycache__" for part in cfg_path.parts):
-                    continue
-
-                resolved_cfg = cfg_path.resolve()
-                if resolved_cfg in seen_config_paths:
-                    continue
-                seen_config_paths.add(resolved_cfg)
-
-                try:
-                    sub_data = json.loads(cfg_path.read_text(encoding="utf-8"))
-                    entity_title = sub_data.get("name", cfg_path.parent.name)
-                    contained_entities.append(entity_title)
-                except Exception as e:
-                    print(f"[PublishModDialog::publish] Failed to parse {cfg_path}: {e}")
-                    contained_entities.append(cfg_path.parent.name)
+                        contained_entities.append(sub_data.get("name", Path(sub_rel).name))
+                    except Exception as e:
+                        print(f"[PublishModDialog::publish] Failed to parse {sub_cfg}: {e}")
+                        contained_entities.append(Path(sub_rel).name)
+                else:
+                    contained_entities.append(Path(sub_rel).name)
 
         else:
             cfg_path: Path = target_dir / "config.json"
@@ -375,6 +352,7 @@ class PublishModDialog(QDialog):
                     p_info["author"] = author
                     if desc:
                         p_info["description"] = desc
+                    p_info["sub_mods"] = scan_pack_sub_mods(target_dir)
                     pack_json_file.write_text(json.dumps(p_info, indent=2), encoding="utf-8")
                 # Also ensure sub-entity configs carry CURRENT_CONFIG_VERSION
                 for sub_cfg in target_dir.rglob("config.json"):
