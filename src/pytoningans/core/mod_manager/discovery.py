@@ -29,50 +29,38 @@ class ModEntryInfo:
     tags: list[str] = field(default_factory=list)
 
 
-def _scan_sub_entities_in_pack(
-    pack_dir: Path, pack_id: str, pack_name: str
-) -> list[ModEntryInfo]:
-    """Discovers all entity/item/structure definitions within a modpack folder."""
-    results: list[ModEntryInfo] = []
+def _iter_pack_sub_mod_dirs(pack_dir: Path) -> list[tuple[Path, str, EntityType]]:
+    """
+    Scans pack_dir for all valid sub-mod directories (both categorized under
+    entities/, items/, structures/ and direct subdirectories).
+    Returns a sorted list of (sub_dir, relative_path, default_entity_type).
+    """
+    if not pack_dir.is_dir():
+        return []
 
-    # Search category folders: entities/, items/, structures/
     category_dirs: list[tuple[Path, EntityType]] = [
         (pack_dir / "entities", EntityType.ENTITY),
         (pack_dir / "items", EntityType.ITEM),
         (pack_dir / "structures", EntityType.STRUCTURE),
     ]
 
+    discovered: list[tuple[Path, str, EntityType]] = []
     found_dirs: set[Path] = set()
 
     for cat_dir, default_type in category_dirs:
         if not cat_dir.is_dir():
             continue
-        for sub_dir in cat_dir.iterdir():
+        for sub_dir in sorted(cat_dir.iterdir(), key=lambda p: p.name.lower()):
             if not sub_dir.is_dir() or sub_dir.name.startswith(("_", ".")) or sub_dir.name == "__pycache__":
                 continue
             if not (sub_dir / "sprite_sheet.png").exists() and not (sub_dir / "config.json").exists():
                 continue
 
             found_dirs.add(sub_dir.resolve())
-            relative_name: str = f"{cat_dir.name}/{sub_dir.name}"
-            mod_id: str = f"{pack_id}:{relative_name}"
-            display_name, entity_type, tags, is_static = _parse_mod_meta(sub_dir, default_type)
-
-            results.append(
-                ModEntryInfo(
-                    mod_id=mod_id,
-                    display_name=display_name,
-                    entity_type=entity_type,
-                    is_static=is_static,
-                    folder_path=sub_dir,
-                    pack_id=pack_id,
-                    pack_name=pack_name,
-                    tags=tags,
-                )
-            )
+            discovered.append((sub_dir, f"{cat_dir.name}/{sub_dir.name}", default_type))
 
     # Also search direct subdirectories with config.json/sprite_sheet.png
-    for sub_dir in pack_dir.iterdir():
+    for sub_dir in sorted(pack_dir.iterdir(), key=lambda p: p.name.lower()):
         if (
             not sub_dir.is_dir()
             or sub_dir.name.startswith(("_", "."))
@@ -84,8 +72,29 @@ def _scan_sub_entities_in_pack(
         if not (sub_dir / "sprite_sheet.png").exists() and not (sub_dir / "config.json").exists():
             continue
 
-        mod_id: str = f"{pack_id}:{sub_dir.name}"
-        display_name, entity_type, tags, is_static = _parse_mod_meta(sub_dir, EntityType.ENTITY)
+        discovered.append((sub_dir, sub_dir.name, EntityType.ENTITY))
+
+    return discovered
+
+
+def scan_pack_sub_mods(pack_dir: Path) -> list[str]:
+    """
+    Live-scans pack_dir for all valid sub-mod folders and returns their relative
+    paths (e.g. ['entities/hero', 'items/apple']).
+    """
+    return [relative_name for _, relative_name, _ in _iter_pack_sub_mod_dirs(pack_dir)]
+
+
+def _scan_sub_entities_in_pack(
+    pack_dir: Path, pack_id: str, pack_name: str
+) -> list[ModEntryInfo]:
+    """Discovers all entity/item/structure definitions within a modpack folder."""
+    results: list[ModEntryInfo] = []
+
+    for sub_dir, relative_name, default_type in _iter_pack_sub_mod_dirs(pack_dir):
+        mod_id: str = f"{pack_id}:{relative_name}"
+        display_name, entity_type, tags, is_static = _parse_mod_meta(sub_dir, default_type)
+
         results.append(
             ModEntryInfo(
                 mod_id=mod_id,

@@ -1,35 +1,37 @@
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QPushButton, QLabel, QComboBox, QFrame,
-    QSpinBox, QHBoxLayout, QCheckBox
+    QSpinBox, QHBoxLayout, QCheckBox, QDialog
 )
-from PySide6.QtCore import Signal
-from PySide6.QtGui import QGuiApplication, QScreen, QStandardItemModel
+from PySide6.QtCore import Signal, Qt
+from PySide6.QtGui import QGuiApplication, QScreen, QPixmap
 
-from pytoningans.core.constants import EntityType
-from pytoningans.core.world import WorldOverlay
-from pytoningans.core.settings import SettingsManager
-from pytoningans.core.spawning import SpawnAreaMode
+from ...core.constants import EntityType
+from ...core.world import WorldOverlay
+from ...core.settings import SettingsManager
+from ...core.spawning import SpawnAreaMode
+from ..mod_catalog_table import ModPickerPopup, load_mod_preview_pixmap
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect, QAbstractItemModel
-    from PySide6.QtGui import QStandardItem
-    from pytoningans.core.entity_manager import EntityManager
-    from pytoningans.core.spawning import SpawningSystem
-    from pytoningans.core.mod_manager.discovery import ModEntryInfo
+    from PySide6.QtCore import QRect
+    from ...core.entity_manager import EntityManager
+    from ...core.spawning import SpawningSystem
+    from ...core.mod_manager.discovery import ModEntryInfo
 
 
 class SpawnPanel(QWidget):
     """Panel managing object selection, spawn area configuration, and interactive placement."""
 
-    size_change_requested: Signal = Signal()
+    size_change_requested = Signal()
 
     def __init__(self, manager: EntityManager, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.manager: EntityManager = manager
+        self._selected_mod_id: Optional[str] = None
+        self._entries_by_id: dict[str, ModEntryInfo] = {}
         self._setup_ui()
         self._connect_signals()
 
@@ -62,9 +64,39 @@ class SpawnPanel(QWidget):
         layout.addLayout(self.monitor_layout)
         self._populate_monitors()
 
-        # Target Mod Dropdown
-        self.mod_combo = QComboBox()
-        layout.addWidget(self.mod_combo)
+        # Target Mod Selector with Quick Inline Preview
+        self.mod_selector_frame = QFrame()
+        self.mod_selector_frame.setObjectName("ActionRow")
+        selector_layout = QHBoxLayout(self.mod_selector_frame)
+        selector_layout.setContentsMargins(8, 6, 8, 6)
+        selector_layout.setSpacing(8)
+
+        self.selected_thumb_lbl = QLabel()
+        self.selected_thumb_lbl.setFixedSize(36, 36)
+        self.selected_thumb_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.selected_thumb_lbl.setStyleSheet(
+            "background-color: #181825; border: 1px solid #313244; border-radius: 4px; color: #6c7086;"
+        )
+        selector_layout.addWidget(self.selected_thumb_lbl)
+
+        info_col = QVBoxLayout()
+        info_col.setContentsMargins(0, 0, 0, 0)
+        info_col.setSpacing(1)
+        self.selected_name_lbl = QLabel("No mod selected")
+        self.selected_name_lbl.setStyleSheet("font-weight: bold;")
+        self.selected_meta_lbl = QLabel("")
+        self.selected_meta_lbl.setObjectName("HelperText")
+        info_col.addWidget(self.selected_name_lbl)
+        info_col.addWidget(self.selected_meta_lbl)
+        selector_layout.addLayout(info_col, stretch=1)
+
+        self.select_mod_btn = QPushButton("Browse ▾")
+        self.select_mod_btn.setObjectName("RowBtn")
+        self.select_mod_btn.setToolTip("Open searchable, sortable mod picker")
+        self.select_mod_btn.clicked.connect(self._on_browse_mods_clicked)
+        selector_layout.addWidget(self.select_mod_btn)
+
+        layout.addWidget(self.mod_selector_frame)
 
         # Spawning Area Selection Row
         area_layout = QHBoxLayout()
@@ -114,7 +146,7 @@ class SpawnPanel(QWidget):
 
         # Actions Row: Amount + Spawn Random + Place with Cursor
         spawn_action_layout = QHBoxLayout(); spawn_action_layout.setSpacing(6)
-        self.amount_spin = QSpinBox()
+        self.amount_spin = QSpinBox(); self.amount_spin.setPrefix(" ")
         self.amount_spin.setRange(1, 100); self.amount_spin.setValue(1)
         self.amount_spin.setToolTip("Number of items to spawn")
         self.amount_spin.setMinimumWidth(50)
@@ -183,56 +215,63 @@ class SpawnPanel(QWidget):
         self.monitor_combo.addItem("Random Monitor", userData="random")
 
     def refresh_spawn_list(self) -> None:
-        """Filters the spawn dropdown based on the active category filter, grouping by modpack."""
-        self.mod_combo.clear()
-        selected_category: str | EntityType = self.category_combo.currentData()
+        """Refreshes available mods for the active category and updates the inline preview."""
+        selected_category: str = str(self.category_combo.currentData() or "all")
 
         entries: list[ModEntryInfo] = self.manager.mod_manager.get_detailed_mod_list()
+        self._entries_by_id = {e.mod_id: e for e in entries}
         filtered: list[ModEntryInfo] = [
-            e for e in entries if
-            selected_category == "all" or e.entity_type == selected_category
+            e for e in entries
+            if selected_category == "all" or e.entity_type == selected_category
         ]
 
-        standalone: list[ModEntryInfo] = [e for e in filtered if not e.pack_id]
-        by_pack: dict[str, list] = {}
-        for e in filtered:
-            if e.pack_id is None or not e.pack_id: continue
-            _pack_name: str = e.pack_name or e.pack_id
-            by_pack.setdefault(_pack_name, []).append(e)
+        if not filtered:
+            self._selected_mod_id = None
+            self._update_selected_preview(None)
+            return
 
-        model: QAbstractItemModel = self.mod_combo.model()
-        is_std_model: bool = isinstance(model, QStandardItemModel)
+        if self._selected_mod_id not in {e.mod_id for e in filtered}:
+            self._selected_mod_id = filtered[0].mod_id
 
-        if standalone:
-            if by_pack:
-                self.mod_combo.addItem("── Standalone ──", userData=None)
-                if is_std_model:
-                    item: QStandardItem = model.item(self.mod_combo.count() - 1)
-                    if item: item.setEnabled(False)
+        self._update_selected_preview(self._entries_by_id.get(self._selected_mod_id))
 
-            for entry in standalone:
-                self.mod_combo.addItem(
-                    f"[{entry.entity_type.capitalize()}] {entry.display_name}",
-                    userData=entry.mod_id,
-                )
+    def _update_selected_preview(self, entry: Optional[ModEntryInfo]) -> None:
+        """Updates the compact inline sprite thumbnail and metadata labels."""
+        if entry is None:
+            self.selected_thumb_lbl.setPixmap(QPixmap())
+            self.selected_thumb_lbl.setText("—")
+            self.selected_name_lbl.setText("No mods available")
+            self.selected_meta_lbl.setText("Install or create a mod")
+            return
 
-        for pack_name, pack_entries in by_pack.items():
-            self.mod_combo.addItem(f"── Pack: {pack_name} ──", userData=None)
-            if is_std_model:
-                item: QStandardItem = model.item(self.mod_combo.count() - 1)
-                if item: item.setEnabled(False)
+        pix = load_mod_preview_pixmap(entry, size=32)
+        if not pix.isNull():
+            self.selected_thumb_lbl.setText("")
+            self.selected_thumb_lbl.setPixmap(pix)
+        else:
+            self.selected_thumb_lbl.setPixmap(QPixmap())
+            self.selected_thumb_lbl.setText("?")
 
-            for entry in pack_entries:
-                self.mod_combo.addItem(
-                    f"[{entry.entity_type.capitalize()}] {entry.display_name}",
-                    userData=entry.mod_id,
-                )
+        self.selected_name_lbl.setText(entry.display_name)
+        pack_label = f"Pack: {entry.pack_name}" if entry.pack_name else "Standalone"
+        self.selected_meta_lbl.setText(f"[{entry.entity_type.capitalize()}] {pack_label}")
 
-        # Select first valid item if possible
-        for i in range(self.mod_combo.count()):
-            if self.mod_combo.itemData(i) is not None:
-                self.mod_combo.setCurrentIndex(i)
-                break
+    def _on_browse_mods_clicked(self) -> None:
+        """Opens the searchable, sortable mod picker popup."""
+        initial_cat: str = str(self.category_combo.currentData() or "all")
+        popup = ModPickerPopup(
+            self.manager.mod_manager,
+            initial_category=initial_cat,
+            current_mod_id=self._selected_mod_id,
+            parent=self,
+        )
+        if popup.exec() == QDialog.DialogCode.Accepted and popup.selected_mod_id:
+            self._selected_mod_id = popup.selected_mod_id
+            entry = self._entries_by_id.get(self._selected_mod_id)
+            if entry is None:
+                self.refresh_spawn_list()
+            else:
+                self._update_selected_preview(entry)
 
     def _on_area_changed(self, _: int) -> None:
         mode: str = self.area_combo.currentData()
@@ -247,7 +286,7 @@ class SpawnPanel(QWidget):
         self.manager.spawning_system.start_region_selection()
 
     def _on_place_clicked(self) -> None:
-        selected_mod: str = self.mod_combo.currentData()
+        selected_mod: Optional[str] = self._selected_mod_id
         if not selected_mod: return
         amount: int = self.amount_spin.value()
         avoid_win: bool = self.avoid_windows_chk.isChecked()
@@ -299,7 +338,7 @@ class SpawnPanel(QWidget):
         self.size_change_requested.emit()
 
     def _on_spawn_clicked(self) -> None:
-        selected_mod: str = self.mod_combo.currentData()
+        selected_mod: Optional[str] = self._selected_mod_id
         if not selected_mod or not self.manager.active_worlds:
             return
 

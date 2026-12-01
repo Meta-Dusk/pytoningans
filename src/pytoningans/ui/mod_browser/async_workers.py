@@ -15,6 +15,7 @@ if TYPE_CHECKING:
     from .client import ModBrowserClient
     from .models import CommunityModItem
     from .auth import AuthManager
+    from .supabase_client import SupabaseClient
 
 type _InstallWorkerAction = Literal["install", "update", "uninstall"]
 type _AuthWorkerAction = Literal["signin", "signup"]
@@ -144,3 +145,19 @@ class AuthWorker(QThread):
             self.auth_completed.emit(success, msg, user)
         except Exception as e:
             self.auth_completed.emit(False, f"Authentication error: {e}", None)
+
+
+class AdminCheckWorker(QThread):
+    """Background worker for checking admin status without blocking the UI thread."""
+
+    check_completed = Signal(bool)
+
+    def __init__(self, cloud: SupabaseClient, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.cloud: SupabaseClient = cloud
+
+    def run(self) -> None:
+        try:
+            self.check_completed.emit(self.cloud.is_admin())
+        except Exception:
+            self.check_completed.emit(False)

@@ -18,18 +18,19 @@ from PySide6.QtWidgets import (
     QWidget, QTextEdit
 )
 
-from pytoningans.core.config_schema import ModConfig
-from pytoningans.core.constants import (
+from ..core.api.modpack import ModPackConfig
+from ..core.config_schema import ModConfig
+from ..core.constants import (
     AnimationMeta, EntityState, EntityType, ItemState, StructureState
 )
-from pytoningans.core.mod_manager import get_available_packs
-from pytoningans.ui.title_bar import CustomTitleBar
-from pytoningans.ui.tool_tip import ToolTipLabel
-from pytoningans.ui.mod_browser.auth import AuthManager
+from ..core.mod_manager import get_available_packs, sync_pack_manifest
+from .title_bar import CustomTitleBar
+from .tool_tip import ToolTipLabel
+from .mod_browser.auth import AuthManager
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QDragEnterEvent, QDropEvent
-    from pytoningans.core.mod_manager import ModPack
+    from ..core.mod_manager import ModPack
 
 
 class ModCreationDialog(QDialog):
@@ -352,15 +353,14 @@ class ModCreationDialog(QDialog):
                 f"Content pack containing multiple mods."
             )
 
-            manifest: dict[str, Any] = {
-                "id": folder_name,
-                "name": display_name,
-                "version": "1.0.0",
-                "author": author,
-                "description": desc,
-                "shared_script": "pack.py",
-                "sub_mods": [],
-            }
+            manifest: dict[str, Any] = ModPackConfig(
+                id=folder_name,
+                name=display_name,
+                version="1.0.0",
+                author=author,
+                description=desc,
+                shared_script="pack.py",
+            ).to_dict()
             (target_dir / "pack.json").write_text(
                 json.dumps(manifest, indent=4), encoding="utf-8"
             )
@@ -368,7 +368,7 @@ class ModCreationDialog(QDialog):
             # Scaffold starter pack controller
             pack_script: str = (
                 f'"""Shared runtime controller for modpack \'{display_name}\'."""\n'
-                "from pytoningans.core.api import BaseModPack, PackMenuAction\n\n\n"
+                "from api import BaseModPack, PackMenuAction\n\n\n"
                 "class PackController(BaseModPack):\n"
                 "    def on_pack_loaded(self) -> None:\n"
                 "        # Initialize shared variables across all pack entities\n"
@@ -421,19 +421,8 @@ class ModCreationDialog(QDialog):
                 display_name, target_dir / "config.json", cols=cols, rows=rows
             )
 
-            # Update pack.json sub_mods list if present
-            pack_json_path: Path = self.mods_dir / pack_id / "pack.json"
-            if pack_json_path.exists():
-                try:
-                    data: dict[str, Any] = json.loads(pack_json_path.read_text(encoding="utf-8"))
-                    sub_mods: list[Any] = data.get("sub_mods", [])
-                    relative_sub: str = f"{category}/{folder_name}"
-                    if relative_sub not in sub_mods:
-                        sub_mods.append(relative_sub)
-                        data["sub_mods"] = sub_mods
-                        pack_json_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
-                except Exception:
-                    pass
+            # Sync pack.json sub_mods list with the live filesystem
+            sync_pack_manifest(self.mods_dir / pack_id)
 
             self.new_mod_folder = f"{pack_id}:{category}/{folder_name}"
             self.is_pack_creation = False

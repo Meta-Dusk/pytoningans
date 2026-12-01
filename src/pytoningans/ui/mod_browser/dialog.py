@@ -11,7 +11,7 @@ import json, tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Any
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
@@ -32,7 +32,7 @@ from ...ui.settings_dialog import SettingsDialog, SettingsTab
 from .auth import AuthManager, UserProfile
 from .client import ModBrowserClient
 from .models import CommunityModItem
-from .async_workers import CatalogSyncWorker, ModInstallWorker
+from .async_workers import AdminCheckWorker, CatalogSyncWorker, ModInstallWorker
 
 from .components import (
     AuthDialog, ModCardWidget, FilterBarWidget, RatingDialog,
@@ -77,13 +77,20 @@ class ModBrowserDialog(QDialog):
         
         self.settings_manager.settings_changed.connect(self._update_debug_visibility)
         
-        self._update_debug_visibility()
-        self._update_admin_verify_visibility()
+        self.debug_btn.setVisible(self._settings.enable_debug_mode)
+        self.admin_verify_btn.setVisible(False)
         self._update_status_indicator()
-        
-        self._refresh_catalog()
-        self._apply_filters()
         self._center_window()
+
+        if self.client.is_online and self.client.cloud.is_configured:
+            self._show_loading("Connecting to Supabase Cloud and syncing catalog...")
+
+        QTimer.singleShot(0, self._on_initial_load)
+
+    def _on_initial_load(self) -> None:
+        """Starts initial catalog sync and admin check after the window is shown."""
+        self._update_admin_verify_visibility()
+        self._refresh_catalog()
     
     @property
     def _settings(self) -> AppSettings:
@@ -627,11 +634,12 @@ class ModBrowserDialog(QDialog):
             self._apply_filters()
     
     def _update_admin_verify_visibility(self) -> None:
-        """Toggles visibility of the admin verify button based on admin status."""
-        is_admin: bool = self.client.cloud.is_admin()
-        self.admin_verify_btn.setVisible(is_admin)
-        if not self._cards:
-            self._apply_filters()
+        """Asynchronously checks admin status and updates the admin verify button."""
+        worker = AdminCheckWorker(self.client.cloud, self)
+        self._active_workers.append(worker)
+        worker.check_completed.connect(self.admin_verify_btn.setVisible)
+        worker.finished.connect(lambda: self._cleanup_worker(worker))
+        worker.start()
 
     def _on_debug_btn_clicked(self) -> None:
         """Opens developer and testing tools popup menu."""

@@ -13,6 +13,8 @@ Modular Package Structure:
 """
 from __future__ import annotations
 
+__version__: str = "0.8.10"
+
 from .protocol.core import (
     IEntityManager,
     IModInfo
@@ -81,6 +83,8 @@ from .modpack import (
 )
 
 __all__ = [
+    "__version__",
+
     # Core Types and Geometry
     "Pos2D",
     "Rect2D",

@@ -89,6 +89,10 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
             t.lower().strip() for t in data.get("tags", [])
             if isinstance(t, str) and t.strip()
         ]
+        sub_mods: list[str] = [
+            s.strip() for s in data.get("sub_mods", [])
+            if isinstance(s, str) and s.strip()
+        ]
 
         return ModPackConfig(
             id=pack_id,
@@ -98,9 +102,39 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
             description=description,
             shared_script=shared_script,
             tags=tags,
+            sub_mods=sub_mods,
         )
     except Exception as e:
         print(f"Failed to read pack.json at {pack_dir}: {e}")
+        return None
+
+
+def sync_pack_manifest(pack_dir: Path) -> Optional[dict[str, Any]]:
+    """
+    Re-scans pack_dir for valid sub-mods and updates pack.json's 'sub_mods' field
+    in place while preserving all other manifest fields.
+    Returns the updated manifest dict, or None if pack.json does not exist or failed.
+    """
+    manifest_path: Path = pack_dir / "pack.json"
+    if not manifest_path.exists():
+        return None
+
+    try:
+        from .discovery import scan_pack_sub_mods
+
+        data: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
+        sub_mods: list[str] = scan_pack_sub_mods(pack_dir)
+        data["sub_mods"] = sub_mods
+        manifest_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
+
+        pack_id: str = str(data.get("id", pack_dir.name)).strip() or pack_dir.name
+        cached: Optional[ModPack] = ModPackRegistry.get_pack(pack_id)
+        if cached is not None:
+            cached.manifest.sub_mods = sub_mods
+
+        return data
+    except Exception as e:
+        print(f"Failed to sync pack.json at {pack_dir}: {e}")
         return None
 
 

@@ -24,14 +24,19 @@ but around medium effort required.
 - [P3.5] Add animation triggers (to call the event attached to it).
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Optional Audio Systems.
-- [P4] Add "Disable AI" toggle in entity context menu for living entities; which just makes them basically just stand still and not do anything.
+- [P6] Extend API to support creating custom UI
+- [P4] Improve dialogue boxes to support rendering text that must be grouped always
+- [P2] Make some procedural fireworks (particles)
+- [P2] Make it snow (particles)
+- [P6] Make some unit tests if possible
+- [P6] App auto-updater (probably possible by using GitHub as the download mirror)
 
 ### [P6] Immersive Conversations Modpack
 
 - Add AI conversations for the pets (shared conversation to save performance).
 - "Dumb Mode": disable AI, and leave only player interactions to it.
 
-### [P3] Idler Modpack
+### [P4] Idler Modpack
 
 - Find a better name for the modpack.
 - Add a "Town Hall" where it represents as the house, where the pets can go in/out of.
@@ -40,17 +45,16 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] Make sure to bundle a modpack as sample content when installing offline.
-- [P2] Fix the `pack.json` modpack manifest, as it lacks fields.
+- [P4] Make sure to bundle a modpack as sample content when installing offline.
 - [P2] Fix issue with world overlays blocking mouse cursors from opening the taskbar when an application is maximized in the main monitor.
 
 ## Main Features
 
 - [P3] Implement actual idler game mechanics (most likely via a modpack implementation).
-- [P2] Add option in settings for manually updating the API.
 
 ## Mod Editor Improvements
 
 - [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).
 - [P4] Fix the interactive cropping feature, since it kinda doesn't work that well (in specific cases).
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
+- [P4] Improve mod selector by no longer using just the QComboBox

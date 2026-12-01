@@ -93,7 +93,9 @@ class ModCardWidget(QFrame):
     def _get_verifier_name(self) -> str:
         """Returns the display name of the user who verified this mod."""
         if self.mod_item.verified_by is not None:
-            name: Optional[str] = AuthManager.get().get_user_name_by_uuid(self.mod_item.verified_by)
+            name: Optional[str] = AuthManager.get().get_user_name_by_uuid(
+                self.mod_item.verified_by, fetch_remote=False
+            )
             if name:
                 return name
             return f"User {self.mod_item.verified_by[:8]}"
