@@ -41,6 +41,7 @@ class Entity(BaseEntity):
         self.revive_time_left: int = 0
         self.held_item: Optional[BaseItem] = None
         self._rot_anim: Optional[QVariantAnimation] = None
+        self._ai_disabled: bool = False
 
         self.ai_sys: Optional[AISystem] = AISystem(self)
         self.bubble: Optional[SpeechBubble] = None
@@ -58,6 +59,26 @@ class Entity(BaseEntity):
         super().on_hover_leave()
         if self.health_bar is not None:
             self.health_bar.set_hovered(False)
+
+    @property
+    def is_ai_disabled(self) -> bool:
+        """Whether autonomous AI decisions and combat are disabled for this entity."""
+        return self._ai_disabled
+
+    @is_ai_disabled.setter
+    def is_ai_disabled(self, value: bool) -> None:
+        self._ai_disabled = bool(value)
+        if not self._ai_disabled: return
+        self.vx = 0.0
+        if self.mod_manager is not None and self.mod_manager.can_fly:
+            self.vy = 0.0
+        if self.ai_sys is not None:
+            self.ai_sys.retaliate_target = None
+            self.ai_sys.retaliate_time_left = 0
+            self.ai_sys.attack_time_left = 0
+            self.ai_sys.interact_time_left = 0
+        if self.anim_sys is not None and not self.is_dead and not self.is_dragged:
+            self.anim_sys.set_state(EntityState.IDLE)
 
     @property
     def is_interactable(self) -> bool:
@@ -106,6 +127,7 @@ class Entity(BaseEntity):
 
         if (
             not self.is_force_idle and
+            not self._ai_disabled and
             self.locks.ai and
             self.ai_sys is not None
         ):

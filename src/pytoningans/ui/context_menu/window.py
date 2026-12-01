@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
     QFrame, QWidget, QScrollArea, QLayout
 )
 
-from pytoningans.ui.mod_editor.components import CustomSizeGrip
+from ..mod_editor.components import CustomSizeGrip
 from .header import ContextMenuHeader
 from .helpers import create_separator
 from .actions import populate_actions
@@ -258,9 +258,6 @@ class EntityContextMenu(QDialog):
         if self.entity is not None:
             self._refresh_actions()
 
-    # Backwards-compatible alias
-    _execute_action = execute_action
-
     def execute_and_close(self, action_fn: Any) -> None:
         """Executes action and closes window (used for entity despawn/destroy)."""
         try:
@@ -270,9 +267,6 @@ class EntityContextMenu(QDialog):
             print(f"Error executing context action: {e}")
         finally:
             self.close()
-
-    # Backwards-compatible alias
-    _execute_and_close = execute_and_close
 
     def cleanup(self) -> None:
         """Cleans up internal state and entity references to prevent memory leaks."""

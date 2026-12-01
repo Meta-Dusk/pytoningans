@@ -24,7 +24,10 @@ but around medium effort required.
 - [P3.5] Add animation triggers (to call the event attached to it).
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Optional Audio Systems.
-- [P4] Add "Disable AI" toggle in entity context menu for living entities; which just makes them basically just stand still and not do anything.
+- [P6] Extend API to support creating custom UI
+- [P4] Improve dialogue boxes to support rendering text that must be grouped always
+- [P2] Make some procedural fireworks (particles)
+- [P2] Make it snow (particles)
 
 ### [P6] Immersive Conversations Modpack
 
@@ -46,7 +49,6 @@ but around medium effort required.
 ## Main Features
 
 - [P3] Implement actual idler game mechanics (most likely via a modpack implementation).
-- [P2] Add option in settings for manually updating the API.
 
 ## Mod Editor Improvements
 

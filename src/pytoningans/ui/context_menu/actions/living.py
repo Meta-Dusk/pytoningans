@@ -38,6 +38,17 @@ def build_living_actions(menu: EntityContextMenu, layout: QVBoxLayout, entity: E
 
     layout.addLayout(row_debug)
 
+    ai_btn = QPushButton("Enable AI" if entity.is_ai_disabled else "Disable AI")
+    ai_btn.setToolTip(
+        "Re-enable autonomous AI behavior for this entity."
+        if entity.is_ai_disabled else
+        "Disable autonomous AI so this entity stands still."
+    )
+    def toggle_ai() -> None:
+        entity.is_ai_disabled = not entity.is_ai_disabled
+    ai_btn.clicked.connect(lambda: menu.execute_action(toggle_ai))
+    layout.addWidget(ai_btn)
+
     # Pack Actions (if part of a Tier 2 Modpack)
     _mod_pack_actions(menu, layout, entity)
 
