@@ -191,7 +191,10 @@ def ensure_fallback_animations(
 
 
 def sync_static_physics(animations: dict[str, AnimationMeta]) -> None:
-    """For static entities/items/structures, ensures baseline physics match across all states and clears overrides."""
+    """
+    For static entities/items/structures, ensures baseline physics match
+    across all states and clears overrides.
+    """
     if not animations: return
     base_meta: Optional[AnimationMeta] = (
         animations.get(ItemState.IDLE)
@@ -217,15 +220,12 @@ def sync_static_physics(animations: dict[str, AnimationMeta]) -> None:
         meta.frame_overrides.clear()
 
 
-sync_static_item_physics = sync_static_physics
-
-
 def ensure_config_file(config_path: Path, mod_folder_name: str) -> None:
     """Auto-scaffolds a default config.json using ModConfig if none exists."""
-    if not config_path.exists():
-        new_config = ModConfig(name=mod_folder_name)
-        with open(config_path, "w", encoding="utf-8") as f:
-            json.dump(new_config.to_dict(), f, indent=4)
+    if config_path.exists(): return
+    new_config = ModConfig(name=mod_folder_name)
+    with open(config_path, "w", encoding="utf-8") as f:
+        json.dump(new_config.to_dict(), f, indent=4)
 
 
 def save_config_file(config_path: Path, config: ModConfig) -> None:

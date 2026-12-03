@@ -35,21 +35,37 @@ def compile_behavior_mod(
         sys.modules["api.behaviors"] = api_behaviors
         sys.modules["api.modpack"] = api_modpack
 
-        spec = importlib.util.spec_from_file_location(
-            f"mod_behavior_{mod_folder_name}", str(behavior_path)
-        )
-        if spec is None or spec.loader is None:
-            return None
+        prev_animations = sys.modules.get("animations")
+        animations_path: Path = mod_path / "animations.py"
+        if animations_path.is_file():
+            anim_spec = importlib.util.spec_from_file_location(
+                f"mod_animations_{mod_folder_name}", str(animations_path)
+            )
+            if anim_spec is not None and anim_spec.loader is not None:
+                anim_module = importlib.util.module_from_spec(anim_spec)
+                anim_spec.loader.exec_module(anim_module)
+                sys.modules["animations"] = anim_module
 
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
+        try:
+            spec = importlib.util.spec_from_file_location(
+                f"mod_behavior_{mod_folder_name}", str(behavior_path)
+            )
+            if spec is None or spec.loader is None:
+                return None
 
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        finally:
+            if prev_animations is None:
+                sys.modules.pop("animations", None)
+            else:
+                sys.modules["animations"] = prev_animations
+        
+        target_base_name: str = "BaseEntityBehavior"
         if entity_type == EntityType.STRUCTURE:
-            target_base_name: str = "BaseStructureBehavior"
+            target_base_name = "BaseStructureBehavior"
         elif entity_type == EntityType.ITEM:
-            target_base_name: str = "BaseItemBehavior"
-        else:
-            target_base_name: str = "BaseEntityBehavior"
+            target_base_name = "BaseItemBehavior"
 
         for _, obj in inspect.getmembers(module, inspect.isclass):
             mro_names: list[str] = [base.__name__ for base in inspect.getmro(obj)]

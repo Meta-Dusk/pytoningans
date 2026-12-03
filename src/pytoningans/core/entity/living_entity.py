@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import random
-from typing import TYPE_CHECKING, Optional, cast
+from typing import TYPE_CHECKING, Optional, cast, Callable
 
 from PySide6.QtCore import QEasingCurve, QPointF, QVariantAnimation
 
@@ -362,13 +362,16 @@ class Entity(BaseEntity):
             if self.y() + hitbox_bottom_offset > effective_ground_y:
                 self.setPos(self.x(), effective_ground_y - hitbox_bottom_offset)
 
-    def say(self, text: str, duration_ms: int = 4000, is_death: bool = False) -> None:
+    def say(
+        self, text: str, /, duration_ms: int = 4000, is_death: bool = False, *,
+        on_finished: Optional[Callable[[], None]] = None
+    ) -> None:
         """
         Displays a speech bubble with the given text and notifies custom behavior.
         """
         if self.is_dead and not is_death: return
         if self.bubble is None:
-            self.bubble = SpeechBubble(self)
+            self.bubble = SpeechBubble(self, on_finished_speak=on_finished)
 
         self.bubble.speak(text, duration_ms)
         self._on_speak(text)

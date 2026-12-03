@@ -280,20 +280,21 @@ class BaseEntity(
         self.facing_left = not self.facing_left
         if self.anim_sys is not None:
             self.anim_sys.refresh_frame()
-        else:
-            pix: QPixmap = self.pixmap()
-            if pix.isNull(): return
-            
-            transform: QTransform = QTransform().scale(-1, 1)
-            self.setPixmap(pix.transformed(transform))
-            if self.current_hitbox.isNull(): return
-            
-            w: int = pix.width()
-            dx: int = w - (self.current_hitbox.x() + self.current_hitbox.width())
-            self.current_hitbox = QRect(
-                dx, self.current_hitbox.y(),
-                self.current_hitbox.width(), self.current_hitbox.height()
-            )
+            return
+        
+        pix: QPixmap = self.pixmap()
+        if pix.isNull(): return
+        
+        transform: QTransform = QTransform().scale(-1, 1)
+        self.setPixmap(pix.transformed(transform))
+        if self.current_hitbox.isNull(): return
+        
+        w: int = pix.width()
+        dx: int = w - (self.current_hitbox.x() + self.current_hitbox.width())
+        self.current_hitbox = QRect(
+            dx, self.current_hitbox.y(),
+            self.current_hitbox.width(), self.current_hitbox.height()
+        )
 
     def _setup_ui(self, x: float, y: float) -> None:
         self.setPos(x, y)
