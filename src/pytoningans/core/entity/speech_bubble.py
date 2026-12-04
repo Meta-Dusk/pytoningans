@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Optional, cast, Any
+from typing import TYPE_CHECKING, Optional, cast, Any, Callable
 
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsTextItem
 from PySide6.QtGui import QPainterPath, QPainter, QColor, QPen, QBrush, QFont
@@ -17,9 +17,13 @@ class SpeechBubble(QGraphicsItem):
     """
     Interactive speech bubble with typewriter animation, impact shake, and interruption override.
     """
-    def __init__(self, parent_entity: Entity) -> None:
+    def __init__(
+        self, parent_entity: Optional[Entity], /, *,
+        on_finished_speak: Optional[Callable[[], None]] = None
+    ) -> None:
         super().__init__(parent_entity)
         self.entity: Optional[Entity] = parent_entity
+        self._on_finished_speak = on_finished_speak
         
         # Child text item moves and transforms with the speech bubble
         self.text_item: Optional[QGraphicsTextItem] = QGraphicsTextItem(self)
@@ -235,6 +239,9 @@ class SpeechBubble(QGraphicsItem):
         
         if self.time_left > 0: return
         self.hide()
+        
+        if self._on_finished_speak is not None:
+            self._on_finished_speak()
 
     def _update_typewriter_anim(self, dt: int) -> None:
         self._char_accumulator += dt

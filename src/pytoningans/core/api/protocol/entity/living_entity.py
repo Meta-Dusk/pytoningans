@@ -1,11 +1,11 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable, Callable
 
 from .base_entity import IBaseEntity
 
 if TYPE_CHECKING:
-    from ...types import BehaviorType, Pos2D
+    from ...types import BehaviorType
     from ..core import IEntityManager
     from .base_item import IItem
 
@@ -16,7 +16,6 @@ class IEntity(IBaseEntity, Protocol):
     is_dead: bool
     current_health: int
     regen_rate: float
-    target_pos: Optional[Pos2D]
     behavior_type: BehaviorType
     entity_manager: Optional[IEntityManager]
     held_item: Optional[IItem]
@@ -45,8 +44,16 @@ class IEntity(IBaseEntity, Protocol):
         """Displays a random line from the mod's plain dialogue pool."""
         ...
 
-    def say(self, text: str, duration_ms: int = 4000, is_death: bool = False) -> None:
-        """Displays a speech bubble with the given text for duration_ms milliseconds."""
+    def say(
+        self,
+        text: str,
+        /,
+        duration_ms: int = 4000,
+        is_death: bool = False,
+        *,
+        on_finished: Optional[Callable[[], None]] = None
+    ) -> None:
+        """Displays a speech bubble with the given text for `duration_ms` milliseconds."""
         ...
 
     def pick_up(self, item: IItem) -> bool:
@@ -60,4 +67,3 @@ class IEntity(IBaseEntity, Protocol):
     def use_item(self) -> bool:
         """Uses the currently held item."""
         ...
-

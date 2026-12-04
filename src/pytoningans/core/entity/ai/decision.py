@@ -40,7 +40,7 @@ def ai_decision_tick(ai: AISystem) -> None:
 
 
 def on_ai_decision_tick(ai: AISystem) -> bool:
-    """Invokes custom modder on_decision_tick hook if present."""
+    """Invokes custom modder `on_decision_tick` hook if present."""
     if ai.entity is None:
         return False
 
@@ -115,4 +115,3 @@ def default_ai_decision(ai: AISystem) -> None:
     else:
         ai.entity.target_pos = None
         ai.entity.anim_sys.set_state(EntityState.IDLE)
-

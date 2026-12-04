@@ -116,6 +116,31 @@ def bump_paths_py(new_version: str) -> bool:
     Log.success(f"Updated paths.py -> {new_version} ({count} occurrence)")
     return True
 
+def bump_api_version_py(new_version: str) -> bool:
+    target: Path = ROOT_DIR / "src" / "pytoningans" / "core" / "api" / "__init__.py"
+    Log.info(f"Targeting {target}...")
+    if not target.is_file():
+        Log.error(f"File not found: {target}")
+        return False
+
+    content: str = target.read_text(encoding="utf-8")
+    updated, count = re.subn(
+        r'^(__version__\s*:\s*str\s*=\s*")[^"]+(")',
+        rf'\g<1>{new_version}\g<2>',
+        content,
+        flags=re.MULTILINE
+    )
+
+    if count == 0:
+        Log.warn(
+            "Pattern '__version__: str = \"...\"' not found in core/__init__.py. No changes made."
+        )
+        return False
+
+    target.write_text(updated, encoding="utf-8")
+    Log.success(f"Updated core/__init__.py -> {new_version} ({count} occurrence)")
+    return True
+
 def main() -> None:
     if len(sys.argv) != 2:
         print("Usage:   uv run tools/bump_version.py <version>")
@@ -135,6 +160,7 @@ def main() -> None:
         bump_installer_iss(target_version),
         bump_pysidedeploy_spec(target_version),
         bump_paths_py(target_version),
+        bump_api_version_py(target_version),
     ]
 
     if all(results):

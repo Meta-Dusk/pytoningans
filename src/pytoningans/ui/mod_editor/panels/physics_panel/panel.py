@@ -48,8 +48,7 @@ class PhysicsPanel(BasePanel):
         self.frame_spin = QSpinBox()
         self.frame_spin.setPrefix("Frame: "); self.frame_spin.setMinimum(0)
         self.copy_btn = QPushButton("🗁⇤ Copy")
-        self.paste_btn = QPushButton("🗁↦ Paste")
-        self.paste_btn.setEnabled(False)
+        self.paste_btn = QPushButton("🗁↦ Paste"); self.paste_btn.setEnabled(False)
         self.static_indicator = QLabel("Static Collision (Shared)")
         self.static_indicator.setStyleSheet(
             "color: #60a5fa; font-weight: bold; font-size: 11px;"
@@ -65,14 +64,10 @@ class PhysicsPanel(BasePanel):
         row_1.addStretch()
 
         row_2 = QHBoxLayout()
-        self.overlay_hitbox_check = QCheckBox("Hitbox")
-        self.overlay_hitbox_check.setChecked(True)
-        self.overlay_anchor_check = QCheckBox("Anchor")
-        self.overlay_anchor_check.setChecked(True)
-        self.overlay_attack_check = QCheckBox("Attack Box")
-        self.overlay_attack_check.setChecked(True)
-        self.overlay_hold_check = QCheckBox("Hold Point")
-        self.overlay_hold_check.setChecked(True)
+        self.overlay_hitbox_check = QCheckBox("Hitbox"); self.overlay_hitbox_check.setChecked(True)
+        self.overlay_anchor_check = QCheckBox("Anchor"); self.overlay_anchor_check.setChecked(True)
+        self.overlay_attack_check = QCheckBox("Attack Box"); self.overlay_attack_check.setChecked(True)
+        self.overlay_hold_check = QCheckBox("Hold Point"); self.overlay_hold_check.setChecked(True)
 
         row_2.addWidget(QLabel("Overlays:"))
         row_2.addWidget(self.overlay_hitbox_check)
@@ -108,7 +103,10 @@ class PhysicsPanel(BasePanel):
         self.form.addRow("Y:", self.hy_spin)
         self.form.addRow("Width:", self.hw_spin)
         self.form.addRow("Height:", self.hh_spin)
-        self.form.addItem(QSpacerItem(0, 16))
+        self.form_spacers: list[QSpacerItem] = []
+        form_spacer_1 = QSpacerItem(0, 16)
+        self.form_spacers.append(form_spacer_1)
+        self.form.addItem(form_spacer_1)
 
         # Hold Anchor controls (living entities only)
         self.hold_header = create_info_label(
@@ -127,7 +125,9 @@ class PhysicsPanel(BasePanel):
         self.form.addRow(self.hold_check)
         self.form.addRow(self.hold_lbl_x, self.hold_x_spin)
         self.form.addRow(self.hold_lbl_y, self.hold_y_spin)
-        self.form.addItem(QSpacerItem(0, 16))
+        form_spacer_2 = QSpacerItem(0, 16)
+        self.form_spacers.append(form_spacer_2)
+        self.form.addItem(form_spacer_2)
         
         # Combat widgets (hidden for structures)
         self.attack_frame_check = QCheckBox("Is Attack Frame")
@@ -154,7 +154,9 @@ class PhysicsPanel(BasePanel):
         self.form.addRow(self.atk_lbl_y, self.atky_spin)
         self.form.addRow(self.atk_lbl_w, self.atkw_spin)
         self.form.addRow(self.atk_lbl_h, self.atkh_spin)
-        self.form.addItem(QSpacerItem(0, 16))
+        form_spacer_3 = QSpacerItem(0, 16)
+        self.form_spacers.append(form_spacer_3)
+        self.form.addItem(form_spacer_3)
         
         self.apply_base_btn = QPushButton("Apply to Entire Animation")
         self.form.addRow(self.apply_base_btn)
@@ -243,18 +245,18 @@ class PhysicsPanel(BasePanel):
     def _on_hold_check_toggled(self, state: int) -> None:
         is_checked: bool = bool(state)
         self._update_hold_anchor_visibility()
-        if not self._is_loading:
-            if (
-                is_checked and self.hold_x_spin.value() == 0 and
-                self.hold_y_spin.value() == 0
-            ):
-                pixmap: Optional[QPixmap] = (
-                    self.preview_label.pixmap() if self.preview_label is not None else None
-                )
-                if pixmap is not None and not pixmap.isNull():
-                    self.hold_x_spin.setValue(pixmap.width() // 2)
-                    self.hold_y_spin.setValue(max(0, int(pixmap.height() * 0.2)))
-            self._on_spinbox_changed()
+        if self._is_loading: return
+        if (
+            is_checked and self.hold_x_spin.value() == 0 and
+            self.hold_y_spin.value() == 0
+        ):
+            pixmap: Optional[QPixmap] = (
+                self.preview_label.pixmap() if self.preview_label is not None else None
+            )
+            if pixmap is not None and not pixmap.isNull():
+                self.hold_x_spin.setValue(pixmap.width() // 2)
+                self.hold_y_spin.setValue(max(0, int(pixmap.height() * 0.2)))
+        self._on_spinbox_changed()
 
     def _sync_states_dropdown(self) -> None:
         """Populates the combo box from the active animations dictionary keys."""
@@ -330,9 +332,6 @@ class PhysicsPanel(BasePanel):
             self._is_loading = False
             return
             
-        is_combat_entity: bool = self.controller.manager.entity_type not in (
-            EntityType.STRUCTURE, EntityType.ITEM
-        )
         is_living: bool = self.controller.manager.entity_type == EntityType.ENTITY
         is_static: bool = self.controller.manager.is_static
         
@@ -352,8 +351,17 @@ class PhysicsPanel(BasePanel):
         self.hold_check.setVisible(is_living)
 
         # Toggle combat inputs according to entity type
-        self.attack_frame_check.setVisible(is_combat_entity)
-        self.show_range_check.setVisible(is_combat_entity)
+        self.attack_frame_check.setVisible(is_living)
+        self.show_range_check.setVisible(is_living)
+        
+        # Toggle overlay toggles according to entity type
+        self.overlay_hold_check.setVisible(is_living)
+        self.overlay_attack_check.setVisible(is_living)
+        
+        # Fix spacing for missing controls
+        form_spacer_h = 16 if is_living else 0
+        for spacer in self.form_spacers:
+            spacer.changeSize(0, form_spacer_h)
 
         frame_idx: int = self.frame_spin.value()
         is_attack: bool = False
@@ -426,14 +434,14 @@ class PhysicsPanel(BasePanel):
         self._update_attack_hitbox_visibility()
         if self.preview_label is not None:
             self.preview_label.attack_range = (
-                self.controller.manager.attack_range if is_combat_entity else 0
+                self.controller.manager.attack_range if is_living else 0
             )
             self.preview_label.update_physics_overlay(
                 anchor, hitbox,
-                atk_hitbox=atk_hitbox if is_combat_entity else QRect(),
+                atk_hitbox=atk_hitbox if is_living else QRect(),
                 hold_anchor=QPoint(hold_x, hold_y) if is_living else None,
                 has_hold_point=has_hold if is_living else False,
-                is_attack_frame=is_attack if is_combat_entity else False,
+                is_attack_frame=is_attack if is_living else False,
             )
         self._is_loading = False
 
@@ -590,7 +598,7 @@ class PhysicsPanel(BasePanel):
             return
 
         state: Optional[str] = self.state_combo.currentData()
-        if not state: return
+        if state is None: return
         
         meta: Optional[AnimationMeta] = self.controller.manager.animations.get(state)
         if meta is None: return
@@ -650,10 +658,10 @@ class PhysicsPanel(BasePanel):
     
     def _on_magic_propagate(self) -> None:
         state: Optional[str] = self.state_combo.currentData()
-        if not state: return
+        if state is None: return
         
         meta: Optional[AnimationMeta] = self.controller.manager.animations.get(state)
-        if not meta: return
+        if meta is None: return
         
         target_hw: int = self.hw_spin.value()
         target_hh: int = self.hh_spin.value()

@@ -88,7 +88,9 @@ class AnimationSystem(QObject):
         if self.entity is None: return
         if self.entity.state == new_state: return
         
+        old_state: str = self.entity._state
         self.entity._state = new_state
+        self.entity._on_state_change(old_state, new_state)
         self.animation_override = None
         self.current_frame = 0
         self.time_since_last_frame = 0
