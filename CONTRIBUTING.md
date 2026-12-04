@@ -6,7 +6,7 @@ Thank you for your interest in contributing to **PyToNingans**! Whether you are 
 
 - **Report Bugs:** Check existing issues first, then open a new issue using the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md) with reproduction steps, OS details, and relevant logs.
 - **Suggest Features:** Propose new features or modding API enhancements using the [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md), or check [`TODO.md`](TODO.md) for planned work.
-- **Submit Code or Docs:** Fork the repository, make your changes on a branch off `stable`, and open a Pull Request targeting **`stable`**.
+- **Submit Code or Docs:** Fork the repository, make your changes on a branch off `stable`, and open a Pull Request targeting **`experimental`**.
 - **Report Security Vulnerabilities:** Do **NOT** open a public issue for security concerns (such as mod sandbox bypasses or authentication flaws). Follow the private disclosure instructions in [`SECURITY.md`](SECURITY.md).
 
 ---
@@ -17,7 +17,7 @@ Thank you for your interest in contributing to **PyToNingans**! Whether you are 
 
 - **Python:** Match the version pinned in [`.python-version`](.python-version).
 - **uv:** Used for dependency and virtual environment management (`pyproject.toml` and `uv.lock`).
-- **Git:** All pull requests should target the **`experimental`** branch. Never commit directly to the `stable` branch; and if you must, like updating a markdown file, make a pull request instead.
+- **Git:** All pull requests must target the **`experimental`** branch. Never push directly to `stable`—even for documentation-only changes, open a pull request targeting `experimental`.
 
 ### 1. Clone and Install Dependencies
 
@@ -58,7 +58,7 @@ uv run --group docs mkdocs serve
 Before submitting documentation changes, verify a clean build:
 
 ```bash
-uv run mkdocs build --strict
+uv run --group docs mkdocs build --strict
 ```
 
 ---
@@ -116,18 +116,23 @@ supabase/...                        # Database schema for the community mod work
 
 ## Testing & Verification
 
-Unit tests will be available in the near future! As of now, I'm testing these manually... Which is exactly what you should NOT do.
+Automated unit tests (`pytest`) are planned for a future update. Until then, verify your changes before opening a pull request:
+
+- Launch the app with `uv run pytoningans` and manually test all affected features (such as window focus, system tray actions, click-through behavior, or multi-monitor scaling).
+- If you modified particles, projectiles, or entity architecture, run the relevant verification scripts under `src/pytoningans/tests/arbitrary/`.
+- If you modified modding APIs or loader logic, test loading an example mod pack and confirm it passes the Mod Inspector audit.
+- Contributors are also welcome to introduce `pytest` unit tests alongside new features or bug fixes.
 
 ---
 
 ## Pull Request Process
 
-1. **Branch from `stable`, and to `experimental`:** Create a descriptive branch (e.g., `fix/physics-window-collision` or `feat/particle-preset-spark`).
+1. **Branch from `stable` and target `experimental`:** Create a descriptive branch off **`stable`** (e.g., `fix/physics-window-collision` or `feat/particle-preset-spark`).
 2. **Keep PRs Focused:** Submit small, self-contained pull requests addressing one bug, feature, or documentation topic at a time.
 3. **Update Documentation:** If you add or modify public APIs (`core/api/`), settings, or modding workflows, update the corresponding Markdown files in `docs/` and verify `mkdocs.yml` navigation.
-4. **Verify Before Submitting:** Confirm the app launches cleanly via `uv run pytoningans`, tests pass, and `uv run mkdocs build --strict` succeeds without warnings.
+4. **Verify Before Submitting:** Confirm the app launches cleanly via `uv run pytoningans`, manual verification checks pass, and `uv run --group docs mkdocs build --strict` succeeds without warnings.
 5. **Link Related Issues:** Reference any resolved issue numbers in your PR description (e.g., `Fixes #12`).
-6. **Merge to `experimental` branch:** Make sure to NOT merge into the `stable` branch, and ALWAYS merge to the `experimental` branch instead. This branch serves as another layer of testing, before deployment.
+6. **Target the `experimental` branch:** Always set **`experimental`** as the base branch for pull requests, never `stable`. `experimental` serves as a staging layer for testing before changes are promoted to `stable`.
 
 ## License
 
