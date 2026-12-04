@@ -6,6 +6,25 @@
 Entities (can be items, structures, or just creatures) roam, wander, interact, and battle on your Windows desktop,
 naturally landing and interacting with the shape boundaries of non-maximized application windows.
 
+I also post about my projects in some of my social media accounts!
+
+You can look me up in the following platforms:
+
+| Platform | Link |
+| -------- | ---- |
+| :simple-instagram: Instagram | [metadusk.dev](https://www.youtube.com/@metadusk) |
+| :simple-tiktok: TikTok | [metadusk.dev](https://www.tiktok.com/@metadusk.dev) |
+| :simple-youtube: YouTube | [metadusk](https://www.youtube.com/@metadusk) |
+
+> The links are in my profile too, if you're curious.
+
+---
+
+## Simplified Architecture Diagram
+
+> The following diagram below is what the main systems that the app uses.
+> This may change in the near future, as the app continues to get updated!
+
 ```mermaid
 flowchart TD
     subgraph Core ["PyToNingans Desktop Engine"]
@@ -40,7 +59,7 @@ flowchart TD
 ## Disclaimers/Disclosures
 
 The current icon that the app uses, which is this chibi Kasane Teto character, is an asset I do NOT own.
-This will be replaced in the near future however. The reason I chose this asset, is because it's cute.
+However, this will be replaced in the near future. The reason I chose this asset, is because it's cute.
 That's literally just it :smiley:
 
 As for other stuff... Yeah, I used AI to help me develop this project, and don't worry; my stance with AI,

@@ -20,6 +20,10 @@ from .paths import (
     get_app_version,
 )
 
+from .event_filters import (
+    StrictClickWheelFilter
+)
+
 __all__ = [
     # Assets
     "get_github_icon",
@@ -39,5 +43,8 @@ __all__ = [
     "get_mods_directory",
     "get_settings_path",
     "_DEFAULT_APP_VERSION",
-    "get_app_version"
+    "get_app_version",
+    
+    # Event Filters
+    "StrictClickWheelFilter",
 ]

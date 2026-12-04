@@ -33,7 +33,7 @@ from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.tray_menu import AppTray
 from pytoningans.ui.theme import DARK_THEME
 from pytoningans.ui.tool_tip import install_global_tooltip_filter
-from pytoningans.utils import get_mods_directory, get_asset_path
+from pytoningans.utils import get_mods_directory, get_asset_path, StrictClickWheelFilter
 
 
 def main() -> None:
@@ -46,6 +46,8 @@ def main() -> None:
     
     app: QApplication = QApplication(sys.argv)
     install_global_tooltip_filter(app)
+    
+    app.installEventFilter(StrictClickWheelFilter(app))
     
     app.setApplicationName(APP_CONFIG.name)
     app.setQuitOnLastWindowClosed(False)

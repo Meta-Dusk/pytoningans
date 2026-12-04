@@ -117,7 +117,7 @@ def bump_paths_py(new_version: str) -> bool:
     return True
 
 def bump_api_version_py(new_version: str) -> bool:
-    target: Path = ROOT_DIR / "src" / "pytoningans" / "core" / "__init__.py"
+    target: Path = ROOT_DIR / "src" / "pytoningans" / "core" / "api" / "__init__.py"
     Log.info(f"Targeting {target}...")
     if not target.is_file():
         Log.error(f"File not found: {target}")
