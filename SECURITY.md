@@ -2,28 +2,32 @@
 
 ## Supported Versions
 
-As unprofessional this is, the versions that are technically "supported" are the available latest ones.
-This will only be the case, for all versions before `1.0.0`, as the currently released versions serve as documentation,
-and since they're downloadable; they're technically in a _working_ state, but their stability is NOT guaranteed.
-The reason for this, is that I goofed up, and forgot to mark all of the currently released versions as a pre-release, and make
-their version tags reflect this, something like `v0.x.x-exp` or something. Considering that I've already released a bunch of these
-so-called _stabled_ releases; I'll just keep the same development cycle I've been doing for consistency. I've already placed a bunch
-of warnings about the app's stability, and the app technically started off as just a gimmick for someone's birthday gift, so... You
-could say that it has already evolved a lot from its initial state.
+As unprofessional as this is, the only versions that are technically "supported" are the latest available ones. This applies to all versions before `1.0.0`—while the currently released versions are downloadable and in a _working_ state, their stability is **not** guaranteed.
 
-| Version         | Supported          |
-| --------------  | ------------------ |
-| 0.x.x >= 0.8.12 | :white_check_mark: |
-| 0.x.x < 0.8.12  | :x:                |
+I originally forgot to mark early releases as pre-releases (e.g., `v0.x.x-exp`), and since several `0.x.x` versions are already out, I'm keeping the same release cycle for consistency. The app started off as a birthday gift gimmick and has evolved a lot since then, so security fixes are rolled directly into ongoing updates—simply update to the latest version if you want the latest patches and stability!
 
-The table above simply means that security updates are treated as a part of the evolving features that the app may have. In simple terms,
-just update to the latest version if you want _stability_!
+| Version           | Supported          |
+| ----------------- | ------------------ |
+| `0.x.x >= 0.8.12` | :white_check_mark: |
+| `0.x.x < 0.8.12`  | :x:                |
 
 ## Reporting a Vulnerability
 
-If you find a vulnerability, make sure that it's relevant before contacting me. For now, you can just email me at `metadusk.dev@gmail.com`!
+Please do **NOT** open a public GitHub issue or submit a public pull request for unpatched security vulnerabilities (such as mod sandbox bypasses, arbitrary code execution, or authentication/database flaws), as doing so exposes the vulnerability before a fix is released.
 
-Depending on the severity, I'll personally try and patch them up if possible. If I can't really figure out how to fix them, I'll contact you
-about all the details, and how we should handle the issue.
+Instead, report vulnerabilities privately through either of the following channels:
 
-You can also try and fix it yourself, by making a pull request, and for the guidelines, you can refer to the contributing guidelines found in `CONTRIBUTING.md`!
+1. **GitHub Private Vulnerability Reporting (Preferred):** Go to the [**Security → Advisories**](https://github.com/Meta-Dusk/pytoningans/security/advisories/new) tab on this repository and click **Report a vulnerability**.
+2. **Email:** Send the details directly to `metadusk.dev@gmail.com`.
+
+When submitting a report, please include:
+
+- A clear description of the vulnerability and its potential impact (e.g., mod sandbox escape, auth bypass, or local file access).
+- Steps to reproduce or a minimal proof-of-concept mod/script.
+- The PyToNingans version and OS you tested on.
+
+### What to Expect
+
+- Depending on the severity, I'll look into patching the issue as soon as possible. If I need help reproducing or resolving it, I'll follow up with you directly through the private advisory or email.
+- If you already have a fix in mind, mention it in your private report—GitHub's private advisories include a temporary private fork where we can collaborate on a patch before publishing it to `experimental` and `stable`.
+- Once a patch is ready, please follow the standard guidelines in [`CONTRIBUTING.md`](CONTRIBUTING.md) if submitting follow-up improvements.
