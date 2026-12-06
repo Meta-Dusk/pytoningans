@@ -55,13 +55,15 @@ but around medium effort required.
 - [P2] Fix issue with world overlays blocking mouse cursors from opening the taskbar when an application is maximized in the main monitor.
 - [P2] Optimize Supabase storage by deleting old modpack versions (prefer keeping latest versions only).
 - [P4] Make items' `Used` state be repeatable when configured.
-- [P2] Fix OS window collisions, by ignoring if not visible (in front of a maximized window)
+- [P2] Fix OS window collisions, by ignoring if not visible (in front of a maximized window).
 
 ## Main Features
 
 - [P3] Implement actual idler game mechanics (most likely via a modpack implementation).
 - [P4] Add more physics, such as the a bounce capability.
 - [P4] Add falling state.
+- [P4] Add toggleable feature for entities getting affected by raising taskbar.
+- [P4] Add the ability to fling entities around.
 
 ## Mod Editor Improvements
 

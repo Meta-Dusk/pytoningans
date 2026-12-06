@@ -141,4 +141,8 @@ nav:
           - Core and Geometry: api/types/core-types-geom.md
           - Graphical: api/types/graphic-types.md
           - Enums: api/types/enums.md
-  - Privacy Policy: privacy.md
+  - Documents:
+      - Privacy Policy: privacy.md
+      - Code of Conduct: code_of_conduct.md
+      - Contribution Guidelines: contributing.md
+      - Security Policy: security.md

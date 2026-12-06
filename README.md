@@ -12,6 +12,11 @@
     <a href="https://meta-dusk.github.io/pytoningans/" alt="GitHub Pages Link for PyToNingans Documentation">
         <img src="https://img.shields.io/badge/docs-lightgrey?style=for-the-badge&logo=github&color=inactive" alt="GitHub Pages Docs Badge" /></a>
 </p>
+<p align="center">
+    <img src="https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white" alt="Python 3.14+" />
+    <img src="https://img.shields.io/badge/uv-Package_Manager-DE5FE9?logo=uv&logoColor=white" alt="uv" />
+    <img src="https://img.shields.io/badge/Platform-Windows_10/11-blue" alt="Windows 10/11" />
+</p>
 
 ---
 
@@ -26,9 +31,23 @@ you don't really have to upload to _my_ database, meaning; you can just host you
 It's all about flexibility over here, and giving people the tools to also be able to reasonably recreate,
 what I have done here with this entire project so far.
 
+> [!IMPORTANT]
 > The app is still under development, so expect bugs, broken features, and inconsistencies!
 > Because of this, I recommend to await for the "Teto Approval" GIF that I'll be putting in
 > the [Stability Status](#stability-status) section found below.
+
+---
+
+## Supported Platforms
+
+| Platform          | Is Supported |
+| ----------------- | ------------ |
+| **Windows 10/11** | ✅           |
+| **Linux**         | ❌           |
+| **MacOS**         | ❌           |
+
+I can't say for sure if **Linux** will ever be supported, since the app uses Windows API to interface with
+OS windows. If anyone would be willing to port it, then I'll try my best to support that distribution!
 
 ---
 
