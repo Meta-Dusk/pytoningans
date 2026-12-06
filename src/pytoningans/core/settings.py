@@ -35,6 +35,8 @@ class AppSettings:
     creator_bio: str = ""
     creator_avatar_path: str = ""
     online_mode: bool = False
+    enable_discord_rpc: bool = False
+    discord_client_id: str = ""
 
 
 class SettingsManager(QObject):
@@ -72,6 +74,8 @@ class SettingsManager(QObject):
                     creator_bio=data.get("creator_bio", ""),
                     creator_avatar_path=data.get("creator_avatar_path", ""),
                     online_mode=data.get("online_mode", False),
+                    enable_discord_rpc=data.get("enable_discord_rpc", False),
+                    discord_client_id=data.get("discord_client_id", ""),
                 )
             except Exception as e:
                 print(f"Warning: Failed to load settings from {path}: {e}")
@@ -102,6 +106,8 @@ class SettingsManager(QObject):
         creator_bio: Optional[str] = None,
         creator_avatar_path: Optional[str] = None,
         online_mode: Optional[bool] = None,
+        enable_discord_rpc: Optional[bool] = None,
+        discord_client_id: Optional[str] = None,
     ) -> None:
         changed: bool = False
         if health_bar_mode is not None and self.settings.health_bar_mode != health_bar_mode:
@@ -145,6 +151,12 @@ class SettingsManager(QObject):
             changed = True
         if online_mode is not None and self.settings.online_mode != online_mode:
             self.settings.online_mode = online_mode
+            changed = True
+        if enable_discord_rpc is not None and self.settings.enable_discord_rpc != enable_discord_rpc:
+            self.settings.enable_discord_rpc = enable_discord_rpc
+            changed = True
+        if discord_client_id is not None and self.settings.discord_client_id != discord_client_id.strip():
+            self.settings.discord_client_id = discord_client_id.strip()
             changed = True
 
         if changed:

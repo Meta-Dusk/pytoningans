@@ -143,6 +143,7 @@ nav:
           - Enums: api/types/enums.md
   - Documents:
       - Privacy Policy: privacy.md
-      - Code of Conduct: code_of_conduct.md
+      - Code of Conduct: code-of-conduct.md
       - Contribution Guidelines: contributing.md
       - Security Policy: security.md
+      - Terms of Service: terms-of-service.md

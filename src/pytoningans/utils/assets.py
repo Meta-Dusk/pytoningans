@@ -1,7 +1,8 @@
 import platform
 from typing import Optional
 
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import Qt, QRectF
+from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap
 
 from .paths import get_asset_path
 
@@ -50,3 +51,33 @@ def get_github_icon() -> QIcon:
         else:
             _github_icon = QIcon()
     return _github_icon
+
+
+_discord_icon: Optional[QIcon] = None
+
+def get_discord_icon() -> QIcon:
+    """Lazily loads assets/ui/discord_icon.png or renders a crisp fallback Discord badge."""
+    global _discord_icon
+    if _discord_icon is None:
+        icon_path = get_asset_path("assets/ui/discord_icon.png")
+        if icon_path.exists():
+            _discord_icon = QIcon(icon_path.as_posix())
+        else:
+            pix = QPixmap(24, 24)
+            pix.fill(Qt.GlobalColor.transparent)
+            painter = QPainter(pix)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor("#5865F2"))
+            painter.drawRoundedRect(QRectF(1, 1, 22, 22), 6, 6)
+            # Minimal controller/visor silhouette
+            painter.setBrush(QColor("#FFFFFF"))
+            body = QPainterPath()
+            body.addRoundedRect(QRectF(5, 7, 14, 9), 4, 4)
+            painter.drawPath(body)
+            painter.setBrush(QColor("#5865F2"))
+            painter.drawEllipse(QRectF(7.5, 10, 3, 3))
+            painter.drawEllipse(QRectF(13.5, 10, 3, 3))
+            painter.end()
+            _discord_icon = QIcon(pix)
+    return _discord_icon

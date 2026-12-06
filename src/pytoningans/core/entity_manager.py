@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmapCache, QGuiApplication
 from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker
 from .settings import SettingsManager
+from .discord_rpc import DiscordRPCManager
 
 from .entity import BaseStructure, BaseItem, Entity, AnimationSystem
 from .entity.indicators import StatsOverlayItem
@@ -48,6 +49,7 @@ class EntityManager:
         self.spawning_system: SpawningSystem = SpawningSystem(self)
         
         self._stats_overlay: Optional[StatsOverlayItem] = None
+        self._last_rpc_count: int = -1
         
         self.clock = QElapsedTimer()
         self.timer = QTimer()
@@ -114,6 +116,18 @@ class EntityManager:
             world.update_systems(dt)
 
         self._show_stats_overlay(dt)
+
+        total_active: int = (
+            len(self.active_entities) + len(self.active_structures) + len(self.active_items)
+        )
+        if total_active != self._last_rpc_count:
+            self._last_rpc_count = total_active
+            state_text: str = (
+                "Idle on Desktop"
+                if total_active == 0 else
+                f"{total_active} active {'entity' if total_active == 1 else 'entities'}"
+            )
+            DiscordRPCManager.get().update_presence(state=state_text)
 
     def _show_stats_overlay(self, dt: int) -> None:
         if SettingsManager.get().settings.show_fps:
