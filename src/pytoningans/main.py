@@ -27,8 +27,10 @@ from PySide6.QtGui import QIcon, QFontDatabase, QFont
 from PySide6.QtCore import Qt
 
 from pytoningans.core.constants import APP_CONFIG, EntityType
+from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
+from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.tray_menu import AppTray
 from pytoningans.ui.theme import DARK_THEME
@@ -89,6 +91,12 @@ def main() -> None:
         )
         mod_manager.load_mod(initial_mod)
         
+    # Initialize optional Discord Rich Presence (offline-first: only connects if enabled)
+    discord_rpc: DiscordRPCManager = DiscordRPCManager.get()
+    SettingsManager.get().settings_changed.connect(discord_rpc.sync_with_settings)
+    app.aboutToQuit.connect(discord_rpc.shutdown)
+    discord_rpc.sync_with_settings()
+
     # Initialize UI
     entity_manager: EntityManager = EntityManager(mod_manager)
     menu: MainMenu = MainMenu(entity_manager)

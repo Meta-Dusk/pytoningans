@@ -1,4 +1,5 @@
 from .assets import (
+    get_discord_icon,
     get_github_icon,
     get_google_icon,
     get_main_icon
@@ -26,6 +27,7 @@ from .event_filters import (
 
 __all__ = [
     # Assets
+    "get_discord_icon",
     "get_github_icon",
     "get_google_icon",
     "get_main_icon",

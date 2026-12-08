@@ -10,11 +10,12 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QUrl, QTimer
 from PySide6.QtGui import QGuiApplication, QDesktopServices
 
-from pytoningans.core.mod_manager import (
+from ...core.mod_manager import (
     ModManager, CURRENT_CONFIG_VERSION, get_mod_type_display, resolve_mod_path
 )
-from pytoningans.core.constants import EntityType
-from pytoningans.utils import get_main_icon
+from ...core.constants import EntityType
+from ...core.discord_rpc import DiscordRPCManager
+from ...utils import get_main_icon
 
 from ...ui.title_bar import CustomTitleBar
 from ...ui.mod_editor.components import CustomSizeGrip
@@ -324,6 +325,7 @@ class ModEditorWindow(QWidget):
                 
             for panel in self.panels:
                 panel.load_data()
+            self._update_discord_presence()
         else:
             QMessageBox.warning(self, "Load Error", f"Could not load {mod_folder}.")
 
@@ -348,6 +350,7 @@ class ModEditorWindow(QWidget):
         self.version_label.setStyleSheet("color: gray; font-style: italic;")
         
         self.mods_updated.emit()
+        self._update_discord_presence()
         QMessageBox.information(self, "Success", f"Saved configuration for {mod_folder}!")
             
     def _center_window(self) -> None:
@@ -385,7 +388,32 @@ class ModEditorWindow(QWidget):
             self.height() - self.grip.height()
         )
 
+    def _update_discord_presence(self) -> None:
+        mgr = self.controller.manager
+        entity_type: str = mgr.entity_type
+        if entity_type == EntityType.STRUCTURE:
+            target_label = "a Structure"
+        elif entity_type == EntityType.ITEM:
+            target_label = "an Item"
+        else:
+            target_label = "an Entity"
+
+        details: str = f"Modding {target_label}"
+        mod_name: str = self.controller.get_mod_name() or "Mod"
+        if mgr.pack is not None:
+            state = f"Pack: {mgr.pack.name} ({mod_name})"
+        else:
+            state = f"Editing {mod_name}"
+
+        DiscordRPCManager.get().push_context(
+            "mod_editor",
+            details=details,
+            state=state,
+            widget=self,
+        )
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        DiscordRPCManager.get().pop_context("mod_editor")
         if self.anim_sys is not None and self.anim_sys._preview_timer:
             self.anim_sys._preview_timer.stop()
         super().closeEvent(event)
