@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
 from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.constants import EntityType
+from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.settings import SettingsManager
 from ...utils import get_main_icon
 
@@ -85,6 +86,12 @@ class ModBrowserDialog(QDialog):
         if self.client.is_online and self.client.cloud.is_configured:
             self._show_loading("Connecting to Supabase Cloud and syncing catalog...")
 
+        DiscordRPCManager.get().push_context(
+            "mod_browser",
+            details="Browsing Mods",
+            state="Just Browsing",
+            widget=self,
+        )
         QTimer.singleShot(0, self._on_initial_load)
 
     def _on_initial_load(self) -> None:
@@ -345,6 +352,7 @@ class ModBrowserDialog(QDialog):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Ensures all background workers terminate safely when dialog is closed."""
+        DiscordRPCManager.get().pop_context("mod_browser")
         for worker in list(self._active_workers):
             if worker.isRunning():
                 worker.quit()
@@ -551,7 +559,16 @@ class ModBrowserDialog(QDialog):
         target_dir: Path = self.mod_manager.mods_dir / item.id
         if target_dir.exists():
             dialog = ModInspectorDialog(target_dir, self)
-            dialog.exec()
+            DiscordRPCManager.get().push_context(
+                "mod_browser:inspect",
+                details="Browsing Mods",
+                state=f"Inspecting {item.name}",
+                widget=dialog,
+            )
+            try:
+                dialog.exec()
+            finally:
+                DiscordRPCManager.get().pop_context("mod_browser:inspect")
             return
         with tempfile.TemporaryDirectory() as temp_dir:
             preview_dir: Path = Path(temp_dir) / item.id
@@ -601,7 +618,16 @@ class ModBrowserDialog(QDialog):
                 self.client._create_placeholder_sprite(preview_dir / "sprite_sheet.png")
 
             dialog = ModInspectorDialog(preview_dir, self)
-            dialog.exec()
+            DiscordRPCManager.get().push_context(
+                "mod_browser:inspect",
+                details="Browsing Mods",
+                state=f"Inspecting {item.name}",
+                widget=dialog,
+            )
+            try:
+                dialog.exec()
+            finally:
+                DiscordRPCManager.get().pop_context("mod_browser:inspect")
 
     def _on_rate_requested(self, item: CommunityModItem) -> None:
         """Opens rating dialog to submit a score."""

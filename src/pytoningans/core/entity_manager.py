@@ -123,11 +123,10 @@ class EntityManager:
         if total_active != self._last_rpc_count:
             self._last_rpc_count = total_active
             state_text: str = (
-                "Idle on Desktop"
-                if total_active == 0 else
+                "Idle on Desktop" if total_active == 0 else
                 f"{total_active} active {'entity' if total_active == 1 else 'entities'}"
             )
-            DiscordRPCManager.get().update_presence(state=state_text)
+            DiscordRPCManager.get().set_base_presence(state=state_text)
 
     def _show_stats_overlay(self, dt: int) -> None:
         if SettingsManager.get().settings.show_fps:

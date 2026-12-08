@@ -11,7 +11,8 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, Signal, QUrl
 from PySide6.QtGui import QGuiApplication, QDesktopServices
 
-from pytoningans.core.mod_manager import (
+from ..core.discord_rpc import DiscordRPCManager
+from ..core.mod_manager import (
     ModManager, extract_mod_or_pack_from_zip, export_mod_or_pack_to_zip, resolve_mod_path,
 )
 from ..utils import get_main_icon
@@ -43,6 +44,12 @@ class ModManagerHub(QWidget):
         
         self._setup_ui()
         self._refresh_list()
+        DiscordRPCManager.get().push_context(
+            "mod_manager_hub",
+            details="Managing Mods",
+            state="Viewing Mod List",
+            widget=self,
+        )
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
@@ -185,7 +192,16 @@ class ModManagerHub(QWidget):
 
         target_dir: Path = (self.mod_manager.mods_dir / pack_id) if pack_id else resolved_path
         dialog = ModInspectorDialog(target_dir, self)
-        dialog.exec()
+        DiscordRPCManager.get().push_context(
+            "mod_manager_hub:inspect",
+            details="Managing Mods",
+            state=f"Inspecting {target_dir.name}",
+            widget=dialog,
+        )
+        try:
+            dialog.exec()
+        finally:
+            DiscordRPCManager.get().pop_context("mod_manager_hub:inspect")
 
     def _on_create_clicked(self) -> None:
         dialog = ModCreationDialog(self.mod_manager.mods_dir, self)
@@ -232,6 +248,7 @@ class ModManagerHub(QWidget):
             self.editor_window.mod_combo.setCurrentIndex(idx)
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        DiscordRPCManager.get().pop_context("mod_manager_hub")
         if self.editor_window is not None:
             self.editor_window.close()
             self.editor_window = None
