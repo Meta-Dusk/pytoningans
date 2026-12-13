@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QFormLayout, QCheckBox
+from PySide6.QtWidgets import (
+    QWidget, QVBoxLayout, QFormLayout, QCheckBox, QDoubleSpinBox, QLabel
+)
 
 from ...components import (
     CollapsibleSection, create_info_label, create_spinbox
@@ -16,8 +18,7 @@ class GridSettingsPanel(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
         self.grid_section = CollapsibleSection("Grid and Extraction Settings")
         form = QFormLayout()
         
@@ -28,6 +29,36 @@ class GridSettingsPanel(QWidget):
         form.addRow(create_info_label("Rows:", "Total rows."), self.rows_spin)
         self.grid_section.content_layout.addLayout(form)
         layout.addWidget(self.grid_section)
+
+        self.scale_section = CollapsibleSection("Render Size and Scaling")
+        scale_form = QFormLayout()
+
+        self.scale_spin = QDoubleSpinBox()
+        self.scale_spin.setRange(0.25, 10.0)
+        self.scale_spin.setSingleStep(0.25)
+        self.scale_spin.setDecimals(2)
+        self.scale_spin.setSuffix("x")
+        self.scale_spin.setValue(1.0)
+        self.scale_spin.setToolTip(
+            "Multiplies the rendered size on desktop without resizing the source sprite sheet in memory."
+        )
+
+        self.smooth_scaling_check = QCheckBox("Smooth Scaling (Anti-aliased)")
+        self.smooth_scaling_check.setToolTip(
+            "Leave unchecked for crisp pixel art (nearest-neighbor). Check for smooth anti-aliased scaling."
+        )
+
+        self.rendered_size_label = QLabel("")
+        self.rendered_size_label.setObjectName("HelperText")
+
+        scale_form.addRow(
+            create_info_label("Render Scale:", "Final display size multiplier (0.25x - 10.0x)."),
+            self.scale_spin,
+        )
+        scale_form.addRow(self.smooth_scaling_check)
+        scale_form.addRow(self.rendered_size_label)
+        self.scale_section.content_layout.addLayout(scale_form)
+        layout.addWidget(self.scale_section)
 
 
 class DebugSettingsPanel(QWidget):

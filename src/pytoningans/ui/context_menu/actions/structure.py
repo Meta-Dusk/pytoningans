@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QComboBox, QCheckBox
 
+from pytoningans.core.components import TeleportationComponent
 from pytoningans.core.constants import StructureState
 from ..helpers import create_info_row, create_separator
 
@@ -10,8 +11,9 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QVBoxLayout
     from ..window import EntityContextMenu
     from pytoningans.core.entity.base_structure import BaseStructure
-    from pytoningans.core.components import BaseComponent, TeleportationComponent
+    from pytoningans.core.components import BaseComponent
     from pytoningans.core.api.modpack import PackMenuAction
+    from pytoningans.core.mod_manager import ModPack
 
 
 def build_structure_actions(
@@ -129,12 +131,14 @@ def _teleport_comp_action(
 def _mod_pack_actions(
     menu: EntityContextMenu, layout: QVBoxLayout, structure: BaseStructure
 ) -> None:
-    if structure.mod_manager is None or structure.mod_manager.pack is None: return
+    if structure.mod_manager is None or structure.mod_manager.pack is None:
+        return
     
-    pack_actions: list[PackMenuAction] = structure.mod_manager.pack.get_context_menu_actions(structure)
+    mod_pack: ModPack = structure.mod_manager.pack
+    pack_actions: list[PackMenuAction] = mod_pack.get_context_menu_actions(structure)
     if not pack_actions: return
     
-    layout.addWidget(create_info_row(f"{structure.mod_manager.pack.name}:", "Pack Actions"))
+    layout.addWidget(create_info_row(f"{mod_pack.name}:", "Pack Actions"))
     for action in pack_actions:
         action_btn = QPushButton(action.label)
         if action.tooltip:
