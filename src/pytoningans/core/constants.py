@@ -35,6 +35,7 @@ class EntityState(StrEnum):
     INTERACT = "interact"
     MOVING = "moving"
     JUMPING = "jumping"
+    FALLING = "falling"
     CLIMBING = "climbing"
     DYING = "dying"
     REVIVING = "reviving"

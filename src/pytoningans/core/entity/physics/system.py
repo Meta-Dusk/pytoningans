@@ -40,6 +40,7 @@ class PhysicsSystem:
         if not self.entity.locks.physics:
             if self.is_climbing:
                 self.stop_climb()
+            self.entity.velocity_x = 0.0
             self.entity.velocity_y = 0.0
             return
 
@@ -57,7 +58,7 @@ class PhysicsSystem:
         current_gravity: float = self.gravity * time_scale
         current_move_speed: float = self.move_speed * time_scale
 
-        self._tick_gravity_and_collisions(ground_y, current_gravity)
+        self._tick_gravity_and_collisions(ground_y, current_gravity, time_scale)
 
         is_dead = getattr(self.entity, "is_dead", False)
         if is_dead: return
@@ -184,8 +185,10 @@ class PhysicsSystem:
         if self.entity is not None:
             tick_movement(self.entity, current_move_speed)
 
-    def _tick_gravity_and_collisions(self, ground_y: float, current_gravity: float) -> None:
+    def _tick_gravity_and_collisions(
+        self, ground_y: float, current_gravity: float, time_scale: float = 1.0
+    ) -> None:
         """Performs gravity, collision resolution, and platform detection."""
-        tick_gravity_and_collisions(self, ground_y, current_gravity)
+        tick_gravity_and_collisions(self, ground_y, current_gravity, time_scale)
 
 

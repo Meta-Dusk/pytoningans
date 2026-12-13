@@ -139,6 +139,7 @@ class ModEditorController:
         return {
             "type": self.manager.behavior_type,
             "can_drag": self.manager.can_drag,
+            "is_bouncy": self.manager.is_bouncy,
             "can_fly": self.manager.can_fly,
             "can_climb_walls": self.manager.can_climb_walls,
             "can_move_windows": self.manager.can_move_windows,
@@ -158,6 +159,7 @@ class ModEditorController:
     def update_behavior_stats(self, stats: dict[str, Any]) -> None:
         self.manager.behavior_type = stats.get("type", self.manager.behavior_type)
         self.manager.can_drag = bool(stats.get("can_drag", self.manager.can_drag))
+        self.manager.is_bouncy = bool(stats.get("is_bouncy", self.manager.is_bouncy))
         self.manager.can_fly = stats.get("can_fly", self.manager.can_fly)
         self.manager.can_climb_walls = stats.get("can_climb_walls", self.manager.can_climb_walls)
         self.manager.can_move_windows = stats.get("can_move_windows", self.manager.can_move_windows)

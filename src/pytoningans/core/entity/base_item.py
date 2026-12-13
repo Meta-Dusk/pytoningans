@@ -286,16 +286,11 @@ class BaseItem(BaseEntity):
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event: QGraphicsSceneMouseEvent) -> None:
-        if event.button() == Qt.MouseButton.LeftButton:
-            self.is_dragged = False
+        was_dragged: bool = self.is_dragged
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.MouseButton.LeftButton and was_dragged:
             if not self.is_held:
                 self.state = ItemState.DROPPED
-            self.locks.physics = self.is_physics_enabled
-            if not self.is_physics_enabled:
-                self.velocity_y = 0.0
-            event.accept()
-        if self.is_hovered:
-            self._show_hover_tooltip(event.screenPos())
 
     def _on_destroy(self) -> None:
         behavior: Optional[BaseBehavior] = self.behavior

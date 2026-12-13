@@ -62,6 +62,7 @@ class BaseEntity(
         self.is_paused: bool = False
         self._is_force_idle: bool = False
         self.is_physics_enabled: bool = True
+        self.velocity_x: float = 0.0
         self.velocity_y: float = 0.0
         self._target_pos: Optional[QPointF] = None
         self.current_hold_offset: Optional[QPoint] = None
@@ -493,3 +494,6 @@ class BaseEntity(
             behavior.on_destroy(cast("IEntity", self))
         except Exception as e:
             print(f"Custom Entity on_destroy Error: {e}")
+
+    def _on_flung(self, velocity: Pos2D) -> None:
+        pass

@@ -150,9 +150,16 @@ class AnimationSystem(QObject):
             )
 
         # Enforce that rotation is only allowed during
-        # active movement, interact, attack, climbing, or dying
-        if self.entity.state not in (
+        # active movement, drag, falling, interact, attack, climbing, or dying
+        is_moving_or_dragged: bool = (
+            getattr(self.entity, "is_dragged", False)
+            or abs(getattr(self.entity, "velocity_x", 0.0)) > 0.01
+            or abs(getattr(self.entity, "velocity_y", 0.0)) > 0.01
+        )
+        if not is_moving_or_dragged and self.entity.state not in (
             EntityState.MOVING,
+            EntityState.DRAG,
+            EntityState.FALLING,
             EntityState.INTERACT,
             EntityState.ATTACK,
             EntityState.CLIMBING,
@@ -160,7 +167,7 @@ class AnimationSystem(QObject):
         ) and not getattr(self.entity, "is_dead", False):
             self.entity.sprite_rotation = 0.0
 
-        raw_angle: int = int(round(self.entity.sprite_rotation / 5.0) * 5.0)
+        raw_angle: int = int(round(self.entity.sprite_rotation / 2.0) * 2.0)
 
         # Base transform (horizontal flip if facing left, upright)
         t_base = QTransform()

@@ -71,6 +71,7 @@ class ModManager:
 
         self.config_version: int = CURRENT_CONFIG_VERSION
         self.can_drag: bool = True
+        self.is_bouncy: bool = False
         self.can_fly: bool = False
         self.can_climb_walls: bool = False
         self.can_move_windows: bool = False
@@ -216,6 +217,7 @@ class ModManager:
         self.config_version = data.get("version", 1)
 
         self.can_drag = behavior_data.get("can_drag", True)
+        self.is_bouncy = bool(behavior_data.get("is_bouncy", False))
         self.can_fly = behavior_data.get("can_fly", False)
         self.can_climb_walls = behavior_data.get("can_climb_walls", False)
         self.can_move_windows = behavior_data.get("can_move_windows", False)
@@ -328,6 +330,7 @@ class ModManager:
             behavior=BehaviorConfig(
                 type=self.behavior_type,
                 can_drag=self.can_drag,
+                is_bouncy=self.is_bouncy,
                 can_fly=self.can_fly,
                 can_climb_walls=self.can_climb_walls,
                 can_move_windows=self.can_move_windows,

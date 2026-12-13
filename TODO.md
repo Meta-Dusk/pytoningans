@@ -61,9 +61,7 @@ but around medium effort required.
 
 - [P3] Implement actual idler game mechanics (most likely via a modpack implementation).
 - [P4] Add more physics, such as the a bounce capability.
-- [P4] Add falling state.
 - [P4] Add toggleable feature for entities getting affected by raising taskbar.
-- [P4] Add the ability to fling entities around.
 
 ## Mod Editor Improvements
 
