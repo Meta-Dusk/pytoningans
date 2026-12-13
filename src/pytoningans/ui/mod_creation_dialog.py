@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import json, re, shutil
 from pathlib import Path
-from typing import Optional, Any, TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional, Any
 
 from PySide6.QtCore import Qt, QUrl
 from PySide6.QtGui import QPixmap
@@ -125,14 +125,14 @@ class ModCreationDialog(QDialog):
 
         # Entity specific fields: Grid dimensions and Entity Type
         self.cols_spin = QSpinBox()
-        self.cols_spin.setRange(1, 100); self.cols_spin.setValue(4)
+        self.cols_spin.setRange(1, 999); self.cols_spin.setValue(4)
         self.cols_row = self._add_form_row(
             form, "Authoring Columns:", self.cols_spin,
             "Columns dividing the sprite sheet evenly (used to compute base tile width)."
         )
 
         self.rows_spin = QSpinBox()
-        self.rows_spin.setRange(1, 100)
+        self.rows_spin.setRange(1, 999)
         self.rows_spin.setValue(len(EntityState))
         self.rows_row = self._add_form_row(
             form, "Authoring Rows:", self.rows_spin,

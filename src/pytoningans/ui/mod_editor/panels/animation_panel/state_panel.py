@@ -1,14 +1,17 @@
 from __future__ import annotations
 
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QCheckBox, QPushButton,
-    QFormLayout, QSpinBox
+    QFormLayout
 )
 
 from pytoningans.ui.mod_editor.components import (
     CollapsibleSection, create_info_label, create_spinbox, create_info_widget
 )
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QSpinBox
 
 
 class StateConfigPanel(QWidget):
@@ -16,8 +19,7 @@ class StateConfigPanel(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(0, 0, 0, 0)
+        layout = QVBoxLayout(self); layout.setContentsMargins(0, 0, 0, 0)
         self.state_section = CollapsibleSection("Animation Configs")
         
         h_layout = QHBoxLayout()
@@ -64,9 +66,9 @@ class StateConfigPanel(QWidget):
         self.state_section.content_layout.addLayout(swap_layout)
         
         form = QFormLayout()
-        self.row_spin: QSpinBox = create_spinbox(0, 100)
-        self.start_spin: QSpinBox = create_spinbox(0, 100)
-        self.end_spin: QSpinBox = create_spinbox(0, 100)
+        self.row_spin: QSpinBox = create_spinbox(0, 999)
+        self.start_spin: QSpinBox = create_spinbox(0, 999)
+        self.end_spin: QSpinBox = create_spinbox(0, 999)
         self.loop_check = QCheckBox("Loop Animation")
         self.reverse_check = QCheckBox("Play in Reverse")
         

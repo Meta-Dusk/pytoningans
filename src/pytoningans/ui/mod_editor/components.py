@@ -1,15 +1,19 @@
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QLabel, QPushButton, QSizeGrip, QHBoxLayout,
     QSpinBox, QDoubleSpinBox, QFrame
 )
 from PySide6.QtCore import Qt, QRect, Signal, QPoint, QPointF
-from PySide6.QtGui import (
-    QImage, QPaintEvent, QPainter, QPen, QColor, QMouseEvent,
-    QWheelEvent, QPixmap, QResizeEvent
-)
+from PySide6.QtGui import QPainter, QPen, QColor
 
-from pytoningans.ui.tool_tip import ToolTipLabel
+from ..tool_tip import ToolTipLabel
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import (
+        QWheelEvent, QImage, QPaintEvent, QMouseEvent, QPixmap, QResizeEvent
+    )
+
 
 def create_info_widget(widget: QWidget, tooltip_text: str) -> QWidget:
     combined_widget = QWidget()
@@ -44,7 +48,7 @@ class PreviewLabel(QLabel):
     zoom_changed = Signal(int)
     
     physics_changed = Signal(QPoint, QRect, QRect, QPoint, bool)
-    """Emits the following when the PreviewLabel gets dragged:
+    """Emits the following when the `PreviewLabel` gets dragged:
     ```python
     (
         current_anchor,

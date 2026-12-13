@@ -1,11 +1,14 @@
 from __future__ import annotations
 
-from typing import Optional
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QFormLayout, QCheckBox, QSpinBox
+from typing import TYPE_CHECKING, Optional
+from PySide6.QtWidgets import QWidget, QVBoxLayout, QFormLayout, QCheckBox
 
 from ...components import (
     CollapsibleSection, create_info_label, create_spinbox
 )
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QSpinBox
 
 
 class GridSettingsPanel(QWidget):
@@ -18,8 +21,8 @@ class GridSettingsPanel(QWidget):
         self.grid_section = CollapsibleSection("Grid and Extraction Settings")
         form = QFormLayout()
         
-        self.cols_spin: QSpinBox = create_spinbox(1, 100)
-        self.rows_spin: QSpinBox = create_spinbox(1, 100)
+        self.cols_spin: QSpinBox = create_spinbox(1, 999)
+        self.rows_spin: QSpinBox = create_spinbox(1, 999)
         
         form.addRow(create_info_label("Columns:", "Total columns."), self.cols_spin)
         form.addRow(create_info_label("Rows:", "Total rows."), self.rows_spin)
