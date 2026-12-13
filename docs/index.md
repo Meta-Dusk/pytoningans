@@ -58,9 +58,8 @@ flowchart TD
 
 ## Disclaimers/Disclosures
 
-The current icon that the app uses, which is this chibi Kasane Teto character, is an asset I do NOT own.
-However, this will be replaced in the near future. The reason I chose this asset, is because it's cute.
-That's literally just it :smiley:
+The current icon that the app uses, is pixel art that I made myself! :smiley:
+I have posted about it in some of my accounts on some certain social media platforms.
 
 As for other stuff... Yeah, I used AI to help me develop this project, and don't worry; my stance with AI,
 is that I **despise** the use of generative AI with art, which is why all of the assets used in this project,
@@ -70,8 +69,6 @@ If you want to know how much AI has helped me with developing this project, I'd 
 Mostly because there are stuff that I don't have extensive knowledge about, and that's where this
 agentic workflow_ comes in. It's not _vibe coding_, because I don't just tell an AI agent to just
 do everything for me, and it's more of like using it as a tool to support me.
-
-> Assets _borrowed_ are temporary, and will be replaced soon.
 
 ---
 

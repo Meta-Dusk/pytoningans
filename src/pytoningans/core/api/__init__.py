@@ -13,7 +13,7 @@ Modular Package Structure:
 """
 from __future__ import annotations
 
-__version__: str = "0.8.13"
+__version__: str = "0.8.14"
 
 from .protocol.core import (
     IEntityManager,
