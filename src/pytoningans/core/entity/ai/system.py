@@ -60,6 +60,13 @@ class AISystem:
             if self.retaliate_time_left <= 0:
                 self.retaliate_target = None
 
+        if self.entity.state in (
+            EntityState.DRAG,
+            EntityState.FALLING,
+            EntityState.JUMPING,
+        ):
+            return
+
         if self.entity.state == EntityState.INTERACT:
             self.interact_time_left -= dt
             if self.interact_time_left <= 0:

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from typing import Any, Optional, TYPE_CHECKING
+from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtWidgets import QComboBox, QInputDialog, QLabel, QMessageBox
 from PySide6.QtCore import QPoint, QRect, QTimer, Signal
@@ -54,6 +54,10 @@ class AnimationSubsystem(BasePanel):
         self.cols_spin = self.grid_panel.cols_spin
         self.rows_spin = self.grid_panel.rows_spin
         self.grid_section = self.grid_panel.grid_section
+        self.scale_section = self.grid_panel.scale_section
+        self.scale_spin = self.grid_panel.scale_spin
+        self.smooth_scaling_check = self.grid_panel.smooth_scaling_check
+        self.rendered_size_label = self.grid_panel.rendered_size_label
 
         self.preview_label = self.preview_panel.preview_label
         self.preview_zoom_spin = self.preview_panel.preview_zoom_spin
@@ -94,6 +98,8 @@ class AnimationSubsystem(BasePanel):
         cols, rows = self.controller.get_global_grid()
         self.cols_spin.setValue(cols)
         self.rows_spin.setValue(rows)
+        self.scale_spin.setValue(self.controller.get_scale())
+        self.smooth_scaling_check.setChecked(self.controller.get_smooth_scaling())
         
         is_static: bool = self.controller.manager.is_static
         self.grid_section.setVisible(not is_static)
@@ -106,6 +112,8 @@ class AnimationSubsystem(BasePanel):
     def _connect_signals(self) -> None:
         self.cols_spin.valueChanged.connect(self._on_global_edited)
         self.rows_spin.valueChanged.connect(self._on_global_edited)
+        self.scale_spin.valueChanged.connect(self._on_scale_edited)
+        self.smooth_scaling_check.toggled.connect(self._on_scale_edited)
         
         self.state_combo.currentIndexChanged.connect(self._on_state_changed)
         self.state_panel.add_anim_btn.clicked.connect(self._on_add_animation)
@@ -146,6 +154,19 @@ class AnimationSubsystem(BasePanel):
         self.info_label.setText(f"Sheet: {sw} x {sh} px | Base Tile: {base_w} x {base_h} px")
         self.width_spin.setSpecialValueText(f"0 (Auto: {base_w}px)")
         self.height_spin.setSpecialValueText(f"0 (Auto: {base_h}px)")
+        self._refresh_scale_readout(base_w, base_h)
+
+    def _refresh_scale_readout(
+        self, base_w: Optional[int] = None, base_h: Optional[int] = None
+    ) -> None:
+        if base_w is None or base_h is None:
+            _, _, base_w, base_h = self.controller.get_sheet_info()
+        scale = self.controller.get_scale()
+        out_w = int(round(base_w * scale))
+        out_h = int(round(base_h * scale))
+        self.rendered_size_label.setText(
+            f"Final Size: {base_w}×{base_h} → {out_w}×{out_h} px"
+        )
 
     def _refresh_state_dropdown(self, selected_state: Optional[str] = None) -> None:
         # Determine previous selection as a raw string
@@ -291,6 +312,13 @@ class AnimationSubsystem(BasePanel):
         self.controller.update_global_grid(self.cols_spin.value(), self.rows_spin.value())
         self._refresh_dynamic_info()
         self._update_preview()
+
+    def _on_scale_edited(self, *_) -> None:
+        if self._is_updating_ui:
+            return
+        self.controller.set_scale(self.scale_spin.value())
+        self.controller.set_smooth_scaling(self.smooth_scaling_check.isChecked())
+        self._refresh_scale_readout()
 
     def _on_state_changed(self, *_) -> None:
         state_data = self.state_combo.currentData()

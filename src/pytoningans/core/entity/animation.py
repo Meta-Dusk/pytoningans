@@ -150,9 +150,16 @@ class AnimationSystem(QObject):
             )
 
         # Enforce that rotation is only allowed during
-        # active movement, interact, attack, climbing, or dying
-        if self.entity.state not in (
+        # active movement, drag, falling, interact, attack, climbing, or dying
+        is_moving_or_dragged: bool = (
+            getattr(self.entity, "is_dragged", False)
+            or abs(getattr(self.entity, "velocity_x", 0.0)) > 0.01
+            or abs(getattr(self.entity, "velocity_y", 0.0)) > 0.01
+        )
+        if not is_moving_or_dragged and self.entity.state not in (
             EntityState.MOVING,
+            EntityState.DRAG,
+            EntityState.FALLING,
             EntityState.INTERACT,
             EntityState.ATTACK,
             EntityState.CLIMBING,
@@ -160,7 +167,7 @@ class AnimationSystem(QObject):
         ) and not getattr(self.entity, "is_dead", False):
             self.entity.sprite_rotation = 0.0
 
-        raw_angle: int = int(round(self.entity.sprite_rotation / 5.0) * 5.0)
+        raw_angle: int = int(round(self.entity.sprite_rotation / 2.0) * 2.0)
 
         # Base transform (horizontal flip if facing left, upright)
         t_base = QTransform()
@@ -224,7 +231,17 @@ class AnimationSystem(QObject):
             final_hbx: int = mapped_hb.x() - mapped_rect.x()
             final_hby: int = mapped_hb.y() - mapped_rect.y()
             current_hitbox = QRect(final_hbx, final_hby, mapped_hb.width(), mapped_hb.height())
-        self.entity.current_hitbox = current_hitbox
+        scale: float = getattr(self.entity, "render_scale", 1.0)
+
+        if scale != 1.0:
+            self.entity.current_hitbox = QRect(
+                int(round(current_hitbox.x() * scale)),
+                int(round(current_hitbox.y() * scale)),
+                int(round(current_hitbox.width() * scale)),
+                int(round(current_hitbox.height() * scale)),
+            )
+        else:
+            self.entity.current_hitbox = current_hitbox
 
         # Attack Hitbox transformation
         if atk_rect.width() > 0 and atk_rect.height() > 0:
@@ -238,6 +255,13 @@ class AnimationSystem(QObject):
                 int(round(final_atk_cy - atk_rect.height() / 2.0)),
                 atk_rect.width(), atk_rect.height(),
             )
+            if scale != 1.0:
+                atk_rect = QRect(
+                    int(round(atk_rect.x() * scale)),
+                    int(round(atk_rect.y() * scale)),
+                    int(round(atk_rect.width() * scale)),
+                    int(round(atk_rect.height() * scale)),
+                )
         self.entity.current_attack_hitbox = atk_rect
 
         # Item Hold Anchor Extraction and Transformation
@@ -248,7 +272,13 @@ class AnimationSystem(QObject):
             final_hold_pt: QPoint = transform.map(raw_hold)
             final_hx: int = final_hold_pt.x() - mapped_rect.x()
             final_hy: int = final_hold_pt.y() - mapped_rect.y()
-            self.entity.current_hold_offset = QPoint(final_hx, final_hy)
+            if scale != 1.0:
+                self.entity.current_hold_offset = QPoint(
+                    int(round(final_hx * scale)),
+                    int(round(final_hy * scale)),
+                )
+            else:
+                self.entity.current_hold_offset = QPoint(final_hx, final_hy)
         else:
             self.entity.current_hold_offset = None
 
@@ -260,8 +290,8 @@ class AnimationSystem(QObject):
         if self._last_anchor is not None:
             dx: int = base_final_ax - self._last_anchor.x()
             dy: int = base_final_ay - self._last_anchor.y()
-            new_x -= dx
-            new_y -= dy
+            new_x -= dx * scale
+            new_y -= dy * scale
         self._last_anchor = QPoint(base_final_ax, base_final_ay)
 
         # Step B: Rotation compensation (keeps pivot stationary in scene coordinates)
@@ -275,8 +305,8 @@ class AnimationSystem(QObject):
             rot_off_x = float(final_ax - base_final_ax)
             rot_off_y = float(final_ay - base_final_ay)
 
-        new_x += float(self._last_rot_offset.x()) - rot_off_x
-        new_y += float(self._last_rot_offset.y()) - rot_off_y
+        new_x += (float(self._last_rot_offset.x()) - rot_off_x) * scale
+        new_y += (float(self._last_rot_offset.y()) - rot_off_y) * scale
         self._last_rot_offset = QPoint(int(rot_off_x), int(rot_off_y))
 
         # Apply Transform and Cache

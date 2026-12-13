@@ -30,6 +30,7 @@ class BehaviorStatsPanel(BasePanel):
         
         self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
         self.can_drag_check.setChecked(True)
+        self.is_bouncy_check = QCheckBox("Bouncy Physics (Bounces on Fling / Impact)")
         self.can_fly_check = QCheckBox("Enable Flight (Ignores Gravity)")
         self.ignore_window_physics_check = QCheckBox("Ignore Window Physics (Ghost Through Windows)")
         self.can_climb_walls_check = QCheckBox("Allow Wall Climbing (Runs up Window Sides)")
@@ -62,6 +63,7 @@ class BehaviorStatsPanel(BasePanel):
             self.behavior_type_combo
         )
         form.addRow("", self.can_drag_check)
+        form.addRow("", self.is_bouncy_check)
         form.addRow("", self.can_fly_check)
         form.addRow("", self.ignore_window_physics_check)
         form.addRow("", self.can_climb_walls_check)
@@ -107,6 +109,7 @@ class BehaviorStatsPanel(BasePanel):
     def _connect_signals(self) -> None:
         self.behavior_type_combo.currentIndexChanged.connect(self._on_edited)
         self.can_drag_check.stateChanged.connect(self._on_can_drag_toggled)
+        self.is_bouncy_check.stateChanged.connect(self._on_edited)
         self.can_fly_check.stateChanged.connect(self._on_edited)
         self.ignore_window_physics_check.stateChanged.connect(self._on_ignore_window_physics_toggled)
         self.can_climb_walls_check.stateChanged.connect(self._on_edited)
@@ -139,6 +142,7 @@ class BehaviorStatsPanel(BasePanel):
         stats: dict[str, Any] = {
             "type": self.behavior_type_combo.currentData(),
             "can_drag": self.can_drag_check.isChecked(),
+            "is_bouncy": self.is_bouncy_check.isChecked(),
             "can_fly": self.can_fly_check.isChecked(),
             "ignore_window_physics": self.ignore_window_physics_check.isChecked(),
             "can_climb_walls": self.can_climb_walls_check.isChecked(),
@@ -159,6 +163,7 @@ class BehaviorStatsPanel(BasePanel):
         self._is_updating_ui = True
         stats: dict[str, Any] = self.controller.get_behavior_stats()
         self.can_drag_check.setChecked(stats.get("can_drag", True))
+        self.is_bouncy_check.setChecked(stats.get("is_bouncy", False))
         self.can_fly_check.setChecked(stats.get("can_fly", False))
         self.ignore_window_physics_check.setChecked(stats.get("ignore_window_physics", False))
         self.can_climb_walls_check.setChecked(stats.get("can_climb_walls", False))
@@ -313,3 +318,17 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
                 "        return False\n"
             )
         )
+        self._is_updating_ui: bool = False
+        self.is_bouncy_check = QCheckBox("Bouncy Physics (Bounces on Fling / Impact)")
+        self.is_bouncy_check.stateChanged.connect(self._on_item_bouncy_changed)
+        self.section.content_layout.addWidget(self.is_bouncy_check)
+
+    def _on_item_bouncy_changed(self, *_) -> None:
+        if not self._is_updating_ui:
+            self.controller.manager.is_bouncy = self.is_bouncy_check.isChecked()
+
+    def load_data(self) -> None:
+        super().load_data()
+        self._is_updating_ui = True
+        self.is_bouncy_check.setChecked(self.controller.manager.is_bouncy)
+        self._is_updating_ui = False

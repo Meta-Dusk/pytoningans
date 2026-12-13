@@ -1,12 +1,12 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, cast, Any, Union
+from typing import TYPE_CHECKING, Optional, cast, Any
 
 from PySide6.QtWidgets import (
-    QGraphicsPixmapItem, QGraphicsColorizeEffect
+    QGraphicsPixmapItem, QGraphicsColorizeEffect, QStyleOptionGraphicsItem, QWidget
 )
-from PySide6.QtCore import QPoint, QPointF, QRect, QVariantAnimation
-from PySide6.QtGui import QColor, QPixmap, QTransform
+from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QVariantAnimation
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap, QTransform
 
 from ..constants import EntityState, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
@@ -49,6 +49,12 @@ class BaseEntity(
         super().__init__()
         self.mod_manager: Optional[ModManager] = mod_manager
         self.world: Optional[WorldOverlay] = world
+        self.render_scale: float = (
+            mod_manager.scale if mod_manager is not None else 1.0
+        )
+        self.smooth_scaling: bool = (
+            mod_manager.smooth_scaling if mod_manager is not None else False
+        )
         
         self._state: str = EntityState.IDLE
         self.facing_left: bool = False
@@ -56,6 +62,7 @@ class BaseEntity(
         self.is_paused: bool = False
         self._is_force_idle: bool = False
         self.is_physics_enabled: bool = True
+        self.velocity_x: float = 0.0
         self.velocity_y: float = 0.0
         self._target_pos: Optional[QPointF] = None
         self.current_hold_offset: Optional[QPoint] = None
@@ -289,7 +296,7 @@ class BaseEntity(
         self.setPixmap(pix.transformed(transform))
         if self.current_hitbox.isNull(): return
         
-        w: int = pix.width()
+        w: int = int(round(pix.width() * self.render_scale))
         dx: int = w - (self.current_hitbox.x() + self.current_hitbox.width())
         self.current_hitbox = QRect(
             dx, self.current_hitbox.y(),
@@ -354,6 +361,40 @@ class BaseEntity(
         anim.finished.connect(_on_finish)
         self._fade_anim = anim
         anim.start()
+
+    def boundingRect(self) -> QRectF:
+        rect: QRectF = super().boundingRect()
+        if self.render_scale != 1.0:
+            return QRectF(
+                0.0, 0.0,
+                rect.width() * self.render_scale,
+                rect.height() * self.render_scale,
+            )
+        return rect
+
+    def shape(self) -> QPainterPath:
+        if self.render_scale != 1.0:
+            path = QPainterPath()
+            path.addRect(self.boundingRect())
+            return path
+        return super().shape()
+
+    def paint(
+        self, painter: QPainter, option: QStyleOptionGraphicsItem, widget: QWidget
+    ) -> None:
+        if self.render_scale == 1.0:
+            super().paint(painter, option, widget)
+            return
+        pix: QPixmap = self.pixmap()
+        if pix.isNull():
+            return
+        painter.save()
+        painter.setRenderHint(
+            QPainter.RenderHint.SmoothPixmapTransform,
+            self.smooth_scaling,
+        )
+        painter.drawPixmap(self.boundingRect(), pix, QRectF(pix.rect()))
+        painter.restore()
 
     def width(self) -> int:
         """Width from the boundingRect but in pixels."""
@@ -453,3 +494,6 @@ class BaseEntity(
             behavior.on_destroy(cast("IEntity", self))
         except Exception as e:
             print(f"Custom Entity on_destroy Error: {e}")
+
+    def _on_flung(self, velocity: Pos2D) -> None:
+        pass

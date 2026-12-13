@@ -11,6 +11,7 @@ CURRENT_CONFIG_VERSION = 11
 class BehaviorConfig:
     type: str = BehaviorType.NEUTRAL
     can_drag: bool = True
+    is_bouncy: bool = False
     can_fly: bool = False
     can_climb_walls: bool = False
     can_move_windows: bool = False
@@ -64,6 +65,8 @@ class ModConfig:
     version: int = CURRENT_CONFIG_VERSION
     columns: int = 4
     rows: int = len(EntityState)
+    scale: float = 1.0
+    smooth_scaling: bool = False
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
     animations: dict[str, AnimationMeta] = field(
         default_factory=lambda: {

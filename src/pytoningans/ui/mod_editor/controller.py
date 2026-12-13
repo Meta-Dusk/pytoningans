@@ -1,12 +1,14 @@
 import shutil
 from pathlib import Path
 
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 from PySide6.QtCore import QRect
-from PySide6.QtGui import QPixmap
 
-from pytoningans.core.mod_manager import ModManager, resolve_mod_path
-from pytoningans.core.constants import AnimationMeta
+from ...core.mod_manager import ModManager, resolve_mod_path
+from ...core.constants import AnimationMeta
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QPixmap
 
 class ModEditorController:
     """Handles data bridging between the UI and the ModManager."""
@@ -111,6 +113,18 @@ class ModEditorController:
         meta: Optional[AnimationMeta] = self.manager.animations.get(state)
         return (True, meta.row) if meta else (False, 0)
     
+    def get_scale(self) -> float:
+        return self.manager.scale
+
+    def set_scale(self, value: float) -> None:
+        self.manager.scale = max(0.1, min(10.0, float(value)))
+
+    def get_smooth_scaling(self) -> bool:
+        return self.manager.smooth_scaling
+
+    def set_smooth_scaling(self, enabled: bool) -> None:
+        self.manager.smooth_scaling = bool(enabled)
+
     def get_sheet_info(self) -> tuple[int, int, int, int]:
         """Returns (sheet_width, sheet_height, base_tile_width, base_tile_height)."""
         sheet: Optional[QPixmap] = self.manager._global_sheet
@@ -125,6 +139,7 @@ class ModEditorController:
         return {
             "type": self.manager.behavior_type,
             "can_drag": self.manager.can_drag,
+            "is_bouncy": self.manager.is_bouncy,
             "can_fly": self.manager.can_fly,
             "can_climb_walls": self.manager.can_climb_walls,
             "can_move_windows": self.manager.can_move_windows,
@@ -144,6 +159,7 @@ class ModEditorController:
     def update_behavior_stats(self, stats: dict[str, Any]) -> None:
         self.manager.behavior_type = stats.get("type", self.manager.behavior_type)
         self.manager.can_drag = bool(stats.get("can_drag", self.manager.can_drag))
+        self.manager.is_bouncy = bool(stats.get("is_bouncy", self.manager.is_bouncy))
         self.manager.can_fly = stats.get("can_fly", self.manager.can_fly)
         self.manager.can_climb_walls = stats.get("can_climb_walls", self.manager.can_climb_walls)
         self.manager.can_move_windows = stats.get("can_move_windows", self.manager.can_move_windows)

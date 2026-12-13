@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from ..entity import BaseItem
     from ..mod_manager import ModManager
     from ..world import WorldOverlay
-    from ..api import BaseBehavior, IEntity
+    from ..api import BaseBehavior, IEntity, Pos2D
 
 
 class Entity(BaseEntity):
@@ -438,6 +438,14 @@ class Entity(BaseEntity):
             behavior.on_damage(cast("IEntity", self), amount)
         except Exception as e:
             print(f"Custom Entity on_damage Error: {e}")
+
+    def _on_flung(self, velocity: Pos2D) -> None:
+        behavior: Optional[BaseBehavior] = self.behavior
+        if not isinstance(behavior, BaseEntityBehavior): return
+        try:
+            behavior.on_flung(cast("IEntity", self), velocity)
+        except Exception as e:
+            print(f"Custom Entity on_flung Error: {e}")
 
     def destroy(self) -> None:
         if self.held_item is not None:

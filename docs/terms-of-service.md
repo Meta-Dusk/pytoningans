@@ -10,7 +10,7 @@ By downloading, installing, or using PyToNingans, you agree to these Terms. If y
 
 ## 1. Software License
 
-PyToNingans is open-source software distributed under the terms of the repository's [`LICENSE`](LICENSE). Subject to your compliance with that license and these Terms, you are granted a non-exclusive, worldwide, royalty-free license to download, run, modify, and redistribute the software.
+PyToNingans is open-source software distributed under the terms of the repository's [`LICENSE`](license.md). Subject to your compliance with that license and these Terms, you are granted a non-exclusive, worldwide, royalty-free license to download, run, modify, and redistribute the software.
 
 ---
 
@@ -32,7 +32,7 @@ PyToNingans allows users to create, upload, download, and rate custom mods ("Use
 
 ### Moderation & Removal
 
-We reserve the right (but have no obligation) to audit, unpublish, or remove any User Content or suspend Workshop accounts that violate these Terms, our [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md), or applicable laws.
+We reserve the right (but have no obligation) to audit, unpublish, or remove any User Content or suspend Workshop accounts that violate these Terms, our [`CODE_OF_CONDUCT.md`](code-of-conduct.md), or applicable laws.
 
 ### Third-Party Mods Disclaimer
 
@@ -52,7 +52,7 @@ PyToNingans may integrate with third-party platforms, including **Discord** (e.g
 
 - **Optional & Local:** Third-party integrations are optional and rely on external services provided by those platforms.
 - **Third-Party Terms:** Your use of Discord or any other integrated service is governed by that platform's own Terms of Service and Privacy Policy (such as Discord's Terms of Service). Meta-Dusk is not responsible for the availability, data handling, or operation of third-party platforms.
-- **Mod Display Data:** When integrations like Discord Rich Presence are active, metadata such as your active session status or loaded mod names may be shared with the third-party client in accordance with our [`PRIVACY.md`](PRIVACY.md).
+- **Mod Display Data:** When integrations like Discord Rich Presence are active, metadata such as your active session status or loaded mod names may be shared with the third-party client in accordance with our [`PRIVACY.md`](privacy.md).
 
 ---
 
@@ -63,7 +63,7 @@ When using PyToNingans or its online services, you agree **not** to:
 - Attempt to reverse-engineer, exploit, overload, or disrupt the Mod Workshop backend or authentication infrastructure.
 - Impersonate other creators, maintainers, or moderators.
 - Upload unlawful, abusive, harassing, or infringing content, or spam the Workshop catalog and rating system.
-- Distribute modified builds of PyToNingans in a manner that misrepresents official releases or violates [`LICENSE`](LICENSE).
+- Distribute modified builds of PyToNingans in a manner that misrepresents official releases or violates [`LICENSE`](license.md).
 
 ---
 
@@ -81,7 +81,7 @@ TO THE MAXIMUM EXTENT PERMITTED BY APPLICABLE LAW, IN NO EVENT SHALL META-DUSK O
 
 ## 9. Privacy
 
-Your use of PyToNingans and its online features is also governed by our [`PRIVACY.md`](PRIVACY.md), which explains what data is collected, stored, and shared.
+Your use of PyToNingans and its online features is also governed by our [`PRIVACY.md`](privacy.md), which explains what data is collected, stored, and shared.
 
 ---
 

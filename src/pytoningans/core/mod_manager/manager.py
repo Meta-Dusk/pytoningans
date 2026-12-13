@@ -64,11 +64,14 @@ class ModManager:
         self.current_mod_folder: str = ""
         self.global_columns: int = 1
         self.global_rows: int = 1
+        self.scale: float = 1.0
+        self.smooth_scaling: bool = False
         self.is_static: bool = False
         self._static_physics_cache: Optional[tuple[QPoint, QRect]] = None
 
         self.config_version: int = CURRENT_CONFIG_VERSION
         self.can_drag: bool = True
+        self.is_bouncy: bool = False
         self.can_fly: bool = False
         self.can_climb_walls: bool = False
         self.can_move_windows: bool = False
@@ -185,6 +188,13 @@ class ModManager:
             if data.get("columns", 1) == 1 and data.get("rows", 1) == 1:
                 self.is_static = True
 
+        raw_scale = data.get("scale", 1.0)
+        try:
+            parsed_scale = max(0.1, min(10.0, float(raw_scale)))
+        except (TypeError, ValueError):
+            parsed_scale = 1.0
+        parsed_smooth = bool(data.get("smooth_scaling", False))
+
         # Instantiate the config to store the entity type
         self.config = ModConfig(
             name=data.get("name", mod_folder_name),
@@ -194,15 +204,20 @@ class ModManager:
             version=data.get("version", CURRENT_CONFIG_VERSION),
             columns=data.get("columns", 1),
             rows=data.get("rows", 1),
+            scale=parsed_scale,
+            smooth_scaling=parsed_smooth,
         )
 
         # Extract into flat variables
         self.current_mod_name = data.get("name", mod_folder_name)
         self.global_columns = data.get("columns", 1)
         self.global_rows = data.get("rows", 1)
+        self.scale = parsed_scale
+        self.smooth_scaling = parsed_smooth
         self.config_version = data.get("version", 1)
 
         self.can_drag = behavior_data.get("can_drag", True)
+        self.is_bouncy = bool(behavior_data.get("is_bouncy", False))
         self.can_fly = behavior_data.get("can_fly", False)
         self.can_climb_walls = behavior_data.get("can_climb_walls", False)
         self.can_move_windows = behavior_data.get("can_move_windows", False)
@@ -310,9 +325,12 @@ class ModManager:
             version=CURRENT_CONFIG_VERSION,
             columns=self.global_columns,
             rows=self.global_rows,
+            scale=self.scale,
+            smooth_scaling=self.smooth_scaling,
             behavior=BehaviorConfig(
                 type=self.behavior_type,
                 can_drag=self.can_drag,
+                is_bouncy=self.is_bouncy,
                 can_fly=self.can_fly,
                 can_climb_walls=self.can_climb_walls,
                 can_move_windows=self.can_move_windows,

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
     from .protocol import IItem, IEntity, IStructure
+    from .types import Pos2D
 
 
 type BaseBehavior = Union[BaseEntityBehavior, BaseStructureBehavior, BaseItemBehavior]
@@ -96,6 +97,10 @@ class BaseEntityBehavior:
 
     def on_cursor_grabbed(self, entity: IEntity) -> None:
         """Called when this entity grabs control of the OS mouse cursor."""
+        pass
+
+    def on_flung(self, entity: IEntity, velocity: Pos2D) -> None:
+        """Called when the entity is flung by the user, passing the applied velocity."""
         pass
 
     def on_cursor_released(self, entity: IEntity) -> None:
