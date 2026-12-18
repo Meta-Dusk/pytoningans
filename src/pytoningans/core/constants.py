@@ -75,6 +75,7 @@ class BehaviorType(StrEnum):
     PASSIVE = "passive"
     NEUTRAL = "neutral"
     HOSTILE = "hostile"
+    BERSERK = "berserk"
 
 type StateName = Union[str, EntityState, StructureState, ItemState]
 type AnimationName = Union[str, StrEnum]
@@ -88,17 +89,26 @@ class AnimationMeta:
     reverse: bool = False
     
     override_width: int = 0
-    """0 means \"use global grid width\""""
+    """0 means \"use cell/global grid width\""""
     
     override_height: int = 0
-    """0 means \"use global grid width\""""
+    """0 means \"use cell/global grid height\""""
+
+    cell_width: int = 0
+    """0 means \"use global grid width as horizontal stride\""""
+
+    cell_height: int = 0
+    """0 means \"use global grid height as vertical row stride\""""
     
     offset_x: int = 0
     offset_y: int = 0
     fps: int = 10
     
     # Engine runtime cache
+    base_w: int = 0
     base_h: int = 0
+    computed_stride_x: int = 0
+    computed_stride_y: int = 0
     computed_w: int = 0
     computed_h: int = 0
     

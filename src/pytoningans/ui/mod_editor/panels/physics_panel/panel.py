@@ -2,11 +2,11 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING, Any
 from PySide6.QtWidgets import (
-    QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QSpinBox, QLabel,
-    QPushButton, QMessageBox, QCheckBox, QSpacerItem, QLineEdit
+    QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QComboBox,
+    QSpinBox, QLabel, QPushButton, QMessageBox, QCheckBox, QLineEdit
 )
 from PySide6.QtGui import QPixmap
-from PySide6.QtCore import Qt, QPoint, QRect, Signal
+from PySide6.QtCore import QPoint, QRect, Signal
 
 from pytoningans.core.constants import AnimationMeta, EntityType
 from pytoningans.core.mod_manager import normalize_frame_triggers
@@ -38,8 +38,8 @@ class PhysicsPanel(BasePanel):
         layout.setContentsMargins(0, 0, 0, 0)
         
         self.section = CollapsibleSection("Physics and Alignment")
-        
-        # Top Controls (organized in 2 clean rows to prevent horizontal overflow)
+
+        # --- Top Controls (2 clean rows) ---
         top_controls_layout = QVBoxLayout()
         top_controls_layout.setSpacing(6)
 
@@ -47,9 +47,11 @@ class PhysicsPanel(BasePanel):
         self.state_label = QLabel("State:")
         self.state_combo = QComboBox()
         self.frame_spin = QSpinBox()
-        self.frame_spin.setPrefix("Frame: "); self.frame_spin.setMinimum(0)
+        self.frame_spin.setPrefix("Frame: ")
+        self.frame_spin.setMinimum(0)
         self.copy_btn = QPushButton("🗁⇤ Copy")
-        self.paste_btn = QPushButton("🗁↦ Paste"); self.paste_btn.setEnabled(False)
+        self.paste_btn = QPushButton("🗁↦ Paste")
+        self.paste_btn.setEnabled(False)
         self.static_indicator = QLabel("Static Collision (Shared)")
         self.static_indicator.setStyleSheet(
             "color: #60a5fa; font-weight: bold; font-size: 11px;"
@@ -57,18 +59,22 @@ class PhysicsPanel(BasePanel):
         self.static_indicator.hide()
 
         row_1.addWidget(self.state_label)
-        row_1.addWidget(self.state_combo)
+        row_1.addWidget(self.state_combo, stretch=1)
         row_1.addWidget(self.frame_spin)
-        row_1.addWidget(self.copy_btn)
-        row_1.addWidget(self.paste_btn)
         row_1.addWidget(self.static_indicator)
         row_1.addStretch()
+        row_1.addWidget(self.copy_btn)
+        row_1.addWidget(self.paste_btn)
 
         row_2 = QHBoxLayout()
-        self.overlay_hitbox_check = QCheckBox("Hitbox"); self.overlay_hitbox_check.setChecked(True)
-        self.overlay_anchor_check = QCheckBox("Anchor"); self.overlay_anchor_check.setChecked(True)
-        self.overlay_attack_check = QCheckBox("Attack Box"); self.overlay_attack_check.setChecked(True)
-        self.overlay_hold_check = QCheckBox("Hold Point"); self.overlay_hold_check.setChecked(True)
+        self.overlay_hitbox_check = QCheckBox("Hitbox")
+        self.overlay_hitbox_check.setChecked(True)
+        self.overlay_anchor_check = QCheckBox("Anchor")
+        self.overlay_anchor_check.setChecked(True)
+        self.overlay_attack_check = QCheckBox("Attack Box")
+        self.overlay_attack_check.setChecked(True)
+        self.overlay_hold_check = QCheckBox("Hold Point")
+        self.overlay_hold_check.setChecked(True)
 
         row_2.addWidget(QLabel("Overlays:"))
         row_2.addWidget(self.overlay_hitbox_check)
@@ -79,102 +85,159 @@ class PhysicsPanel(BasePanel):
 
         top_controls_layout.addLayout(row_1)
         top_controls_layout.addLayout(row_2)
+        self.section.content_layout.addLayout(top_controls_layout)
 
-        # Form Controls (uses the universal left-side Sprite Viewer)
-        editor_layout = QHBoxLayout()
-        
-        form_flags: Qt.AlignmentFlag = (
-            Qt.AlignmentFlag.AlignCenter | Qt.AlignmentFlag.AlignRight
-        )
-        self.form = QFormLayout(labelAlignment=form_flags, horizontalSpacing=8)
-        self.ax_spin = QSpinBox(); self.ax_spin.setRange(0, 999)
-        self.ay_spin = QSpinBox(); self.ay_spin.setRange(0, 999)
-        self.hx_spin = QSpinBox(); self.hx_spin.setRange(-999, 999)
-        self.hy_spin = QSpinBox(); self.hy_spin.setRange(-999, 999)
-        self.hw_spin = QSpinBox(); self.hw_spin.setRange(1, 999)
-        self.hh_spin = QSpinBox(); self.hh_spin.setRange(1, 999)
-        
-        self.form.addRow(create_info_label("Anchor", "Animation anchor point."))
-        self.form.addRow("X:", self.ax_spin)
-        self.form.addRow("Y:", self.ay_spin)
-        self.form.addItem(QSpacerItem(0, 16))
-        
-        self.form.addRow(create_info_label("Hitbox", "Used for collision detection."))
-        self.form.addRow("X:", self.hx_spin)
-        self.form.addRow("Y:", self.hy_spin)
-        self.form.addRow("Width:", self.hw_spin)
-        self.form.addRow("Height:", self.hh_spin)
-        self.form_spacers: list[QSpacerItem] = []
-        form_spacer_1 = QSpacerItem(0, 16)
-        self.form_spacers.append(form_spacer_1)
-        self.form.addItem(form_spacer_1)
+        # --- Group 1: Anchor ---
+        self.anchor_group = QGroupBox("Anchor")
+        self.anchor_group.setToolTip("Animation anchor point.")
+        anchor_grid = QGridLayout(self.anchor_group)
+        anchor_grid.setContentsMargins(10, 10, 10, 10)
+        anchor_grid.setHorizontalSpacing(10)
+        anchor_grid.setVerticalSpacing(6)
 
-        # Hold Anchor controls (living entities only)
-        self.hold_header = create_info_label(
-            "Item Hold Anchor",
+        self.ax_spin = QSpinBox()
+        self.ax_spin.setRange(0, 999)
+        self.ay_spin = QSpinBox()
+        self.ay_spin.setRange(0, 999)
+
+        anchor_grid.addWidget(create_info_label("X:", "Anchor horizontal position in frame."), 0, 0)
+        anchor_grid.addWidget(self.ax_spin, 0, 1)
+        anchor_grid.addWidget(create_info_label("Y:", "Anchor vertical position in frame."), 0, 2)
+        anchor_grid.addWidget(self.ay_spin, 0, 3)
+        anchor_grid.setColumnStretch(1, 1)
+        anchor_grid.setColumnStretch(3, 1)
+        self.section.content_layout.addWidget(self.anchor_group)
+
+        # --- Group 2: Collision Hitbox ---
+        self.hitbox_group = QGroupBox("Collision Hitbox")
+        self.hitbox_group.setToolTip("Used for physics and collision detection.")
+        hitbox_grid = QGridLayout(self.hitbox_group)
+        hitbox_grid.setContentsMargins(10, 10, 10, 10)
+        hitbox_grid.setHorizontalSpacing(10)
+        hitbox_grid.setVerticalSpacing(6)
+
+        self.hx_spin = QSpinBox()
+        self.hx_spin.setRange(-999, 999)
+        self.hy_spin = QSpinBox()
+        self.hy_spin.setRange(-999, 999)
+        self.hw_spin = QSpinBox()
+        self.hw_spin.setRange(1, 999)
+        self.hh_spin = QSpinBox()
+        self.hh_spin.setRange(1, 999)
+
+        hitbox_grid.addWidget(create_info_label("X:", "Hitbox left offset in frame."), 0, 0)
+        hitbox_grid.addWidget(self.hx_spin, 0, 1)
+        hitbox_grid.addWidget(create_info_label("Y:", "Hitbox top offset in frame."), 0, 2)
+        hitbox_grid.addWidget(self.hy_spin, 0, 3)
+        hitbox_grid.addWidget(create_info_label("Width:", "Hitbox width in pixels."), 1, 0)
+        hitbox_grid.addWidget(self.hw_spin, 1, 1)
+        hitbox_grid.addWidget(create_info_label("Height:", "Hitbox height in pixels."), 1, 2)
+        hitbox_grid.addWidget(self.hh_spin, 1, 3)
+        hitbox_grid.setColumnStretch(1, 1)
+        hitbox_grid.setColumnStretch(3, 1)
+        self.section.content_layout.addWidget(self.hitbox_group)
+
+        # --- Group 3: Item Hold Anchor (living entities only) ---
+        self.hold_group = QGroupBox("Item Hold Anchor")
+        self.hold_group.setToolTip(
             "Custom point where this entity holds items.\n"
             "If unchecked, default top-of-head holding is used."
         )
+        hold_vbox = QVBoxLayout(self.hold_group)
+        hold_vbox.setContentsMargins(10, 10, 10, 10)
+        hold_vbox.setSpacing(6)
+
         self.hold_check = QCheckBox("Enable Custom Hold Point")
         self.hold_check.setStyleSheet("color: #fbbf24; font-weight: bold;")
-        self.hold_x_spin = QSpinBox(); self.hold_x_spin.setRange(-999, 999)
-        self.hold_y_spin = QSpinBox(); self.hold_y_spin.setRange(-999, 999)
-        self.hold_lbl_x = QLabel("Hold X:")
-        self.hold_lbl_y = QLabel("Hold Y:")
+        hold_vbox.addWidget(self.hold_check)
 
-        self.form.addRow(self.hold_header)
-        self.form.addRow(self.hold_check)
-        self.form.addRow(self.hold_lbl_x, self.hold_x_spin)
-        self.form.addRow(self.hold_lbl_y, self.hold_y_spin)
-        form_spacer_2 = QSpacerItem(0, 16)
-        self.form_spacers.append(form_spacer_2)
-        self.form.addItem(form_spacer_2)
-        
-        # Combat widgets (hidden for structures)
+        self.hold_fields_widget = QWidget()
+        hold_grid = QGridLayout(self.hold_fields_widget)
+        hold_grid.setContentsMargins(0, 2, 0, 0)
+        hold_grid.setHorizontalSpacing(10)
+        hold_grid.setVerticalSpacing(6)
+
+        self.hold_x_spin = QSpinBox()
+        self.hold_x_spin.setRange(-999, 999)
+        self.hold_y_spin = QSpinBox()
+        self.hold_y_spin.setRange(-999, 999)
+
+        hold_grid.addWidget(QLabel("Hold X:"), 0, 0)
+        hold_grid.addWidget(self.hold_x_spin, 0, 1)
+        hold_grid.addWidget(QLabel("Hold Y:"), 0, 2)
+        hold_grid.addWidget(self.hold_y_spin, 0, 3)
+        hold_grid.setColumnStretch(1, 1)
+        hold_grid.setColumnStretch(3, 1)
+        hold_vbox.addWidget(self.hold_fields_widget)
+        self.section.content_layout.addWidget(self.hold_group)
+
+        # --- Group 4: Combat & Attack Hitbox (living entities only) ---
+        self.combat_group = QGroupBox("Combat & Attack Hitbox")
+        self.combat_group.setToolTip("Attack frame timing and damage hitbox.")
+        combat_vbox = QVBoxLayout(self.combat_group)
+        combat_vbox.setContentsMargins(10, 10, 10, 10)
+        combat_vbox.setSpacing(6)
+
+        combat_flags_row = QHBoxLayout()
         self.attack_frame_check = QCheckBox("Is Attack Frame")
         self.attack_frame_check.setStyleSheet("color: #ef4444; font-weight: bold;")
         self.attack_frame_check.setToolTip("If checked, deals damage on this frame.")
-        
         self.show_range_check = QCheckBox("Show Aggro Range (Red Circle)")
-        
-        self.atkx_spin = QSpinBox(); self.atkx_spin.setRange(-999, 999)
-        self.atky_spin = QSpinBox(); self.atky_spin.setRange(-999, 999)
-        self.atkw_spin = QSpinBox(); self.atkw_spin.setRange(0, 999)
-        self.atkh_spin = QSpinBox(); self.atkh_spin.setRange(0, 999)
-        
-        self.attack_header = create_info_label("Attack Hitbox", "Used for dealing damage.")
-        self.atk_lbl_x = QLabel("X:")
-        self.atk_lbl_y = QLabel("Y:")
-        self.atk_lbl_w = QLabel("Width:")
-        self.atk_lbl_h = QLabel("Height:")
+        combat_flags_row.addWidget(self.attack_frame_check)
+        combat_flags_row.addWidget(self.show_range_check)
+        combat_flags_row.addStretch()
+        combat_vbox.addLayout(combat_flags_row)
 
-        self.form.addRow(self.attack_frame_check)
-        self.form.addRow(self.show_range_check)
-        self.form.addRow(self.attack_header)
-        self.form.addRow(self.atk_lbl_x, self.atkx_spin)
-        self.form.addRow(self.atk_lbl_y, self.atky_spin)
-        self.form.addRow(self.atk_lbl_w, self.atkw_spin)
-        self.form.addRow(self.atk_lbl_h, self.atkh_spin)
-        form_spacer_3 = QSpacerItem(0, 16)
-        self.form_spacers.append(form_spacer_3)
-        self.form.addItem(form_spacer_3)
+        self.attack_fields_widget = QWidget()
+        atk_grid = QGridLayout(self.attack_fields_widget)
+        atk_grid.setContentsMargins(0, 2, 0, 0)
+        atk_grid.setHorizontalSpacing(10)
+        atk_grid.setVerticalSpacing(6)
 
-        self.triggers_header = create_info_label(
-            "Animation Triggers",
-            "Comma-separated event names fired when this frame plays (e.g. footstep, spark).\n"
-            "Handled via on_animation_trigger() or entity.bind_animation_trigger()."
+        self.atkx_spin = QSpinBox()
+        self.atkx_spin.setRange(-999, 999)
+        self.atky_spin = QSpinBox()
+        self.atky_spin.setRange(-999, 999)
+        self.atkw_spin = QSpinBox()
+        self.atkw_spin.setRange(0, 999)
+        self.atkh_spin = QSpinBox()
+        self.atkh_spin.setRange(0, 999)
+
+        atk_grid.addWidget(create_info_label("X:", "Attack hitbox left offset."), 0, 0)
+        atk_grid.addWidget(self.atkx_spin, 0, 1)
+        atk_grid.addWidget(create_info_label("Y:", "Attack hitbox top offset."), 0, 2)
+        atk_grid.addWidget(self.atky_spin, 0, 3)
+        atk_grid.addWidget(create_info_label("Width:", "Attack hitbox width in pixels."), 1, 0)
+        atk_grid.addWidget(self.atkw_spin, 1, 1)
+        atk_grid.addWidget(create_info_label("Height:", "Attack hitbox height in pixels."), 1, 2)
+        atk_grid.addWidget(self.atkh_spin, 1, 3)
+        atk_grid.setColumnStretch(1, 1)
+        atk_grid.setColumnStretch(3, 1)
+        combat_vbox.addWidget(self.attack_fields_widget)
+        self.section.content_layout.addWidget(self.combat_group)
+
+        # --- Group 5: Animation Triggers ---
+        self.triggers_group = QGroupBox("Animation Triggers")
+        triggers_row = QHBoxLayout(self.triggers_group)
+        triggers_row.setContentsMargins(10, 10, 10, 10)
+        triggers_row.addWidget(
+            create_info_label(
+                "Events:",
+                "Comma-separated event names fired when this frame plays (e.g. footstep, spark).\n"
+                "Handled via on_animation_trigger() or entity.bind_animation_trigger()."
+            )
         )
-        self.triggers_lbl = QLabel("Events:")
         self.triggers_input = QLineEdit()
         self.triggers_input.setPlaceholderText("e.g. footstep, spark")
-        self.form.addRow(self.triggers_header)
-        self.form.addRow(self.triggers_lbl, self.triggers_input)
-        self.triggers_spacer = QSpacerItem(0, 16)
-        self.form.addItem(self.triggers_spacer)
-        
+        triggers_row.addWidget(self.triggers_input, stretch=1)
+        self.section.content_layout.addWidget(self.triggers_group)
+
+        # --- Group 6: Batch Actions ---
+        self.actions_group = QGroupBox("Batch Actions")
+        actions_row = QHBoxLayout(self.actions_group)
+        actions_row.setContentsMargins(10, 10, 10, 10)
+
         self.apply_base_btn = QPushButton("Apply to Entire Animation")
-        self.form.addRow(self.apply_base_btn)
-        
         self.magic_btn = QPushButton("Magic Propagate Hitbox")
         self.magic_btn.setStyleSheet(
             "color: #a855f7; font-weight: bold; font-family: 'Pixel Code', monospace;"
@@ -183,12 +246,10 @@ class PhysicsPanel(BasePanel):
             "Applies the current Hitbox's Width and Height to all frames, "
             "keeping them bottom-centered on each frame's Anchor."
         )
-        self.form.addRow(self.magic_btn)
+        actions_row.addWidget(self.apply_base_btn, stretch=1)
+        actions_row.addWidget(self.magic_btn, stretch=1)
+        self.section.content_layout.addWidget(self.actions_group)
 
-        editor_layout.addLayout(self.form)
-        
-        self.section.content_layout.addLayout(top_controls_layout)
-        self.section.content_layout.addLayout(editor_layout)
         layout.addWidget(self.section)
 
     def _connect_signals(self) -> None:
@@ -222,19 +283,9 @@ class PhysicsPanel(BasePanel):
             spin.valueChanged.connect(self._on_spinbox_changed)
 
     def _update_attack_hitbox_visibility(self) -> None:
-        is_combat_entity: bool = self.controller.manager.entity_type not in (
-            EntityType.STRUCTURE, EntityType.ITEM
-        )
-        show_attack: bool = is_combat_entity and self.attack_frame_check.isChecked()
-        self.attack_header.setVisible(show_attack)
-        self.atk_lbl_x.setVisible(show_attack)
-        self.atkx_spin.setVisible(show_attack)
-        self.atk_lbl_y.setVisible(show_attack)
-        self.atky_spin.setVisible(show_attack)
-        self.atk_lbl_w.setVisible(show_attack)
-        self.atkw_spin.setVisible(show_attack)
-        self.atk_lbl_h.setVisible(show_attack)
-        self.atkh_spin.setVisible(show_attack)
+        is_living: bool = self.controller.manager.entity_type == EntityType.ENTITY
+        self.combat_group.setVisible(is_living)
+        self.attack_fields_widget.setVisible(is_living and self.attack_frame_check.isChecked())
 
     def _on_attack_frame_toggled(self, state: int) -> None:
         is_checked: bool = bool(state)
@@ -249,13 +300,8 @@ class PhysicsPanel(BasePanel):
 
     def _update_hold_anchor_visibility(self) -> None:
         is_living: bool = self.controller.manager.entity_type == EntityType.ENTITY
-        show_hold: bool = is_living and self.hold_check.isChecked()
-        self.hold_header.setVisible(is_living)
-        self.hold_check.setVisible(is_living)
-        self.hold_lbl_x.setVisible(show_hold)
-        self.hold_x_spin.setVisible(show_hold)
-        self.hold_lbl_y.setVisible(show_hold)
-        self.hold_y_spin.setVisible(show_hold)
+        self.hold_group.setVisible(is_living)
+        self.hold_fields_widget.setVisible(is_living and self.hold_check.isChecked())
 
     def _on_hold_check_toggled(self, state: int) -> None:
         is_checked: bool = bool(state)
@@ -357,30 +403,17 @@ class PhysicsPanel(BasePanel):
         self.copy_btn.setVisible(not is_static)
         self.paste_btn.setVisible(not is_static)
         self.paste_btn.setEnabled(bool(self._copied_physics))
-        self.apply_base_btn.setVisible(not is_static)
-        self.magic_btn.setVisible(not is_static)
-        self.triggers_header.setVisible(not is_static)
-        self.triggers_lbl.setVisible(not is_static)
-        self.triggers_input.setVisible(not is_static)
-        self.triggers_spacer.changeSize(0, 16 if not is_static else 0)
+        self.actions_group.setVisible(not is_static)
+        self.triggers_group.setVisible(not is_static)
         self.static_indicator.setVisible(is_static)
-        
-        # Toggle hold inputs
-        self.hold_header.setVisible(is_living)
-        self.hold_check.setVisible(is_living)
 
-        # Toggle combat inputs according to entity type
-        self.attack_frame_check.setVisible(is_living)
-        self.show_range_check.setVisible(is_living)
-        
+        # Toggle hold & combat group visibility according to entity type
+        self.hold_group.setVisible(is_living)
+        self.combat_group.setVisible(is_living)
+
         # Toggle overlay toggles according to entity type
         self.overlay_hold_check.setVisible(is_living)
         self.overlay_attack_check.setVisible(is_living)
-        
-        # Fix spacing for missing controls
-        form_spacer_h = 16 if is_living else 0
-        for spacer in self.form_spacers:
-            spacer.changeSize(0, form_spacer_h)
 
         frame_idx: int = self.frame_spin.value()
         is_attack: bool = False

@@ -254,7 +254,6 @@ class ModASTVisitor(ast.NodeVisitor):
             "on_tick": "Frame Update Simulation (on_tick)",
             "on_collision": "Custom Physics Collision Response (on_collision)",
             "on_spawn": "Spawn Initialization (on_spawn)",
-            "on_interact": "Interactive Entity Behavior (on_interact)",
             "on_attack": "Custom Combat Logic (on_attack)",
             "on_death": "Custom Death Handler (on_death)",
             "on_pack_loaded": "Modpack State Initialization (on_pack_loaded)",

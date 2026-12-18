@@ -60,7 +60,11 @@ class BehaviorStatsPanel(BasePanel):
             self.behavior_type_combo.addItem(b_type.value.capitalize(), userData=b_type)
             
         form.addRow(
-            create_info_label("Behavior Type:", "Determines engine AI logic."),
+            create_info_label(
+                "Behavior Type:",
+                "AI disposition: Passive (social only), Neutral (social, retaliates if hit), "
+                "Hostile (attacks other mods), Berserk (attacks all entities including same mod)."
+            ),
             self.behavior_type_combo
         )
         form.addRow("", self.can_drag_check)
@@ -86,7 +90,11 @@ class BehaviorStatsPanel(BasePanel):
             self.atk_dmg_spin
         )
         form.addRow(
-            create_info_label("Attack Range (px):", "Maximum distance to strike."),
+            create_info_label(
+                "Attack / Interact Range (px):",
+                "Combat range for Hostile/Berserk/retaliating entities, and social "
+                "interaction range for Passive/Neutral entities."
+            ),
             self.atk_range_spin
         )
         form.addRow(
@@ -293,16 +301,16 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
                 "from typing import TYPE_CHECKING\n"
                 "from api import BaseStructureBehavior\n"
                 "if TYPE_CHECKING:\n"
-                "    from api import IEntity, IStructure\n\n"
+                "    from api import IBaseEntity, IStructure\n\n"
                 "class Behavior(BaseStructureBehavior):\n"
                 "    def on_spawn(self, structure: IStructure) -> None:\n"
                 "        # Attach teleportation or configure initial state\n"
                 "        pass\n\n"
                 "    def on_update(self, structure: IStructure, dt: int) -> None:\n"
                 "        pass\n\n"
-                "    def on_interact(self, structure: IStructure, entity: IEntity) -> None:\n"
-                "        # Triggered when a living entity interacts/overlaps with this structure\n"
-                "        pass\n"
+                "    def on_collision(self, structure: IStructure, other: IBaseEntity) -> bool:\n"
+                "        # Triggered when another entity, item, or structure overlaps this hitbox\n"
+                "        return False\n"
             )
         )
         self._is_updating_ui: bool = False
@@ -340,7 +348,7 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
                 "from typing import TYPE_CHECKING, Optional\n"
                 "from api import BaseItemBehavior\n"
                 "if TYPE_CHECKING:\n"
-                "    from api import IEntity, IItem"
+                "    from api import IBaseEntity, IEntity, IItem\n\n"
                 "class Behavior(BaseItemBehavior):\n"
                 "    def on_spawn(self, item: IItem) -> None:\n"
                 "        pass\n\n"
@@ -354,8 +362,8 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
                 "        return True\n\n"
                 "    def on_drop(self, item: IItem, entity: Optional[IEntity]) -> None:\n"
                 "        pass\n\n"
-                "    def on_interact(self, item: IItem, entity: IEntity) -> bool:\n"
-                "        # Triggered when an entity touches the item on the ground\n"
+                "    def on_collision(self, item: IItem, other: IBaseEntity) -> bool:\n"
+                "        # Triggered when another entity, item, or structure overlaps this hitbox\n"
                 "        return False\n"
             )
         )

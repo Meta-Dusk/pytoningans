@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
-    from .protocol import IItem, IEntity, IStructure
+    from .protocol import IBaseEntity, IItem, IEntity, IStructure
     from .types import Pos2D
 
 
@@ -37,17 +37,11 @@ class BaseEntityBehavior:
         """
         return False
 
-    def on_interact(self, entity: IEntity, other_entity: IEntity) -> bool:
+    def on_collision(self, entity: IEntity, other: IBaseEntity) -> bool:
         """
-        Called when this entity collides with or approaches another living entity.
-        Return True to override the default social interaction.
-        """
-        return False
-
-    def on_item_interact(self, entity: IEntity, item: IItem) -> bool:
-        """
-        Called when this entity collides with or touches an item on the ground.
-        Return True to override default collision handling (e.g. automatically picking up).
+        Called when this entity's effective physics hitbox overlaps another entity,
+        item, or structure in the world.
+        Return True to mark the collision as handled (suppressing default item collision handling).
         """
         return False
 
@@ -153,9 +147,13 @@ class BaseStructureBehavior:
         """Called every frame tick."""
         pass
 
-    def on_interact(self, structure: IStructure, entity: IEntity) -> None:
-        """Called when a living entity overlaps or touches this structure."""
-        pass
+    def on_collision(self, structure: IStructure, other: IBaseEntity) -> bool:
+        """
+        Called when another entity, item, or structure overlaps this structure's
+        effective physics hitbox.
+        Return True to mark the collision as handled.
+        """
+        return False
 
     def on_hover_enter(self, structure: IStructure) -> None:
         """Called when the mouse cursor enters the structure's bounding area."""
@@ -233,10 +231,11 @@ class BaseItemBehavior:
         """Called when this item is dropped by its holder or released."""
         pass
 
-    def on_interact(self, item: IItem, entity: IEntity) -> bool:
+    def on_collision(self, item: IItem, other: IBaseEntity) -> bool:
         """
-        Called when a living entity collides with or touches this item on the ground.
-        Return True to override default collision handling.
+        Called when another entity, item, or structure overlaps this item's
+        effective physics hitbox while the item is interactable.
+        Return True to override default collision handling (e.g. consumable pickup/use).
         """
         return False
 

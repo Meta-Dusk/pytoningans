@@ -27,7 +27,7 @@ from .discovery import (
 )
 from .modpack import ModPackRegistry
 from .physics import get_frame_physics, get_frame_hold_point
-from .sprites import bake_sprite_sheet, get_frame, resolve_dimensions
+from .sprites import bake_sprite_sheet, get_frame, resize_sprite_sheet, resolve_dimensions
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QPoint, QRect
@@ -451,18 +451,50 @@ class ModManager:
         )
 
     def bake_sprite_sheet(self) -> bool:
-        """Permanently bakes all crop settings into a new optimized sprite sheet file."""
-        success, new_sheet = bake_sprite_sheet(
+        """Permanently bakes all crop/stride settings into a new uniform sprite sheet file."""
+        success, new_sheet, out_cols, out_rows = bake_sprite_sheet(
             self.mods_dir,
             self.current_mod_folder,
             self._global_sheet,
             self.global_columns,
             self.global_rows,
             self.animations,
-            lambda: self.save_mod_config(self.current_mod_folder, self.current_mod_name),
         )
         if success and new_sheet is not None:
             self._global_sheet = new_sheet
+            self.global_columns = out_cols
+            self.global_rows = out_rows
+            self._static_physics_cache = None
+            self._resolve_dimensions()
+            self.save_mod_config(self.current_mod_folder, self.current_mod_name)
+            self.invalidate_mod_list_cache()
+            return True
+        return False
+
+    def resize_sprite_sheet(
+        self,
+        new_width: int,
+        new_height: int,
+        *,
+        smooth: bool = False,
+        scale_metadata: bool = True,
+    ) -> bool:
+        """Resizes sprite_sheet.png and optionally scales animation metadata proportionally."""
+        success, new_sheet = resize_sprite_sheet(
+            self.mods_dir,
+            self.current_mod_folder,
+            self._global_sheet,
+            new_width,
+            new_height,
+            self.animations,
+            smooth=smooth,
+            scale_metadata=scale_metadata,
+        )
+        if success and new_sheet is not None:
+            self._global_sheet = new_sheet
+            self._static_physics_cache = None
+            self._resolve_dimensions()
+            self.save_mod_config(self.current_mod_folder, self.current_mod_name)
             self.invalidate_mod_list_cache()
             return True
         return False

@@ -8,10 +8,19 @@ from PySide6.QtGui import QPainter, QPixmap
 
 from .cache import clear_shared_cache, shared_frame_cache
 from .config_io import resolve_animation_meta
+from .discovery import resolve_mod_path
 
 if TYPE_CHECKING:
     from ..constants import AnimationMeta
     from .cache import CacheKey
+
+
+def _resolve_mod_dir(mods_dir: Path, current_mod_folder: str) -> Path:
+    resolved_path, _, _ = resolve_mod_path(mods_dir, current_mod_folder)
+    return (
+        resolved_path if resolved_path is not None
+        else (mods_dir / current_mod_folder)
+    )
 
 
 def resolve_dimensions(
@@ -20,16 +29,19 @@ def resolve_dimensions(
     global_rows: int,
     animations: dict[str, AnimationMeta],
 ) -> None:
-    """Pre-computes tile and frame extraction dimensions for all animations."""
+    """Pre-computes tile, stride, and frame extraction dimensions for all animations."""
     if not global_sheet:
         return
     base_w: int = global_sheet.width() // max(1, global_columns)
     base_h: int = global_sheet.height() // max(1, global_rows)
 
     for meta in animations.values():
+        meta.base_w = base_w
         meta.base_h = base_h
-        meta.computed_w = meta.override_width if meta.override_width > 0 else base_w
-        meta.computed_h = meta.override_height if meta.override_height > 0 else base_h
+        meta.computed_stride_x = meta.cell_width if meta.cell_width > 0 else base_w
+        meta.computed_stride_y = meta.cell_height if meta.cell_height > 0 else base_h
+        meta.computed_w = meta.override_width if meta.override_width > 0 else meta.computed_stride_x
+        meta.computed_h = meta.override_height if meta.override_height > 0 else meta.computed_stride_y
 
 
 def get_frame(
@@ -70,9 +82,11 @@ def get_frame(
 
     final_w: int = anim_meta.computed_w
     final_h: int = anim_meta.computed_h
+    stride_x: int = anim_meta.computed_stride_x or final_w
+    stride_y: int = anim_meta.computed_stride_y or anim_meta.base_h
 
-    x_pos: int = (actual_sheet_index * final_w) + anim_meta.offset_x
-    y_pos: int = (anim_meta.row * anim_meta.base_h) + anim_meta.offset_y
+    x_pos: int = (actual_sheet_index * stride_x) + anim_meta.offset_x
+    y_pos: int = (anim_meta.row * stride_y) + anim_meta.offset_y
 
     crop_rect = QRect(x_pos, y_pos, final_w, final_h)
     safe_rect: QRect = crop_rect.intersected(global_sheet.rect())
@@ -103,41 +117,54 @@ def bake_sprite_sheet(
     global_columns: int,
     global_rows: int,
     animations: dict[str, AnimationMeta],
-    save_callback: Callable[[], None],
-) -> tuple[bool, Optional[QPixmap]]:
-    """Permanently bakes all crop settings into a new optimized sprite sheet file."""
+    save_callback: Optional[Callable[[], None]] = None,
+) -> tuple[bool, Optional[QPixmap], int, int]:
+    """Permanently bakes all crop/stride settings into a new uniform sprite sheet file."""
     if not global_sheet:
-        return False, None
+        return False, None, global_columns, global_rows
 
     cols: int = max(1, global_columns)
     rows: int = max(1, global_rows)
     base_w: int = global_sheet.width() // cols
     base_h: int = global_sheet.height() // rows
 
+    out_cols: int = max(
+        cols,
+        max((meta.end_frame + 1 for meta in animations.values()), default=cols),
+    )
+    out_rows: int = max(
+        rows,
+        max((meta.row + 1 for meta in animations.values()), default=rows),
+    )
+
     new_cell_w, new_cell_h = 1, 1
     for meta in animations.values():
-        w: int = meta.override_width if meta.override_width > 0 else base_w
-        h: int = meta.override_height if meta.override_height > 0 else base_h
-        new_cell_w: int = max(new_cell_w, w)
-        new_cell_h: int = max(new_cell_h, h)
+        stride_x: int = meta.cell_width if meta.cell_width > 0 else base_w
+        stride_y: int = meta.cell_height if meta.cell_height > 0 else base_h
+        w: int = meta.override_width if meta.override_width > 0 else stride_x
+        h: int = meta.override_height if meta.override_height > 0 else stride_y
+        new_cell_w = max(new_cell_w, w)
+        new_cell_h = max(new_cell_h, h)
 
-    new_sheet = QPixmap(new_cell_w * cols, new_cell_h * rows)
+    new_sheet = QPixmap(new_cell_w * out_cols, new_cell_h * out_rows)
     new_sheet.fill(Qt.GlobalColor.transparent)
     painter = QPainter(new_sheet)
 
     painted_cells: set[tuple[int, int]] = set()
 
     for _, meta in animations.items():
-        w = meta.override_width if meta.override_width > 0 else base_w
-        h = meta.override_height if meta.override_height > 0 else base_h
+        stride_x = meta.cell_width if meta.cell_width > 0 else base_w
+        stride_y = meta.cell_height if meta.cell_height > 0 else base_h
+        w = meta.override_width if meta.override_width > 0 else stride_x
+        h = meta.override_height if meta.override_height > 0 else stride_y
 
         for sheet_idx in range(meta.start_frame, meta.end_frame + 1):
             cell_key: tuple[int, int] = (meta.row, sheet_idx)
             if cell_key in painted_cells:
                 continue
 
-            x_pos: int = (sheet_idx * w) + meta.offset_x
-            y_pos: int = (meta.row * base_h) + meta.offset_y
+            x_pos: int = (sheet_idx * stride_x) + meta.offset_x
+            y_pos: int = (meta.row * stride_y) + meta.offset_y
             crop_rect = QRect(x_pos, y_pos, w, h).intersected(global_sheet.rect())
 
             if not crop_rect.isEmpty():
@@ -150,11 +177,11 @@ def bake_sprite_sheet(
 
     painter.end()
 
-    mod_path: Path = mods_dir / current_mod_folder
+    mod_path: Path = _resolve_mod_dir(mods_dir, current_mod_folder)
     sprite_path: Path = mod_path / "sprite_sheet.png"
     success: bool = new_sheet.save(str(sprite_path), "PNG")
     if not success:
-        return False, None
+        return False, None, global_columns, global_rows
 
     clear_shared_cache()
 
@@ -163,7 +190,99 @@ def bake_sprite_sheet(
         meta.offset_y = 0
         meta.override_width = 0
         meta.override_height = 0
+        meta.cell_width = 0
+        meta.cell_height = 0
 
-    save_callback()
-    return True, new_sheet
+    if save_callback is not None:
+        save_callback()
+    return True, new_sheet, out_cols, out_rows
+
+
+def _scale_dim(value: int, factor: float) -> int:
+    if value == 0:
+        return 0
+    return max(1, int(round(value * factor)))
+
+
+def _scale_coord(value: int, factor: float) -> int:
+    return int(round(value * factor))
+
+
+def resize_sprite_sheet(
+    mods_dir: Path,
+    current_mod_folder: str,
+    global_sheet: Optional[QPixmap],
+    new_width: int,
+    new_height: int,
+    animations: dict[str, AnimationMeta],
+    *,
+    smooth: bool = False,
+    scale_metadata: bool = True,
+) -> tuple[bool, Optional[QPixmap]]:
+    """Resizes sprite_sheet.png and optionally scales animation metadata proportionally."""
+    if not global_sheet or global_sheet.isNull():
+        return False, None
+    if new_width < 1 or new_height < 1:
+        return False, None
+
+    old_w: int = max(1, global_sheet.width())
+    old_h: int = max(1, global_sheet.height())
+    transform_mode: Qt.TransformationMode = (
+        Qt.TransformationMode.SmoothTransformation
+        if smooth
+        else Qt.TransformationMode.FastTransformation
+    )
+    scaled_img = global_sheet.toImage().scaled(
+        new_width,
+        new_height,
+        Qt.AspectRatioMode.IgnoreAspectRatio,
+        transform_mode,
+    )
+    if scaled_img.isNull():
+        return False, None
+
+    scaled_pixmap: QPixmap = QPixmap.fromImage(scaled_img)
+    mod_path: Path = _resolve_mod_dir(mods_dir, current_mod_folder)
+    sprite_path: Path = mod_path / "sprite_sheet.png"
+    if not scaled_pixmap.save(str(sprite_path), "PNG"):
+        return False, None
+
+    if scale_metadata:
+        sx: float = new_width / old_w
+        sy: float = new_height / old_h
+        for meta in animations.values():
+            meta.override_width = _scale_dim(meta.override_width, sx)
+            meta.override_height = _scale_dim(meta.override_height, sy)
+            meta.cell_width = _scale_dim(meta.cell_width, sx)
+            meta.cell_height = _scale_dim(meta.cell_height, sy)
+            meta.hitbox_w = _scale_dim(meta.hitbox_w, sx)
+            meta.hitbox_h = _scale_dim(meta.hitbox_h, sy)
+
+            meta.offset_x = _scale_coord(meta.offset_x, sx)
+            meta.offset_y = _scale_coord(meta.offset_y, sy)
+            meta.anchor_x = _scale_coord(meta.anchor_x, sx)
+            meta.anchor_y = _scale_coord(meta.anchor_y, sy)
+            meta.hitbox_x = _scale_coord(meta.hitbox_x, sx)
+            meta.hitbox_y = _scale_coord(meta.hitbox_y, sy)
+            meta.hold_x = _scale_coord(meta.hold_x, sx)
+            meta.hold_y = _scale_coord(meta.hold_y, sy)
+
+            for ov in meta.frame_overrides.values():
+                if not isinstance(ov, dict):
+                    continue
+                for key in ("anchor_x", "hitbox_x", "hold_x", "attack_x"):
+                    if key in ov:
+                        ov[key] = _scale_coord(int(ov[key]), sx)
+                for key in ("anchor_y", "hitbox_y", "hold_y", "attack_y"):
+                    if key in ov:
+                        ov[key] = _scale_coord(int(ov[key]), sy)
+                for key in ("hitbox_w", "attack_w"):
+                    if key in ov:
+                        ov[key] = _scale_dim(int(ov[key]), sx)
+                for key in ("hitbox_h", "attack_h"):
+                    if key in ov:
+                        ov[key] = _scale_dim(int(ov[key]), sy)
+
+    clear_shared_cache()
+    return True, scaled_pixmap
 

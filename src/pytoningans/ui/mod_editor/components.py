@@ -44,6 +44,8 @@ class PreviewLabel(QLabel):
     
     crop_updated = Signal(int, int, int, int)
     """Emits the raw coordinates whenever the red box is dragged"""
+
+    crop_drag_finished = Signal()
     
     zoom_changed = Signal(int)
     
@@ -65,6 +67,8 @@ class PreviewLabel(QLabel):
         self.show_borders: bool = False
         self.show_crop: bool = False
         self.crop_rect: QRect = QRect()
+        self.crop_origin_offset: QPoint = QPoint(0, 0)
+        self.crop_cell_rect: QRect = QRect()
         
         # Pan and Zoom variables
         self.zoom: int = 2
@@ -101,6 +105,10 @@ class PreviewLabel(QLabel):
         self._dragging_attack: bool = False
         self._dragging_hold: bool = False
         self._physics_drag_offset: QPoint = QPoint()
+
+    @property
+    def is_dragging_crop(self) -> bool:
+        return bool(self._drag_edge)
 
     def update_physics_overlay(
         self,
@@ -209,35 +217,52 @@ class PreviewLabel(QLabel):
             painter.drawRect(pan_x, pan_y, scaled_w - 1, scaled_h - 1)
 
         if self.show_crop and not self.crop_rect.isNull():
-            painter.setPen(QPen(QColor(255, 0, 0), 2, Qt.PenStyle.SolidLine))
-            cx: int = pan_x + int(self.crop_rect.x() * self.zoom)
-            cy: int = pan_y + int(self.crop_rect.y() * self.zoom)
+            ox: int = self.crop_origin_offset.x()
+            oy: int = self.crop_origin_offset.y()
+
+            if not self.crop_cell_rect.isNull():
+                cell_x: int = pan_x + int((self.crop_cell_rect.x() + ox) * self.zoom)
+                cell_y: int = pan_y + int((self.crop_cell_rect.y() + oy) * self.zoom)
+                cell_w: int = int(self.crop_cell_rect.width() * self.zoom)
+                cell_h: int = int(self.crop_cell_rect.height() * self.zoom)
+                painter.setPen(QPen(QColor(148, 163, 184, 180), 1, Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(cell_x, cell_y, max(0, cell_w - 1), max(0, cell_h - 1))
+
+            cx: int = pan_x + int((self.crop_rect.x() + ox) * self.zoom)
+            cy: int = pan_y + int((self.crop_rect.y() + oy) * self.zoom)
             cw: int = int(self.crop_rect.width() * self.zoom)
             ch: int = int(self.crop_rect.height() * self.zoom)
-
-            painter.drawRect(cx, cy, cw - 1, ch - 1)
 
             # Dim the cropped-out areas to make the red box pop
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 120))
 
-            crop_top_scaled: int = int(self.crop_rect.y() * self.zoom)
-            crop_left_scaled: int = int(self.crop_rect.x() * self.zoom)
+            img_left: int = pan_x
+            img_top: int = pan_y
+            img_right: int = pan_x + scaled_w
+            img_bottom: int = pan_y + scaled_h
+            clamped_l: int = max(img_left, min(cx, img_right))
+            clamped_r: int = max(img_left, min(cx + cw, img_right))
+            clamped_t: int = max(img_top, min(cy, img_bottom))
+            clamped_b: int = max(img_top, min(cy + ch, img_bottom))
 
             # Top
-            painter.drawRect(pan_x, pan_y, scaled_w, crop_top_scaled)
+            if clamped_t > img_top:
+                painter.drawRect(img_left, img_top, scaled_w, clamped_t - img_top)
             # Bottom
-            painter.drawRect(
-                pan_x, cy + ch,
-                scaled_w, max(0, scaled_h - (crop_top_scaled + ch))
-            )
+            if img_bottom > clamped_b:
+                painter.drawRect(img_left, clamped_b, scaled_w, img_bottom - clamped_b)
             # Left
-            painter.drawRect(pan_x, cy, crop_left_scaled, ch)
+            if clamped_l > img_left and clamped_b > clamped_t:
+                painter.drawRect(img_left, clamped_t, clamped_l - img_left, clamped_b - clamped_t)
             # Right
-            painter.drawRect(
-                cx + cw, cy,
-                max(0, scaled_w - (crop_left_scaled + cw)), ch
-            )
+            if img_right > clamped_r and clamped_b > clamped_t:
+                painter.drawRect(clamped_r, clamped_t, img_right - clamped_r, clamped_b - clamped_t)
+
+            painter.setPen(QPen(QColor(255, 0, 0), 2, Qt.PenStyle.SolidLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(cx, cy, max(0, cw - 1), max(0, ch - 1))
 
         if self.show_physics_overlay:
             # Hitbox (Red)
@@ -297,8 +322,8 @@ class PreviewLabel(QLabel):
         """Determines if the mouse is hovering over an edge, corner, or the center of the crop rect."""
         if not self.show_crop or self.crop_rect.isNull(): return ""
 
-        cx: int = self.pan_offset.x() + int(self.crop_rect.x() * self.zoom)
-        cy: int = self.pan_offset.y() + int(self.crop_rect.y() * self.zoom)
+        cx: int = self.pan_offset.x() + int((self.crop_rect.x() + self.crop_origin_offset.x()) * self.zoom)
+        cy: int = self.pan_offset.y() + int((self.crop_rect.y() + self.crop_origin_offset.y()) * self.zoom)
         cw: int = int(self.crop_rect.width() * self.zoom)
         ch: int = int(self.crop_rect.height() * self.zoom)
         rect = QRect(cx, cy, cw, ch)
@@ -436,11 +461,14 @@ class PreviewLabel(QLabel):
         ):
             self._is_panning = False
             self.unsetCursor()
+        was_dragging_crop: bool = bool(self._drag_edge)
         self._drag_edge = ""
         self._dragging_anchor = False
         self._dragging_hitbox = False
         self._dragging_attack = False
         self._dragging_hold = False
+        if was_dragging_crop:
+            self.crop_drag_finished.emit()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         angle: int = event.angleDelta().y()

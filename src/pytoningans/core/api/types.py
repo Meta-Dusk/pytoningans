@@ -239,6 +239,7 @@ class BehaviorType(StrEnum):
     PASSIVE = "passive"
     NEUTRAL = "neutral"
     HOSTILE = "hostile"
+    BERSERK = "berserk"
 
 
 @unique

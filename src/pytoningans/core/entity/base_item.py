@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, cast
 from PySide6.QtCore import Qt
 
-from ..api import BaseItemBehavior, BaseEntityBehavior
+from ..api import BaseItemBehavior
 from ..constants import ItemState
 from ..entity import BaseEntity
 
@@ -261,7 +261,6 @@ class BaseItem(BaseEntity):
                 self.state = ItemState.HELD if self.is_held else ItemState.IDLE
 
         super().update_systems(dt, centers)
-        self._update_intersect_check()
 
         # Tick custom behavior
         behavior: Optional[BaseBehavior] = self.behavior
@@ -271,49 +270,16 @@ class BaseItem(BaseEntity):
         except Exception as e:
             print(f"Custom Item on_update Error: {e}")
 
-    def _update_intersect_check(self) -> None:
-        """Ground intersection checks when interactable (not held and not dragged)."""
-        if not self.is_interactable or self.world is None: return
-        item_rect: QRectF = self.sceneBoundingRect()
-        for entity in list(self.world.active_entities):
-            if entity.is_dead or not item_rect.intersects(entity.sceneBoundingRect()):
-                continue
+    def _can_collide(self) -> bool:
+        return super()._can_collide() and not self.is_held
 
-            if entity is self._last_holder and self._pickup_cooldown > 0:
-                continue
+    def _ignores_collision_with(self, other: BaseEntity) -> bool:
+        return other is self._last_holder and self._pickup_cooldown > 0
 
-            # Notify item custom behavior
-            if self._on_interact(entity): break
-
-            # Notify entity custom behavior
-            if self._on_item_interact(entity): break
-
-            # Default engine interaction if not intercepted by mod behaviors
-            if self._default_item_interaction(entity): break
-    
-    def _on_interact(self, entity: Entity) -> bool:
-        item_behavior: Optional[BaseBehavior] = self.behavior
-        if isinstance(item_behavior, BaseItemBehavior):
-            try:
-                handled_item: bool = item_behavior.on_interact(
-                    cast("IItem", self), cast("IEntity", entity)
-                )
-                if handled_item: return True
-            except Exception as e:
-                print(f"Custom Item on_interact Error: {e}")
-        return False
-    
-    def _on_item_interact(self, entity: Entity) -> bool:
-        entity_behavior: Optional[BaseBehavior] = entity.behavior
-        if isinstance(entity_behavior, BaseEntityBehavior):
-            try:
-                handled_entity: bool = entity_behavior.on_item_interact(
-                    cast("IEntity", entity), cast("IItem", self)
-                )
-                if handled_entity: return True
-            except Exception as e:
-                print(f"Custom Entity on_item_interact Error: {e}")
-        return False
+    def _handle_default_collision(self, other: BaseEntity) -> bool:
+        if not other._is_living_entity:
+            return False
+        return self._default_item_interaction(cast("Entity", other))
     
     def _default_item_interaction(self, entity: Entity) -> bool:
         if self.has_all_tags("consumable", "healing"):

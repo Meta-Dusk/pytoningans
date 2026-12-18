@@ -56,12 +56,9 @@ None for now.
 
 ## Main Features
 
-- [P4] Rename method conventions for `on_interact()` to instead be `on_collision()` to reflect properly what it means, and then generalize it to pass `BaseEntity` instead for better granular control. This could also work by simply adding collision detection to the base entity class.
+None for now.
 
 ## Mod Editor Improvements
 
-- [P4] Fix the interactive cropping feature, since it kinda doesn't work that well (in specific cases, such as if the sprites in the sprite sheet don't share the same size).
-- [P4] Clean up mod editor (such as moving the buttons to make it make sense). This is mostly for the animations config tab, since most of the data fields are clumped together.
-- [P4] Add a resize feature for sprites.
 - [P4] Add feature for supporting multiple hitboxes (custom types, where it can be used for checking collision in the API, and also support for having multiples of the same type, as a form of shape extension).
 - [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).

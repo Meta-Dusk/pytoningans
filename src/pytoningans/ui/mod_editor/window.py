@@ -21,6 +21,7 @@ from ...utils import get_main_icon
 from ...ui.title_bar import CustomTitleBar
 from ...ui.mod_editor.components import CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
+from ...ui.mod_editor.resize_dialog import ResizeSpriteDialog
 from ...ui.mod_editor.panels import (
     BasePanel, AnimationSubsystem, BehaviorStatsPanel, BehaviorScriptPanel, StructureBehaviorPanel,
     ItemBehaviorPanel, DialoguePanel, PhysicsPanel, InstanceNamesPanel, TagsPanel
@@ -229,10 +230,12 @@ class ModEditorWindow(QWidget):
         name_layout.addWidget(self.name_input)
         self.left_layout.addLayout(name_layout)
         
-        # Replace Sprite Sheet Button
+        # Replace & Resize Sprite Sheet Buttons
         sheet_layout = QHBoxLayout()
         self.change_sheet_btn = QPushButton("Replace Sprite Sheet")
+        self.resize_sheet_btn = QPushButton("Resize Sprite Sheet")
         sheet_layout.addWidget(self.change_sheet_btn)
+        sheet_layout.addWidget(self.resize_sheet_btn)
         sheet_layout.addStretch()
         self.left_layout.addLayout(sheet_layout)
         
@@ -305,6 +308,7 @@ class ModEditorWindow(QWidget):
         self.reload_btn.clicked.connect(self._on_reload_clicked)
         self.open_folder_btn.clicked.connect(self._on_open_folder_clicked)
         self.change_sheet_btn.clicked.connect(self._on_change_sheet_clicked)
+        self.resize_sheet_btn.clicked.connect(self._on_resize_sheet_clicked)
         self.behavior_stats.attack_range_changed.connect(
             self.physics_panel.refresh_attack_range
         )
@@ -370,6 +374,9 @@ class ModEditorWindow(QWidget):
             self.type_badge.setText(type_display)
             self.change_sheet_btn.setText(
                 "Replace Sprite" if is_static else "Replace Sprite Sheet"
+            )
+            self.resize_sheet_btn.setText(
+                "Resize Sprite" if is_static else "Resize Sprite Sheet"
             )
 
             if is_static:
@@ -537,3 +544,31 @@ class ModEditorWindow(QWidget):
             return
         
         QMessageBox.warning(self, "Error", f"Failed to replace sprite sheet: {msg}")
+
+    def _on_resize_sheet_clicked(self) -> None:
+        mod_folder: Optional[str] = self._current_loaded_mod
+        if mod_folder is None:
+            return
+        sw, sh, _, _ = self.controller.get_sheet_info()
+        if sw <= 0 or sh <= 0:
+            QMessageBox.warning(self, "No Sprite Sheet", "No sprite sheet image is currently loaded.")
+            return
+        cols, rows = self.controller.get_global_grid()
+        is_static: bool = self.controller.manager.is_static
+        dlg = ResizeSpriteDialog(sw, sh, cols, rows, is_static, self)
+        if dlg.exec() != ResizeSpriteDialog.DialogCode.Accepted:
+            return
+        new_w, new_h, smooth, scale_metadata = dlg.get_values()
+        if (new_w, new_h) == (sw, sh):
+            return
+        if self.controller.resize_sprite_sheet(
+            new_w, new_h, smooth=smooth, scale_metadata=scale_metadata
+        ):
+            self._current_loaded_mod = None
+            self._on_mod_changed(mod_folder)
+            self.mods_updated.emit()
+            QMessageBox.information(
+                self, "Success", f"Resized sprite sheet to {new_w} × {new_h} px!"
+            )
+        else:
+            QMessageBox.warning(self, "Error", "Failed to resize sprite sheet.")

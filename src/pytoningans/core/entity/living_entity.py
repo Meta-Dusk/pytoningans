@@ -26,6 +26,8 @@ if TYPE_CHECKING:
 
 class Entity(BaseEntity):
     """Living entities with AI, health, dialogue, and combat."""
+
+    _is_living_entity: bool = True
     def __init__(
         self, start_x: float, start_y: float,
         mod_manager: ModManager, world: WorldOverlay, entity_manager: EntityManager
@@ -88,6 +90,9 @@ class Entity(BaseEntity):
             self.state not in (EntityState.DRAG, EntityState.INTERACT) and
             not self.is_dead
         )
+
+    def _can_collide(self) -> bool:
+        return super()._can_collide() and not self.is_dead
 
     def update_systems(self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None) -> None:
         if self.is_paused: return

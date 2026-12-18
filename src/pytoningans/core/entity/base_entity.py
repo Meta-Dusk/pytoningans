@@ -23,9 +23,10 @@ from ..entity.mixins import (
     EntityTagMixin,
     EntityComponentMixin,
 )
+from .physics.helpers import get_effective_hitbox
 
 if TYPE_CHECKING:
-    from ..api import BaseBehavior, IEntity, IItem, IStructure, BaseModPack
+    from ..api import BaseBehavior, IBaseEntity, IEntity, IItem, IStructure, BaseModPack
     from ..mod_manager import ModManager
     from ..world import WorldOverlay
     from ..entity import EntityContextMenu
@@ -41,6 +42,8 @@ class BaseEntity(
     QGraphicsPixmapItem,
 ):
     """The foundational class for all rendered objects in the game world."""
+
+    _is_living_entity: bool = False
 
     def __init__(
         self, start_x: float, start_y: float,
@@ -71,6 +74,7 @@ class BaseEntity(
         self.current_hitbox: QRect = QRect()
         self.current_attack_hitbox: QRect = QRect()
         self.custom_data: dict[str, Any] = {}
+        self._suppressed_default_collisions: set[int] = set()
         
         self.locks: SystemLocks = SystemLocks()
         self._animation_trigger_callbacks: dict[str, list[Callable[..., Any]]] = {}
@@ -323,6 +327,69 @@ class BaseEntity(
 
     def _on_settle(self) -> None:
         self._dispatch_behavior_hook("on_settle")
+
+    def get_world_hitbox(self) -> QRectF:
+        """Returns the entity's effective physics hitbox translated to world scene coordinates."""
+        return QRectF(get_effective_hitbox(self)).translated(self.pos())
+
+    def _can_collide(self) -> bool:
+        return not self.is_paused and not self.is_dragged
+
+    def _ignores_collision_with(self, other: BaseEntity) -> bool:
+        return False
+
+    def _should_collide_with(self, other: BaseEntity) -> bool:
+        return (
+            other is not self
+            and other._can_collide()
+            and not self._ignores_collision_with(other)
+            and not other._ignores_collision_with(self)
+        )
+
+    def _on_collision(self, other: BaseEntity) -> bool:
+        behavior: Optional[BaseBehavior] = self.behavior
+        if behavior is None:
+            return False
+        try:
+            other_api: IBaseEntity = cast("IBaseEntity", other)
+            if isinstance(behavior, BaseEntityBehavior):
+                return bool(behavior.on_collision(cast("IEntity", self), other_api))
+            if isinstance(behavior, BaseStructureBehavior):
+                return bool(behavior.on_collision(cast("IStructure", self), other_api))
+            if isinstance(behavior, BaseItemBehavior):
+                return bool(behavior.on_collision(cast("IItem", self), other_api))
+        except Exception as e:
+            print(f"Custom Behavior on_collision Error: {e}")
+        return False
+
+    def _handle_default_collision(self, other: BaseEntity) -> bool:
+        return False
+
+    def _check_collisions(self) -> None:
+        self._suppressed_default_collisions.clear()
+        if self.world is None or not self._can_collide():
+            return
+        my_rect: QRectF = self.get_world_hitbox()
+        candidates: list[BaseEntity] = [
+            *self.world.active_entities,
+            *self.world.active_items,
+            *self.world.active_structures,
+        ]
+        for other in candidates:
+            if not self._should_collide_with(other):
+                continue
+            if not my_rect.intersects(other.get_world_hitbox()):
+                continue
+            handled: bool = self._on_collision(other)
+            if self.world is None:
+                return
+            if handled:
+                self._suppressed_default_collisions.add(id(other))
+                continue
+            if id(self) in other._suppressed_default_collisions:
+                continue
+            if self._handle_default_collision(other):
+                break
 
     def _on_state_change(self, old_state: str, new_state: str) -> None:
         behavior: Optional[BaseBehavior] = self.behavior
@@ -708,11 +775,13 @@ class BaseEntity(
             self.anim_sys.update(dt)
 
         self._update_components(dt)
+        self._check_collisions()
 
     def destroy(self) -> None:
         self._on_destroy()
         self._animation_trigger_callbacks.clear()
         self.custom_data.clear()
+        self._suppressed_default_collisions.clear()
         
         self.release_cursor()
         self.follow_cursor(False)

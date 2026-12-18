@@ -138,7 +138,10 @@ def resolve_animation_meta(
     )
     fallback = AnimationMeta(row=0, start_frame=0, end_frame=0, loop=False)
     if ref_meta is not None:
+        fallback.base_w = ref_meta.base_w
         fallback.base_h = ref_meta.base_h
+        fallback.computed_stride_x = ref_meta.computed_stride_x
+        fallback.computed_stride_y = ref_meta.computed_stride_y
         fallback.computed_w = ref_meta.computed_w
         fallback.computed_h = ref_meta.computed_h
         ov0: dict[str, Any] = ref_meta.frame_overrides.get("0", {})
