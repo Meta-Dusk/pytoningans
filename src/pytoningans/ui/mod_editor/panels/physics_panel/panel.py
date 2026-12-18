@@ -3,12 +3,13 @@ from __future__ import annotations
 from typing import Optional, TYPE_CHECKING, Any
 from PySide6.QtWidgets import (
     QVBoxLayout, QHBoxLayout, QFormLayout, QComboBox, QSpinBox, QLabel,
-    QPushButton, QMessageBox, QCheckBox, QSpacerItem
+    QPushButton, QMessageBox, QCheckBox, QSpacerItem, QLineEdit
 )
 from PySide6.QtGui import QPixmap
 from PySide6.QtCore import Qt, QPoint, QRect, Signal
 
 from pytoningans.core.constants import AnimationMeta, EntityType
+from pytoningans.core.mod_manager import normalize_frame_triggers
 from ...components import CollapsibleSection, PreviewLabel, create_info_label
 from ..base_panel import BasePanel
 
@@ -157,6 +158,19 @@ class PhysicsPanel(BasePanel):
         form_spacer_3 = QSpacerItem(0, 16)
         self.form_spacers.append(form_spacer_3)
         self.form.addItem(form_spacer_3)
+
+        self.triggers_header = create_info_label(
+            "Animation Triggers",
+            "Comma-separated event names fired when this frame plays (e.g. footstep, spark).\n"
+            "Handled via on_animation_trigger() or entity.bind_animation_trigger()."
+        )
+        self.triggers_lbl = QLabel("Events:")
+        self.triggers_input = QLineEdit()
+        self.triggers_input.setPlaceholderText("e.g. footstep, spark")
+        self.form.addRow(self.triggers_header)
+        self.form.addRow(self.triggers_lbl, self.triggers_input)
+        self.triggers_spacer = QSpacerItem(0, 16)
+        self.form.addItem(self.triggers_spacer)
         
         self.apply_base_btn = QPushButton("Apply to Entire Animation")
         self.form.addRow(self.apply_base_btn)
@@ -197,6 +211,7 @@ class PhysicsPanel(BasePanel):
         self.hold_y_spin.valueChanged.connect(self._on_spinbox_changed)
         self.attack_frame_check.stateChanged.connect(self._on_attack_frame_toggled)
         self.show_range_check.stateChanged.connect(self._on_show_range_toggled)
+        self.triggers_input.textChanged.connect(self._on_triggers_changed)
         self.magic_btn.clicked.connect(self._on_magic_propagate)
         
         for spin in [
@@ -344,6 +359,10 @@ class PhysicsPanel(BasePanel):
         self.paste_btn.setEnabled(bool(self._copied_physics))
         self.apply_base_btn.setVisible(not is_static)
         self.magic_btn.setVisible(not is_static)
+        self.triggers_header.setVisible(not is_static)
+        self.triggers_lbl.setVisible(not is_static)
+        self.triggers_input.setVisible(not is_static)
+        self.triggers_spacer.changeSize(0, 16 if not is_static else 0)
         self.static_indicator.setVisible(is_static)
         
         # Toggle hold inputs
@@ -368,6 +387,7 @@ class PhysicsPanel(BasePanel):
         atk_hitbox: QRect = QRect(0, 0, 0, 0)
         has_hold: bool = False
         hold_x: int = 0; hold_y: int = 0
+        frame_triggers: list[str] = []
         
         meta: Optional[AnimationMeta] = self.controller.manager.animations.get(state)
         if meta is not None:
@@ -396,6 +416,7 @@ class PhysicsPanel(BasePanel):
                     has_hold = bool(overrides["has_hold_point"])
                 hold_x = overrides.get("hold_x", hold_x)
                 hold_y = overrides.get("hold_y", hold_y)
+                frame_triggers = normalize_frame_triggers(overrides.get("triggers"))
         
         pixmap: Optional[QPixmap] = self.controller.manager.get_frame(
             state, frame_idx, anim_override=state
@@ -432,6 +453,10 @@ class PhysicsPanel(BasePanel):
         self.attack_frame_check.setChecked(is_attack)
         self.attack_frame_check.blockSignals(False)
         self._update_attack_hitbox_visibility()
+
+        self.triggers_input.blockSignals(True)
+        self.triggers_input.setText(", ".join(frame_triggers))
+        self.triggers_input.blockSignals(False)
         if self.preview_label is not None:
             self.preview_label.attack_range = (
                 self.controller.manager.attack_range if is_living else 0
@@ -567,8 +592,16 @@ class PhysicsPanel(BasePanel):
             override_dict["has_hold_point"] = self.hold_check.isChecked()
             override_dict["hold_x"] = self.hold_x_spin.value()
             override_dict["hold_y"] = self.hold_y_spin.value()
+        triggers: list[str] = normalize_frame_triggers(self.triggers_input.text())
+        if triggers:
+            override_dict["triggers"] = triggers
 
         meta.frame_overrides[frame_key] = override_dict
+
+    def _on_triggers_changed(self) -> None:
+        if self._is_loading:
+            return
+        self._save_to_override()
 
     def _apply_to_base(self) -> None:
         is_living: bool = self.controller.manager.entity_type == EntityType.ENTITY
@@ -613,7 +646,14 @@ class PhysicsPanel(BasePanel):
             meta.has_hold_point = self.hold_check.isChecked()
             meta.hold_x = self.hold_x_spin.value()
             meta.hold_y = self.hold_y_spin.value()
+        preserved_triggers: dict[str, list[str]] = {
+            k: normalize_frame_triggers(ov.get("triggers"))
+            for k, ov in meta.frame_overrides.items()
+            if normalize_frame_triggers(ov.get("triggers"))
+        }
         meta.frame_overrides.clear()
+        for k, trig_list in preserved_triggers.items():
+            meta.frame_overrides[k] = {"triggers": trig_list}
 
         self.load_data()
     
@@ -633,6 +673,7 @@ class PhysicsPanel(BasePanel):
             "has_hold": self.hold_check.isChecked(),
             "hold_x": self.hold_x_spin.value(),
             "hold_y": self.hold_y_spin.value(),
+            "triggers": self.triggers_input.text(),
         }
         self.paste_btn.setEnabled(True)
 
@@ -653,6 +694,8 @@ class PhysicsPanel(BasePanel):
             self.hold_check.setChecked(self._copied_physics["has_hold"])
             self.hold_x_spin.setValue(self._copied_physics["hold_x"])
             self.hold_y_spin.setValue(self._copied_physics["hold_y"])
+        if "triggers" in self._copied_physics:
+            self.triggers_input.setText(self._copied_physics["triggers"])
         self._update_hold_anchor_visibility()
         self._update_attack_hitbox_visibility()
     

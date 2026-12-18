@@ -5,6 +5,7 @@ from PySide6.QtGui import QTransform
 from PySide6.QtCore import Qt, QPoint, QPointF, QObject, Signal, QRect
 
 from ..constants import AnimationMeta, EntityState
+from ..mod_manager.config_io import normalize_frame_triggers
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPixmap
@@ -16,6 +17,7 @@ type _EntityTransforms = tuple[int, bool, int]
 
 class AnimationSystem(QObject):
     attack_frame_hit = Signal()
+    animation_trigger = Signal(str, str, int)
     
     # Class-level cache shared by EVERY entity instance
     _shared_transform_cache: dict[_EntityTransforms, QPixmap] = {}
@@ -34,7 +36,7 @@ class AnimationSystem(QObject):
         self._last_anchor: Optional[QPoint] = None
         self._last_rot_offset: QPoint = QPoint(0, 0)
         
-        self._update_frame(advance=False)
+        self._update_frame(advance=False, fire_triggers=False)
 
     def play_animation(self, anim_name: Optional[str]) -> None:
         """
@@ -47,13 +49,13 @@ class AnimationSystem(QObject):
         self.animation_override = normalized
         self.current_frame = 0
         self.time_since_last_frame = 0
-        self._update_frame(advance=False)
+        self._update_frame(advance=False, fire_triggers=True)
 
     def refresh_frame(self) -> None:
         """
         Re-applies transforms (facing_left, rotation) to the current frame without advancing.
         """
-        self._update_frame(advance=False)
+        self._update_frame(advance=False, fire_triggers=False)
 
     def update(self, dt: int) -> None:
         if self.entity is not None and self.entity.is_static:
@@ -94,9 +96,11 @@ class AnimationSystem(QObject):
         self.animation_override = None
         self.current_frame = 0
         self.time_since_last_frame = 0
-        self._update_frame(advance=False)
+        self._update_frame(advance=False, fire_triggers=True)
 
-    def _update_frame(self, advance: bool = True) -> None:
+    def _update_frame(
+        self, advance: bool = True, *, fire_triggers: Optional[bool] = None
+    ) -> None:
         if self.entity is None or self.entity.mod_manager is None: return
         meta: Optional[AnimationMeta] = self.entity.mod_manager.resolve_animation_meta(
             self.entity.state, anim_override=self.animation_override
@@ -104,17 +108,26 @@ class AnimationSystem(QObject):
         if meta is None: return
         
         total_play_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1)
+        prev_frame: int = self.current_frame
         
         if advance:
             if meta.loop:
                 self.current_frame = (self.current_frame + 1) % total_play_frames
             else:
                 self.current_frame = min(self.current_frame + 1, total_play_frames - 1)
+            frame_changed: bool = (
+                (self.current_frame != prev_frame) or (meta.loop and total_play_frames == 1)
+            )
         else:
             if meta.loop:
                 self.current_frame = self.current_frame % total_play_frames
             else:
                 self.current_frame = min(self.current_frame, total_play_frames - 1)
+            frame_changed = False
+
+        should_fire_triggers: bool = (
+            frame_changed if fire_triggers is None else fire_triggers
+        )
 
         frame: Optional[QPixmap] = self.entity.mod_manager.get_frame(
             self.entity.state, self.current_frame, anim_override=self.animation_override
@@ -141,6 +154,7 @@ class AnimationSystem(QObject):
         
         atk_rect = QRect(0, 0, 0, 0)
         is_attack: bool = False
+        frame_triggers: list[str] = []
         if frame_key in meta.frame_overrides:
             overrides: dict[str, Any] = meta.frame_overrides[frame_key]
             is_attack = overrides.get("is_attack_frame", False)
@@ -148,6 +162,7 @@ class AnimationSystem(QObject):
                 overrides.get("attack_x", 0), overrides.get("attack_y", 0), 
                 overrides.get("attack_w", 0), overrides.get("attack_h", 0)
             )
+            frame_triggers = normalize_frame_triggers(overrides.get("triggers"))
 
         # Enforce that rotation is only allowed during
         # active movement, drag, falling, interact, attack, climbing, or dying
@@ -337,3 +352,16 @@ class AnimationSystem(QObject):
             debug_overlay.update_overlay()
 
         if is_attack and advance: self.attack_frame_hit.emit()
+
+        if should_fire_triggers and frame_triggers and self.entity is not None:
+            anim_name: str = self.entity.mod_manager.resolve_animation_name(
+                self.entity.state, anim_override=self.animation_override
+            )
+            fired_frame: int = self.current_frame
+            for trigger_name in frame_triggers:
+                if self.entity is None:
+                    break
+                self.animation_trigger.emit(trigger_name, anim_name, fired_frame)
+                if self.entity is None:
+                    continue
+                self.entity._on_animation_trigger(trigger_name, anim_name, fired_frame)

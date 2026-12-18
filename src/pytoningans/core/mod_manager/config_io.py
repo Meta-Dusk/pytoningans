@@ -57,6 +57,47 @@ def parse_state_animations(
     return {key: key for key in animations.keys()}
 
 
+def normalize_frame_triggers(raw_triggers: Any) -> list[str]:
+    """Normalizes frame trigger input (str, list, tuple) into a deduplicated list of event names."""
+    if raw_triggers is None:
+        return []
+    tokens: list[str]
+    if isinstance(raw_triggers, str):
+        tokens = raw_triggers.split(",")
+    elif isinstance(raw_triggers, (list, tuple, set)):
+        tokens = [str(item) for item in raw_triggers]
+    else:
+        return []
+
+    seen: set[str] = set()
+    result: list[str] = []
+    for token in tokens:
+        cleaned: str = token.strip()
+        if cleaned and cleaned not in seen:
+            seen.add(cleaned)
+            result.append(cleaned)
+    return result
+
+
+def resolve_animation_name(
+    animations: dict[str, AnimationMeta],
+    state_animations: Optional[dict[str, str]],
+    state_or_anim: str,
+    *,
+    anim_override: Optional[str] = None,
+) -> str:
+    """Resolves the concrete animation key name for a state or explicit animation override."""
+    if anim_override and anim_override in animations:
+        return anim_override
+    if state_animations is not None:
+        mapped_name: Optional[str] = state_animations.get(state_or_anim)
+        if mapped_name and mapped_name in animations:
+            return mapped_name
+    if state_or_anim in animations:
+        return state_or_anim
+    return anim_override or state_or_anim
+
+
 def resolve_animation_meta(
     animations: dict[str, AnimationMeta],
     state_animations: Optional[dict[str, str]],
@@ -133,10 +174,11 @@ def _to_enum_member_name(name: str, used: set[str]) -> str:
 
 def generate_animations_enum(mod_path: Path, animations: dict[str, AnimationMeta]) -> None:
     """
-    Generates `animations.py` in the mod directory with a StrEnum of all named animations.
+    Generates `animations.py` in the mod directory with `Animations(StrEnum)` and
+    `Triggers(StrEnum)` for all named animations and frame triggers.
     """
     lines: list[str] = [
-        '"""Auto-generated animation enum for this mod. Do not edit manually."""',
+        '"""Auto-generated animation and trigger enums for this mod. Do not edit manually."""',
         "from enum import StrEnum",
         "",
         "",
@@ -150,6 +192,28 @@ def generate_animations_enum(mod_path: Path, animations: dict[str, AnimationMeta
             member: str = _to_enum_member_name(anim_name, used)
             escaped: str = anim_name.replace("\\", "\\\\").replace('"', '\\"')
             lines.append(f'    {member} = "{escaped}"')
+
+    trigger_names: list[str] = []
+    seen_triggers: set[str] = set()
+    for meta in animations.values():
+        for frame_ov in meta.frame_overrides.values():
+            if not isinstance(frame_ov, dict):
+                continue
+            for trig in normalize_frame_triggers(frame_ov.get("triggers")):
+                if trig not in seen_triggers:
+                    seen_triggers.add(trig)
+                    trigger_names.append(trig)
+
+    lines.extend(["", "", "class Triggers(StrEnum):"])
+    if not trigger_names:
+        lines.append("    pass")
+    else:
+        used_triggers: set[str] = set()
+        for trig_name in trigger_names:
+            member = _to_enum_member_name(trig_name, used_triggers)
+            escaped = trig_name.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'    {member} = "{escaped}"')
+
     lines.append("")
     (mod_path / "animations.py").write_text("\n".join(lines), encoding="utf-8")
 

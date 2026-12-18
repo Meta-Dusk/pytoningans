@@ -161,3 +161,20 @@ class AdminCheckWorker(QThread):
             self.check_completed.emit(self.cloud.is_admin())
         except Exception:
             self.check_completed.emit(False)
+
+
+class StoragePurgeWorker(QThread):
+    """Background worker for admin-only purging of old mod archives from Supabase Storage."""
+
+    purge_completed = Signal(bool, str, dict)
+
+    def __init__(self, cloud: SupabaseClient, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.cloud: SupabaseClient = cloud
+
+    def run(self) -> None:
+        try:
+            ok, msg, stats = self.cloud.purge_all_old_packages()
+            self.purge_completed.emit(ok, msg, stats)
+        except Exception as e:
+            self.purge_completed.emit(False, f"Storage purge failed: {e}", {})

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, cast, Any
+import inspect
+from typing import TYPE_CHECKING, Callable, Optional, cast, Any
 
 from PySide6.QtWidgets import (
     QGraphicsPixmapItem, QGraphicsColorizeEffect, QStyleOptionGraphicsItem, QWidget
@@ -72,6 +73,7 @@ class BaseEntity(
         self.custom_data: dict[str, Any] = {}
         
         self.locks: SystemLocks = SystemLocks()
+        self._animation_trigger_callbacks: dict[str, list[Callable[..., Any]]] = {}
         self.anim_sys: Optional[AnimationSystem] = AnimationSystem(self)
         self.physics_sys: Optional[PhysicsSystem] = PhysicsSystem(self)
         
@@ -308,6 +310,79 @@ class BaseEntity(
                 behavior.on_state_change(cast("IItem", self), old_state, new_state)
         except Exception as e:
             print(f"Custom Behavior on_state_change Error: {e}")
+
+    def bind_animation_trigger(self, trigger: str, callback: Callable[..., Any]) -> None:
+        """Registers a callback to run whenever the named animation trigger fires."""
+        key: str = str(trigger).strip()
+        if not key:
+            return
+        callbacks: list[Callable[..., Any]] = self._animation_trigger_callbacks.setdefault(key, [])
+        if callback not in callbacks:
+            callbacks.append(callback)
+
+    def unbind_animation_trigger(
+        self, trigger: str, callback: Optional[Callable[..., Any]] = None
+    ) -> None:
+        """Removes a bound callback (or all callbacks) for the named animation trigger."""
+        key: str = str(trigger).strip()
+        if not key or key not in self._animation_trigger_callbacks:
+            return
+        if callback is None:
+            self._animation_trigger_callbacks.pop(key, None)
+            return
+        callbacks: list[Callable[..., Any]] = self._animation_trigger_callbacks[key]
+        if callback in callbacks:
+            callbacks.remove(callback)
+        if not callbacks:
+            self._animation_trigger_callbacks.pop(key, None)
+
+    def _invoke_trigger_callback(
+        self, callback: Callable[..., Any], trigger: str, animation: str, frame: int
+    ) -> None:
+        try:
+            sig = inspect.signature(callback)
+            params = list(sig.parameters.values())
+            positional = [
+                p for p in params
+                if p.kind in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+            ]
+            has_varargs: bool = any(
+                p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
+            )
+            if has_varargs or len(positional) >= 4:
+                callback(self, trigger, animation, frame)
+            elif len(positional) == 3:
+                callback(self, animation, frame)
+            elif len(positional) == 1:
+                callback(self)
+            elif len(positional) == 0:
+                callback()
+            else:
+                callback(self, trigger)
+        except Exception as e:
+            print(f"Animation Trigger Callback Error ({trigger}): {e}")
+
+    def _on_animation_trigger(self, trigger: str, animation: str, frame: int) -> None:
+        for callback in list(self._animation_trigger_callbacks.get(trigger, ())):
+            self._invoke_trigger_callback(callback, trigger, animation, frame)
+            if self.mod_manager is None and self.world is None:
+                return
+
+        behavior: Optional[BaseBehavior] = self.behavior
+        if behavior is None:
+            return
+        try:
+            if isinstance(behavior, BaseEntityBehavior):
+                behavior.on_animation_trigger(cast("IEntity", self), trigger, animation, frame)
+            elif isinstance(behavior, BaseStructureBehavior):
+                behavior.on_animation_trigger(cast("IStructure", self), trigger, animation, frame)
+            elif isinstance(behavior, BaseItemBehavior):
+                behavior.on_animation_trigger(cast("IItem", self), trigger, animation, frame)
+        except Exception as e:
+            print(f"Custom Behavior on_animation_trigger Error: {e}")
 
     def flip(self) -> None:
         """
@@ -566,6 +641,7 @@ class BaseEntity(
 
     def destroy(self) -> None:
         self._on_destroy()
+        self._animation_trigger_callbacks.clear()
         self.custom_data.clear()
         
         self.release_cursor()

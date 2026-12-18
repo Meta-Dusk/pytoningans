@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, runtime_checkable
 from ...types import IGraphicsItem
 
 if TYPE_CHECKING:
@@ -49,6 +49,16 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     def play_animation(self, anim_name: Optional[AnimationName]) -> None:
         """Plays a named visual animation independently of the entity's logical state. Pass None to clear."""
+        ...
+
+    def bind_animation_trigger(self, trigger: str, callback: Callable[..., Any]) -> None:
+        """Registers a callback to run whenever the named animation trigger fires."""
+        ...
+
+    def unbind_animation_trigger(
+        self, trigger: str, callback: Optional[Callable[..., Any]] = None
+    ) -> None:
+        """Removes a bound callback (or all callbacks) for the named animation trigger."""
         ...
     
     @property

@@ -87,6 +87,12 @@ class BaseEntityBehavior:
         """Called whenever the entity's state changes (e.g. idle -> moving)."""
         pass
 
+    def on_animation_trigger(
+        self, entity: IEntity, trigger: str, animation: str, frame: int
+    ) -> None:
+        """Called when a frame carrying a named animation trigger plays."""
+        pass
+
     def on_hover_enter(self, entity: IEntity) -> None:
         """Called when the mouse cursor enters the entity's bounding area."""
         pass
@@ -163,6 +169,12 @@ class BaseStructureBehavior:
         """Called when the structure's operational state changes (e.g. idle <-> active)."""
         pass
 
+    def on_animation_trigger(
+        self, structure: IStructure, trigger: str, animation: str, frame: int
+    ) -> None:
+        """Called when a frame carrying a named animation trigger plays."""
+        pass
+
     def on_land(self, structure: IStructure) -> None:
         """
         Called when a non-flying, non-bouncy structure enters a grounded state
@@ -230,6 +242,12 @@ class BaseItemBehavior:
 
     def on_state_change(self, item: IItem, old_state: str, new_state: str) -> None:
         """Called when the item's operational state changes."""
+        pass
+
+    def on_animation_trigger(
+        self, item: IItem, trigger: str, animation: str, frame: int
+    ) -> None:
+        """Called when a frame carrying a named animation trigger plays."""
         pass
 
     def on_land(self, item: IItem) -> None:

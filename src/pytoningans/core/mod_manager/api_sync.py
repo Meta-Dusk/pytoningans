@@ -10,6 +10,8 @@ import re, shutil
 from pathlib import Path
 from typing import Literal, Optional
 
+from pytoningans.utils.paths import get_base_path, is_compiled
+
 ApiSyncStatus = Literal[
     "up_to_date",
     "version_bumped",
@@ -25,7 +27,19 @@ _VERSION_LINE_RE = re.compile(
 
 
 def get_bundled_api_dir() -> Path:
-    """Returns the path to the bundled `core/api` package."""
+    """
+    Returns the path to the bundled `core/api` package.
+    - Packaged (Nuitka / PyInstaller): `<app_base_path>/api`
+    - Source checkout: `<repo>/src/pytoningans/core/api`
+    """
+    if is_compiled():
+        bundled: Path = get_base_path() / "api"
+        if bundled.is_dir():
+            return bundled
+        sibling: Path = Path(__file__).resolve().parents[1] / "api"
+        if sibling.is_dir():
+            return sibling
+        return bundled
     return Path(__file__).resolve().parents[1] / "api"
 
 
@@ -113,6 +127,10 @@ def update_local_api_version(api_dir: Path, version: str) -> None:
 
 def _copy_api_tree(source_dir: Path, target_dir: Path, app_version: str) -> None:
     """Replaces target_dir with a clean copy of source_dir stamped with app_version."""
+    if not source_dir.is_dir() or not _iter_api_files(source_dir):
+        raise FileNotFoundError(
+            f"Bundled modding API directory not found or empty at:\n{source_dir}"
+        )
     if target_dir.exists():
         shutil.rmtree(target_dir)
     shutil.copytree(
@@ -135,6 +153,10 @@ def sync_mods_api(
     If files differ and `force_overwrite` is False, returns `("needs_confirm", ...)`.
     """
     source_dir: Path = get_bundled_api_dir()
+    if not source_dir.is_dir() or not _iter_api_files(source_dir):
+        raise FileNotFoundError(
+            f"Bundled modding API directory not found or empty at:\n{source_dir}"
+        )
     target_dir: Path = mods_dir / "api"
 
     if not target_dir.exists():

@@ -19,7 +19,7 @@ from .cache import (
 from .config_io import (
     ensure_config_file, ensure_fallback_animations, generate_animations_enum,
     parse_animations, parse_state_animations, resolve_animation_meta,
-    save_config_file, sync_static_physics,
+    resolve_animation_name, save_config_file, sync_static_physics,
 )
 from .discovery import (
     IGNORED_MOD_FOLDERS, get_available_mods_with_type, get_detailed_mod_list,
@@ -398,6 +398,20 @@ class ModManager:
             generate_animations_enum(mod_path, self.animations)
         except Exception as e:
             print(f"Failed to generate animations.py for {mod_folder_name}: {e}")
+
+    def resolve_animation_name(
+        self,
+        state: str,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> str:
+        """Resolves the active animation name for an entity state or explicit animation override."""
+        return resolve_animation_name(
+            self.animations,
+            self.state_animations,
+            state,
+            anim_override=anim_override,
+        )
 
     def resolve_animation_meta(
         self,

@@ -508,23 +508,27 @@ class ModBrowserClient:
         today: str = time.strftime("%Y-%m-%d")
         existing_item: Optional[CommunityModItem] = self.get_mod_by_id(mod_id)
 
+        if existing_item is not None and parse_semver(version) <= parse_semver(existing_item.version):
+            msg: str = (
+                f"New release version (v{version}) must be higher than current "
+                f"catalog version (v{existing_item.version})."
+            )
+            return False, msg, existing_item
+
+        previous_urls: list[Optional[str]] = []
+        if existing_item is not None:
+            previous_urls.append(existing_item.package_url)
+            previous_urls.extend(r.download_url for r in existing_item.releases)
+
+        new_filename: str = f"{mod_id}_v{version}.zip"
         package_url: Optional[str] = None
         if zip_path is not None and zip_path.exists() and self.cloud.is_configured:
-            up_ok, up_msg, uploaded_url = self.cloud.upload_package(
-                zip_path, f"{mod_id}_v{version}.zip"
-            )
+            up_ok, up_msg, uploaded_url = self.cloud.upload_package(zip_path, new_filename)
             print(f"[publish_or_update] Upload Message:\n{up_msg}")
             if up_ok:
                 package_url = uploaded_url
 
         if existing_item is not None:
-            if parse_semver(version) <= parse_semver(existing_item.version):
-                msg: str = (
-                    f"New release version (v{version}) must be higher than current "
-                    f"catalog version (v{existing_item.version})."
-                )
-                return False, msg, existing_item,
-
             new_release = ModRelease(
                 version=version,
                 changelog=changelog or f"Updated to v{version}.",
@@ -569,7 +573,16 @@ class ModBrowserClient:
                     "config_version": CURRENT_CONFIG_VERSION,
                     "target_app_version": get_app_version(),
                 }
-                self.cloud.publish_release_update(mod_id, mod_update, release_data)
+                pub_ok, _ = self.cloud.publish_release_update(mod_id, mod_update, release_data)
+                if pub_ok and package_url is not None:
+                    deleted_count, cleanup_errors = self.cloud.cleanup_old_packages(
+                        mod_id, new_filename, extra_urls=previous_urls
+                    )
+                    if deleted_count > 0 or cleanup_errors:
+                        print(
+                            f"[publish_or_update] Storage cleanup: removed {deleted_count} old "
+                            f"package(s) (errors={len(cleanup_errors)})."
+                        )
 
             self._save_cache()
             return True, f"Successfully published release v{version} for '{existing_item.name}'!", existing_item

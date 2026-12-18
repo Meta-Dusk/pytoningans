@@ -5,7 +5,7 @@ import os, shutil, subprocess, sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QThread, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -18,7 +18,9 @@ from PySide6.QtWidgets import (
 )
 
 from pytoningans.core.mod_manager import get_local_api_version, sync_mods_api
+from ...mod_browser.async_workers import AdminCheckWorker, StoragePurgeWorker
 from ...mod_browser.client import ModBrowserClient
+from ...mod_browser.supabase_client import SupabaseClient
 from pytoningans.utils import (
     get_app_version,
     get_base_path,
@@ -32,12 +34,22 @@ if TYPE_CHECKING:
     from pytoningans.core.settings import AppSettings
 
 
+_ACTIVE_WORKERS: set[QThread] = set()
+
+
 class DeveloperTab(BaseSettingsTab):
     """Tab exposing Developer Mode, FPS overlay, catalog test tools, folders, and API sync."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self._alive: bool = True
+        self._admin_check_in_flight: bool = False
+        self._purge_in_flight: bool = False
+        self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
+
+    def _mark_destroyed(self) -> None:
+        self._alive = False
 
     def _setup_ui(self) -> None:
         dev_layout = QVBoxLayout(self)
@@ -131,13 +143,42 @@ class DeveloperTab(BaseSettingsTab):
         self.api_version_lbl.setObjectName("HelperText")
         api_row.addWidget(self.api_version_lbl, stretch=1)
 
-        self.update_api_btn = QPushButton("Update Mods API")
+        self.update_api_btn = QPushButton("Update / Reset Mods API")
         self.update_api_btn.setToolTip(
-            "Syncs Documents/PyToNingans/mods/api/ with the current app's modding API"
+            "Syncs or restores Documents/PyToNingans/mods/api/ to a clean copy of this app's bundled modding API."
         )
         self.update_api_btn.clicked.connect(self._on_update_mods_api)
         api_row.addWidget(self.update_api_btn)
         actions_layout.addLayout(api_row)
+
+        # Admin-only Supabase Storage cleanup controls
+        self.admin_cloud_box = QWidget()
+        admin_cloud_layout = QVBoxLayout(self.admin_cloud_box)
+        admin_cloud_layout.setContentsMargins(0, 6, 0, 0)
+        admin_cloud_layout.setSpacing(6)
+        admin_cloud_layout.addWidget(create_separator())
+
+        cloud_label = QLabel("Supabase Storage (Admin):")
+        cloud_label.setObjectName("SectionHeader")
+        admin_cloud_layout.addWidget(cloud_label)
+
+        cloud_helper = QLabel(
+            "Deletes old mod/modpack version archives from Supabase Storage, "
+            "keeping only the latest version of each mod."
+        )
+        cloud_helper.setObjectName("HelperText")
+        cloud_helper.setWordWrap(True)
+        admin_cloud_layout.addWidget(cloud_helper)
+
+        self.purge_storage_btn = QPushButton("Purge Old Cloud Mod Versions")
+        self.purge_storage_btn.setToolTip(
+            "Permanently removes superseded mod/modpack .zip files from Supabase Storage (admins only)."
+        )
+        self.purge_storage_btn.clicked.connect(self._on_purge_old_cloud_versions)
+        admin_cloud_layout.addWidget(self.purge_storage_btn)
+
+        self.admin_cloud_box.setVisible(False)
+        actions_layout.addWidget(self.admin_cloud_box)
 
         dev_layout.addWidget(self.dev_actions_box)
         dev_layout.addStretch()
@@ -148,6 +189,7 @@ class DeveloperTab(BaseSettingsTab):
         self.dev_actions_box.setEnabled(settings.enable_debug_mode)
         self.show_fps_cb.setChecked(settings.show_fps)
         self._refresh_api_version_label()
+        self._check_admin_access()
         self._is_loading = False
 
     def collect_values(self) -> dict[str, Any]:
@@ -264,3 +306,67 @@ class DeveloperTab(BaseSettingsTab):
             QMessageBox.information(self, "Modding API", msg)
         except Exception as e:
             QMessageBox.warning(self, "Modding API Error", f"Failed to update modding API: {e}")
+
+    def _check_admin_access(self) -> None:
+        cloud = SupabaseClient()
+        if not cloud.is_configured:
+            self.admin_cloud_box.setVisible(False)
+            return
+        if self._admin_check_in_flight:
+            return
+        self._admin_check_in_flight = True
+        worker = AdminCheckWorker(cloud, parent=None)
+        _ACTIVE_WORKERS.add(worker)
+
+        def _on_checked(is_admin: bool) -> None:
+            if self._alive:
+                self._admin_check_in_flight = False
+                self.admin_cloud_box.setVisible(is_admin)
+
+        def _on_finished() -> None:
+            _ACTIVE_WORKERS.discard(worker)
+            worker.deleteLater()
+
+        worker.check_completed.connect(_on_checked)
+        worker.finished.connect(_on_finished)
+        worker.start()
+
+    def _on_purge_old_cloud_versions(self) -> None:
+        if self._purge_in_flight:
+            return
+        reply: QMessageBox.StandardButton = QMessageBox.warning(
+            self,
+            "Purge Old Cloud Mod Versions?",
+            "This will permanently delete all older .zip archives in Supabase Storage "
+            "and keep only each mod's latest release.\n\n"
+            "Do you want to continue?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+            QMessageBox.StandardButton.Cancel,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        self._purge_in_flight = True
+        self.purge_storage_btn.setEnabled(False)
+        self.purge_storage_btn.setText("Purging Old Versions...")
+
+        worker = StoragePurgeWorker(SupabaseClient(), parent=None)
+        _ACTIVE_WORKERS.add(worker)
+
+        def _on_purged(ok: bool, msg: str, _stats: dict[str, Any]) -> None:
+            if self._alive:
+                self._purge_in_flight = False
+                self.purge_storage_btn.setEnabled(True)
+                self.purge_storage_btn.setText("Purge Old Cloud Mod Versions")
+                if ok:
+                    QMessageBox.information(self, "Supabase Storage Purge", msg)
+                else:
+                    QMessageBox.warning(self, "Supabase Storage Purge", msg)
+
+        def _on_finished() -> None:
+            _ACTIVE_WORKERS.discard(worker)
+            worker.deleteLater()
+
+        worker.purge_completed.connect(_on_purged)
+        worker.finished.connect(_on_finished)
+        worker.start()
