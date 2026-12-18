@@ -14,6 +14,7 @@ class BehaviorConfig:
     bounciness: float = 0.0
     solid_collision: bool = False
     allow_wall_climb: bool = True
+    repeatable_use: bool = False
     can_fly: bool = False
     can_climb_walls: bool = False
     can_move_windows: bool = False

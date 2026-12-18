@@ -21,11 +21,12 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P4] Make sure to bundle a modpack as sample content when installing offline.
-- [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
-- [P6] Optional Audio Systems.
-- [P6] Extend API to support creating custom UI.
+- [P3] Transfer most of the UI styling and icons to `theme/` so that it can be optionally changed (by mod devs) easier.
+- [P4] Optional Audio Systems.
+- [P4] Extend API to support creating custom UI.
 - [P4] Improve dialogue boxes to support rendering text that must be grouped always.
+- [P6] Make sure to bundle a modpack as sample content when installing offline.
+- [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Make some unit tests if possible.
 - [P6] App auto-updater (probably possible by using GitHub as the download mirror).
 
@@ -50,13 +51,10 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P4] Make the `Used` state of Items be repeatable when configured. The current system just lets items be "used" once, so this behavior should be configurable.
+None for now.
 
 ## Main Features
 
-- [P2] Add feature for programmatically spawning floating text (such as the damage text) but with the ability to pass in custom text. This would be perfect for simple impromptu UI indicators, for when you don't need an actual menu for your mods yet.
-- [P3] Implement actual idler game mechanics (most likely via a modpack implementation).
-- [P4] Add more physics, such as the a bounce capability.
 - [P4] Add toggleable feature for entities getting affected by raising taskbar.
 - [P4] Rework flinging physics to inherit mouse cursor velocity on fling (since flinging entities really fast doesn't really show the accumulated velocity).
 - [P4] Try adding an animation lock for when you want to manually override to play a specific animation (since the falling state would repeatedly call the falling animation), or just add a new parameter in `say()` to allow overriding animations.
@@ -64,7 +62,6 @@ but around medium effort required.
 
 ## Mod Editor Improvements
 
-- [P2] Rework mod selection, since saving a mod changes its title, and the text in the combo box gets way too cluttered when editing modpacks, or if there are a lot of mods. A better approach would be to use the same mod selector present in the **Mod Manager Hub**, or just show **Mod Manager Hub** window, indicating the modder to select a mod to edit from there.
 - [P4] Fix the interactive cropping feature, since it kinda doesn't work that well (in specific cases, such as if the sprites in the sprite sheet don't share the same size).
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense). This is mostly for the animations config tab, since most of the data fields are clumped together.
 - [P4] Add a resize feature for sprites.

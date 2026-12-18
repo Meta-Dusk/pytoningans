@@ -18,6 +18,7 @@ type _EntityTransforms = tuple[int, bool, int]
 class AnimationSystem(QObject):
     attack_frame_hit = Signal()
     animation_trigger = Signal(str, str, int)
+    animation_finished = Signal(str)
     
     # Class-level cache shared by EVERY entity instance
     _shared_transform_cache: dict[_EntityTransforms, QPixmap] = {}
@@ -35,6 +36,7 @@ class AnimationSystem(QObject):
         self.time_since_last_frame: int = 0
         self._last_anchor: Optional[QPoint] = None
         self._last_rot_offset: QPoint = QPoint(0, 0)
+        self._finished_emitted: bool = False
         
         self._update_frame(advance=False, fire_triggers=False)
 
@@ -49,6 +51,7 @@ class AnimationSystem(QObject):
         self.animation_override = normalized
         self.current_frame = 0
         self.time_since_last_frame = 0
+        self._finished_emitted = False
         self._update_frame(advance=False, fire_triggers=True)
 
     def refresh_frame(self) -> None:
@@ -86,16 +89,18 @@ class AnimationSystem(QObject):
         mm: ModManager = self.entity.mod_manager
         return state in mm.state_animations or state in mm.animations
 
-    def set_state(self, new_state: str) -> None:
+    def set_state(self, new_state: str, *, force_restart: bool = False) -> None:
         if self.entity is None: return
-        if self.entity.state == new_state: return
+        if self.entity.state == new_state and not force_restart: return
         
         old_state: str = self.entity._state
         self.entity._state = new_state
-        self.entity._on_state_change(old_state, new_state)
+        if old_state != new_state:
+            self.entity._on_state_change(old_state, new_state)
         self.animation_override = None
         self.current_frame = 0
         self.time_since_last_frame = 0
+        self._finished_emitted = False
         self._update_frame(advance=False, fire_triggers=True)
 
     def _update_frame(
@@ -118,12 +123,19 @@ class AnimationSystem(QObject):
             frame_changed: bool = (
                 (self.current_frame != prev_frame) or (meta.loop and total_play_frames == 1)
             )
+            reached_end: bool = bool(
+                not meta.loop and
+                self.current_frame == total_play_frames - 1 and
+                prev_frame == self.current_frame and
+                not self._finished_emitted
+            )
         else:
             if meta.loop:
                 self.current_frame = self.current_frame % total_play_frames
             else:
                 self.current_frame = min(self.current_frame, total_play_frames - 1)
             frame_changed = False
+            reached_end = False
 
         should_fire_triggers: bool = (
             frame_changed if fire_triggers is None else fire_triggers
@@ -365,3 +377,10 @@ class AnimationSystem(QObject):
                 if self.entity is None:
                     continue
                 self.entity._on_animation_trigger(trigger_name, anim_name, fired_frame)
+
+        if reached_end and self.entity is not None:
+            self._finished_emitted = True
+            finished_anim: str = self.entity.mod_manager.resolve_animation_name(
+                self.entity.state, anim_override=self.animation_override
+            )
+            self.animation_finished.emit(finished_anim)

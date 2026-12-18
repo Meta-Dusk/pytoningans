@@ -127,7 +127,9 @@ class IColor(Protocol):
         ...
 
 
-type ColorType = Union[IColor, Colors, str]
+type ColorType = Union[
+    IColor, Colors, str, tuple[int, int, int], tuple[int, int, int, int]
+]
 
 
 # =============================================================================

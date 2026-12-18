@@ -2,14 +2,15 @@ from __future__ import annotations
 
 import ctypes, sys
 from ctypes import wintypes
-from typing import TYPE_CHECKING, cast, Optional, Union
+from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QRect
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
+from .api.types import Pos2D
 from .constants import RenderLayer
-from .entity.indicators import DamageNumberItem
+from .entity.indicators import DamageNumberItem, FloatingTextItem
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
 
@@ -117,7 +118,8 @@ class WorldOverlay(QMainWindow):
         self.active_entities: list[Entity] = []
         self.active_structures: list[BaseStructure] = []
         self.active_items: list[BaseItem] = []
-        self.active_damage_numbers: list[DamageNumberItem] = []
+        self.active_floating_texts: list[FloatingTextItem] = []
+        self.active_damage_numbers: list[FloatingTextItem] = self.active_floating_texts
         self.active_window_rects: list[QRect] = []
         self.active_windows: list[tuple[TrackedWindow, QRect]] = []
         
@@ -241,7 +243,46 @@ class WorldOverlay(QMainWindow):
     ) -> None:
         indicator = DamageNumberItem(amount, scene_pos, is_heal)
         self.scene.addItem(indicator)
-        self.active_damage_numbers.append(indicator)
+        self.active_floating_texts.append(indicator)
+
+    def spawn_floating_text(
+        self,
+        text: str,
+        pos: Pos2D | QPointF,
+        *,
+        color: Any = "#ffffff",
+        outline_color: Optional[Any] = (12, 12, 12, 240),
+        outline_width: float = 2.6,
+        font_size: int = 11,
+        font_family: str = "Pixel Code",
+        bold: bool = True,
+        duration_ms: int = 1000,
+        rise_distance: float = 38.0,
+        drift_x: float = 0.0,
+        random_drift_x: float = 0.0,
+        scale_pop: bool = True,
+        fade_start: float = 0.6,
+    ) -> None:
+        """Spawns customizable floating text in world scene coordinates."""
+        start_pos: QPointF = pos if isinstance(pos, QPointF) else QPointF(pos.x, pos.y)
+        indicator = FloatingTextItem(
+            text=text,
+            start_pos=start_pos,
+            color=color,
+            outline_color=outline_color,
+            outline_width=outline_width,
+            font_size=font_size,
+            font_family=font_family,
+            bold=bold,
+            duration_ms=duration_ms,
+            rise_distance=rise_distance,
+            drift_x=drift_x,
+            random_drift_x=random_drift_x,
+            scale_pop=scale_pop,
+            fade_start=fade_start,
+        )
+        self.scene.addItem(indicator)
+        self.active_floating_texts.append(indicator)
 
     def move_window(self, win_rect: QRect, dx: int, dy: int) -> bool:
         """
@@ -316,10 +357,10 @@ class WorldOverlay(QMainWindow):
             active_entities=cast(list["BaseEntity"], self.active_entities),
         )
 
-        # Tick floating combat numbers
-        for num in list(self.active_damage_numbers):
+        # Tick floating text and combat numbers
+        for num in list(self.active_floating_texts):
             if not num.tick(dt): continue
             if num.scene() is not None:
                 self.scene.removeItem(num)
-            if num in self.active_damage_numbers:
-                self.active_damage_numbers.remove(num)
+            if num in self.active_floating_texts:
+                self.active_floating_texts.remove(num)

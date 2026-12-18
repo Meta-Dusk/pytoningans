@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton, QStyle, QStyleOption
-from PySide6.QtCore import Qt, QPoint
+from PySide6.QtCore import Qt, QPoint, QEvent, QObject
 from PySide6.QtGui import QPainter
 
 from ..utils import get_app_version
@@ -26,6 +26,7 @@ class CustomTitleBar(QWidget):
         self._can_maximize: bool = can_maximize
         self._drag_offset: Optional[QPoint] = None
         self._setup_ui(title)
+        self.parent_window.installEventFilter(self)
 
     def _setup_ui(self, title: str) -> None:
         self.setFixedHeight(32); self.setObjectName("CustomTitleBar")
@@ -117,14 +118,20 @@ class CustomTitleBar(QWidget):
             self._toggle_maximize()
             event.accept()
     
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self.parent_window and event.type() == QEvent.Type.WindowStateChange:
+            self.sync_maximize_icon()
+        return super().eventFilter(watched, event)
+
+    def sync_maximize_icon(self) -> None:
+        if self.maximize_btn is not None:
+            self.maximize_btn.setText("🗗" if self.parent_window.isMaximized() else "🗖")
+
     def _toggle_maximize(self) -> None:
         # Get the top-level parent widget
         window: QWidget = self.window()
         if window.isMaximized():
             window.showNormal()
-            if self.maximize_btn is not None:
-                self.maximize_btn.setText("🗖")
         else:
             window.showMaximized()
-            if self.maximize_btn is not None:
-                self.maximize_btn.setText("🗗")
+        self.sync_maximize_icon()

@@ -317,9 +317,9 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
     def _on_structure_physics_changed(self, *_) -> None:
         is_solid: bool = self.solid_collision_check.isChecked()
         self.allow_wall_climb_check.setEnabled(is_solid)
-        if not self._is_updating_ui:
-            self.controller.manager.solid_collision = is_solid
-            self.controller.manager.allow_wall_climb = self.allow_wall_climb_check.isChecked()
+        if self._is_updating_ui: return
+        self.controller.manager.solid_collision = is_solid
+        self.controller.manager.allow_wall_climb = self.allow_wall_climb_check.isChecked()
 
     def load_data(self) -> None:
         super().load_data()
@@ -365,21 +365,30 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         self.bounciness_spin.valueChanged.connect(self._on_item_physics_changed)
         self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.solid_collision_check.stateChanged.connect(self._on_item_physics_changed)
+        self.repeatable_use_check = QCheckBox("Repeatable Use (Can Be Used Multiple Times)")
+        self.repeatable_use_check.setToolTip(
+            "When enabled, this item can be used repeatedly and returns to Held/Idle "
+            "once its Used animation finishes."
+        )
+        self.repeatable_use_check.stateChanged.connect(self._on_item_physics_changed)
         item_form.addRow(
             create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
             self.bounciness_spin
         )
         item_form.addRow("", self.solid_collision_check)
+        item_form.addRow("", self.repeatable_use_check)
         self.section.content_layout.addLayout(item_form)
 
     def _on_item_physics_changed(self, *_) -> None:
-        if not self._is_updating_ui:
-            self.controller.manager.bounciness = self.bounciness_spin.value()
-            self.controller.manager.solid_collision = self.solid_collision_check.isChecked()
+        if self._is_updating_ui: return
+        self.controller.manager.bounciness = self.bounciness_spin.value()
+        self.controller.manager.solid_collision = self.solid_collision_check.isChecked()
+        self.controller.manager.repeatable_use = self.repeatable_use_check.isChecked()
 
     def load_data(self) -> None:
         super().load_data()
         self._is_updating_ui = True
         self.bounciness_spin.setValue(float(self.controller.manager.bounciness))
         self.solid_collision_check.setChecked(bool(self.controller.manager.solid_collision))
+        self.repeatable_use_check.setChecked(bool(self.controller.manager.repeatable_use))
         self._is_updating_ui = False

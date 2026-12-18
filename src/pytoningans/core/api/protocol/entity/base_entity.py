@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from ...components import IComponent
     from ...modpack import BaseModPack
     from ..core import IWorld, IModInfo
-    from ...types import AnimationName, IRect, Pos2D, StateName
+    from ...types import AnimationName, ColorType, IRect, Pos2D, StateName
 
 
 @runtime_checkable
@@ -80,6 +80,27 @@ class IBaseEntity(IGraphicsItem, Protocol):
         Directly positions the entity in world scene space.
         Works exactly the same as `setPos()`.
         """
+        ...
+
+    def spawn_floating_text(
+        self,
+        text: str,
+        *,
+        offset: Optional[Pos2D] = None,
+        color: ColorType = "#ffffff",
+        outline_color: Optional[ColorType] = (12, 12, 12, 240),
+        outline_width: float = 2.6,
+        font_size: int = 11,
+        font_family: str = "Pixel Code",
+        bold: bool = True,
+        duration_ms: int = 1000,
+        rise_distance: float = 38.0,
+        drift_x: float = 0.0,
+        random_drift_x: float = 0.0,
+        scale_pop: bool = True,
+        fade_start: float = 0.6,
+    ) -> None:
+        """Spawns customizable floating text above this entity (shifted by optional `offset`)."""
         ...
 
     def setPos(self, x: float, y: float) -> None:

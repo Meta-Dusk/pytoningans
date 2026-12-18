@@ -35,7 +35,7 @@ from ..ui.mod_inspector import ModInspectorDialog
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QScreen, QResizeEvent, QCloseEvent
-    from PySide6.QtWidgets import QAbstractButton
+    from PySide6.QtWidgets import QAbstractButton, QLineEdit
     from .main_menu import MainMenu
 
 
@@ -74,13 +74,30 @@ class ModManagerHub(QWidget):
         content_layout = QHBoxLayout(content_widget)
         content_layout.setContentsMargins(16, 16, 16, 16); content_layout.setSpacing(16)
         
-        # --- Left Column: Search and Catalogue List ---
+        # --- Left Column: Switch Hint + Search and Catalogue List ---
+        left_column = QWidget()
+        left_layout = QVBoxLayout(left_column)
+        left_layout.setContentsMargins(0, 0, 0, 0)
+        left_layout.setSpacing(6)
+
+        self.switch_hint_label = QLabel(
+            "Select a mod below and click Edit (or double-click) to switch in Mod Editor."
+        )
+        self.switch_hint_label.setWordWrap(True)
+        self.switch_hint_label.setStyleSheet(
+            "color: #93c5fd; background-color: rgba(59, 130, 246, 0.14); "
+            "border: 1px solid rgba(59, 130, 246, 0.45); border-radius: 6px; padding: 6px 10px;"
+        )
+        self.switch_hint_label.hide()
+        left_layout.addWidget(self.switch_hint_label)
+
         self.catalog_table = ModCatalogTableWidget(self)
         self.catalog_table.selection_changed.connect(self._on_selection_changed)
         self.catalog_table.mod_activated.connect(lambda _mod_id: self._on_edit_clicked())
         self.catalog_table.refresh_requested.connect(self._on_refresh_clicked)
         self.catalog_table.item_context_menu_requested.connect(self._on_catalog_context_menu)
-        content_layout.addWidget(self.catalog_table, stretch=1)
+        left_layout.addWidget(self.catalog_table, stretch=1)
+        content_layout.addWidget(left_column, stretch=1)
         
         # --- Right Column: Preview Card + Actions ---
         right_panel = QWidget()
@@ -502,19 +519,33 @@ class ModManagerHub(QWidget):
     def _on_editor_destroyed(self) -> None:
         self.editor_window = None
 
+    def _focus_hub_for_mod_switch(self) -> None:
+        self.switch_hint_label.show()
+        if self.isMinimized():
+            self.showNormal()
+        self.raise_()
+        self.activateWindow()
+        search_input: QLineEdit = self.catalog_table.search_input
+        search_input.setFocus()
+
     def _open_editor(self, mod_folder: str) -> None:
+        self.switch_hint_label.hide()
         if self.editor_window is None or not self.editor_window.isVisible():
-            self.editor_window = ModEditorWindow(self.mod_manager)
+            self.editor_window = ModEditorWindow(
+                self.mod_manager,
+                initial_mod=mod_folder,
+                on_request_switch_mod=self._focus_hub_for_mod_switch,
+            )
             self.editor_window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             self.editor_window.destroyed.connect(self._on_editor_destroyed)
             self.editor_window.mods_updated.connect(self._on_editor_saved)
             self.editor_window.show()
         else:
+            self.editor_window.load_mod(mod_folder)
+            if self.editor_window.isMinimized():
+                self.editor_window.showNormal()
+            self.editor_window.raise_()
             self.editor_window.activateWindow()
-            
-        idx: int = self.editor_window.mod_combo.findData(mod_folder)
-        if idx >= 0:
-            self.editor_window.mod_combo.setCurrentIndex(idx)
 
     def closeEvent(self, event: QCloseEvent) -> None:
         DiscordRPCManager.get().pop_context("mod_manager_hub")

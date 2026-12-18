@@ -1,14 +1,15 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Optional, TYPE_CHECKING
+from typing import Callable, Optional, TYPE_CHECKING
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QComboBox, QPushButton, QScrollArea, QFrame, QSplitter,
+    QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QScrollArea, QFrame, QSplitter,
     QMessageBox, QLabel, QLineEdit, QFileDialog
 )
 from PySide6.QtCore import Qt, Signal, QUrl, QTimer
 from PySide6.QtGui import QGuiApplication, QDesktopServices
+
 
 from ...core.mod_manager import (
     ModManager, CURRENT_CONFIG_VERSION, get_mod_type_display, resolve_mod_path
@@ -28,41 +29,87 @@ from ...ui.mod_editor.panels import (
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QScreen, QCloseEvent, QResizeEvent
+    from ...core.mod_manager import ModPack
+
+
+_VERSION_PILL_NORMAL = (
+    "color: #94a3b8; background-color: rgba(148, 163, 184, 0.10); "
+    "border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 10px; "
+    "padding: 2px 8px; font-size: 11px; font-style: italic;"
+)
+_VERSION_PILL_LEGACY = (
+    "color: #fbbf24; background-color: rgba(217, 119, 6, 0.16); "
+    "border: 1px solid #d97706; border-radius: 10px; "
+    "padding: 2px 8px; font-size: 11px; font-weight: bold;"
+)
 
 
 class ModEditorWindow(QWidget):
     mods_updated = Signal()
+    switch_mod_requested = Signal()
     
-    def __init__(self, mod_manager: ModManager) -> None:
+    def __init__(
+        self,
+        mod_manager: ModManager,
+        initial_mod: Optional[str] = None,
+        on_request_switch_mod: Optional[Callable[[], None]] = None,
+    ) -> None:
         super().__init__(
             windowTitle="Mod Editor", windowIcon=get_main_icon()
         )
         self.controller = ModEditorController(mod_manager)
         self._current_loaded_mod: Optional[str] = None
+        self._initial_mod: Optional[str] = initial_mod
+        self._on_request_switch_mod: Optional[Callable[[], None]] = on_request_switch_mod
         
         self._setup_ui()
         self._connect_signals()
         
-        # Silently hydrate the combo box to prevent premature load events
-        self.mod_combo.blockSignals(True)
-        mods: dict[str, tuple[str, str]] = self.controller.get_mod_list()
-        for folder, (name, type) in mods.items():
-            self.mod_combo.addItem(f"[{type.capitalize()}] {name}", userData=folder)
-        self.mod_combo.blockSignals(False)
-        
-        # Wait for the ModManagerHub to finish passing the target index, 
-        # then guarantee the mod is loaded exactly once.
+        # Load the requested mod (or first available mod) once the window is initialized.
         QTimer.singleShot(0, self._check_initial_load)
             
         self._center_window()
     
     def _check_initial_load(self) -> None:
         """
-        Fallback loader if the Hub opens the window to the first item (index 0),
-        which doesn't trigger an index change.
+        Loads the initial target mod requested by the caller, or falls back to the first mod.
         """
-        if self._current_loaded_mod is None and self.mod_combo.count() > 0:
-            self._on_mod_changed(self.mod_combo.currentData())
+        if self._current_loaded_mod is not None:
+            return
+        if self._initial_mod:
+            self.load_mod(self._initial_mod)
+            return
+        mods: dict[str, tuple[str, str]] = self.controller.get_mod_list()
+        if mods:
+            self.load_mod(next(iter(mods.keys())))
+
+    def load_mod(self, mod_folder: str) -> None:
+        """Switches the editor to load the specified mod folder or pack sub-mod ID."""
+        self._on_mod_changed(mod_folder)
+
+    def _set_version_pill_style(self, *, is_legacy: bool) -> None:
+        self.version_label.setStyleSheet(
+            _VERSION_PILL_LEGACY if is_legacy else _VERSION_PILL_NORMAL
+        )
+
+    def _update_header_display(self) -> None:
+        mod_name: str = self.controller.get_mod_name() or self._current_loaded_mod or "Mod"
+        pack: Optional[ModPack] = self.controller.manager.pack
+        if pack is not None:
+            self.mod_context_label.setText(f"MODPACK  ·  {pack.name}")
+            self.mod_context_label.setStyleSheet(
+                "font-size: 10px; font-weight: bold; color: #c084fc;"
+            )
+        else:
+            self.mod_context_label.setText("STANDALONE MOD")
+            self.mod_context_label.setStyleSheet(
+                "font-size: 10px; font-weight: bold; color: #94a3b8;"
+            )
+        self.target_mod_label.setText(mod_name)
+        self.target_mod_label.setToolTip(f"Mod ID: {self._current_loaded_mod or ''}")
+        window_title: str = f"Mod Editor — {mod_name}"
+        self.setWindowTitle(window_title)
+        self.title_bar.title_label.setText(window_title)
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
@@ -72,7 +119,8 @@ class ModEditorWindow(QWidget):
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
-        main_layout.addWidget(CustomTitleBar(self, "Mod Editor"))
+        self.title_bar = CustomTitleBar(self, "Mod Editor")
+        main_layout.addWidget(self.title_bar)
         
         content_widget = QWidget()
         content_layout = QVBoxLayout(content_widget)
@@ -127,27 +175,51 @@ class ModEditorWindow(QWidget):
         self.right_layout = QVBoxLayout(right_content)
         self.right_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
         
-        # Build Top Mod Selection
-        mod_layout = QHBoxLayout()
-        mod_layout.addWidget(QLabel("Target Mod:"))
-        self.mod_combo = QComboBox()
-        mod_layout.addWidget(self.mod_combo)
+        # Build Top Mod Header
+        mod_header_layout = QVBoxLayout()
+        mod_header_layout.setContentsMargins(0, 0, 0, 4)
+        mod_header_layout.setSpacing(4)
+
+        top_row = QHBoxLayout()
+        self.mod_context_label = QLabel("STANDALONE MOD")
+        self.mod_context_label.setStyleSheet(
+            "font-size: 10px; font-weight: bold; color: #94a3b8;"
+        )
+        top_row.addWidget(self.mod_context_label)
+        top_row.addStretch()
+
+        self.switch_mod_btn = QPushButton("Switch Mod...")
+        self.switch_mod_btn.setToolTip("Focus Mod Manager Hub to select another mod to edit")
+        top_row.addWidget(self.switch_mod_btn)
+        mod_header_layout.addLayout(top_row)
+
+        pill_row = QHBoxLayout()
+        pill_row.setSpacing(6)
+        self.target_mod_label = QLabel("No mod selected")
+        self.target_mod_label.setStyleSheet(
+            "color: #f8fafc; background-color: rgba(148, 163, 184, 0.14); "
+            "border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 10px; "
+            "padding: 2px 10px; font-weight: bold; font-size: 12px;"
+        )
+        pill_row.addWidget(self.target_mod_label)
         
         # Entity type badge
         self.type_badge = QLabel()
         self.type_badge.setStyleSheet(
-            "color: #60a5fa; font-weight: bold; padding: 2px 8px; "
-            "border: 1px solid #3b82f6; border-radius: 4px; font-size: 11px;"
+            "color: #60a5fa; background-color: rgba(59, 130, 246, 0.14); "
+            "border: 1px solid #3b82f6; border-radius: 10px; "
+            "padding: 2px 9px; font-weight: bold; font-size: 11px;"
         )
-        mod_layout.addWidget(self.type_badge)
+        pill_row.addWidget(self.type_badge)
 
         # Version indicator
         self.version_label = QLabel("v?")
-        self.version_label.setStyleSheet("color: gray; font-style: italic;")
-        mod_layout.addWidget(self.version_label)
-        mod_layout.addStretch() # Push everything to the left
+        self._set_version_pill_style(is_legacy=False)
+        pill_row.addWidget(self.version_label)
+        pill_row.addStretch()
+        mod_header_layout.addLayout(pill_row)
         
-        self.left_layout.addLayout(mod_layout)
+        self.left_layout.addLayout(mod_header_layout)
         
         # Display Name Editor
         name_layout = QHBoxLayout()
@@ -226,7 +298,7 @@ class ModEditorWindow(QWidget):
         main_layout.addLayout(footer_layout)
 
     def _connect_signals(self) -> None:
-        self.mod_combo.currentIndexChanged.connect(self._on_combo_index_changed)
+        self.switch_mod_btn.clicked.connect(self._on_switch_mod_clicked)
         self.name_input.textChanged.connect(self._on_name_changed)
         self.save_btn.clicked.connect(self._save_changes)
         self.publish_btn.clicked.connect(self._on_publish_clicked)
@@ -260,10 +332,10 @@ class ModEditorWindow(QWidget):
         if expanded:
             self.physics_panel.load_data()
 
-    def _on_combo_index_changed(self, index: int) -> None:
-        if index < 0: return
-        mod_folder: str = self.mod_combo.itemData(index)
-        self._on_mod_changed(mod_folder)
+    def _on_switch_mod_clicked(self) -> None:
+        self.switch_mod_requested.emit()
+        if self._on_request_switch_mod is not None:
+            self._on_request_switch_mod()
 
     def _on_mod_changed(self, mod_folder: Optional[str]) -> None:
         if mod_folder is None: return
@@ -278,18 +350,19 @@ class ModEditorWindow(QWidget):
             
             if current_version < CURRENT_CONFIG_VERSION:
                 # Add a visual warning color for outdated mods
-                self.version_label.setStyleSheet("color: #d97706; font-weight: bold;")
+                self._set_version_pill_style(is_legacy=True)
                 QMessageBox.warning(
                     self, "Legacy Mod",
                     f"Saving will upgrade config to v{CURRENT_CONFIG_VERSION}."
                 )
             else:
-                self.version_label.setStyleSheet("color: gray; font-style: italic;")
+                self._set_version_pill_style(is_legacy=False)
             
             # Fill the Display Name box without triggering an edit event
             self.name_input.blockSignals(True)
             self.name_input.setText(self.controller.get_mod_name())
             self.name_input.blockSignals(False)
+            self._update_header_display()
             
             is_static: bool = self.controller.manager.is_static
             entity_type: str = self.controller.manager.entity_type
@@ -330,24 +403,21 @@ class ModEditorWindow(QWidget):
             QMessageBox.warning(self, "Load Error", f"Could not load {mod_folder}.")
 
     def _save_changes(self) -> None:
-        mod_folder: Optional[str] = self.mod_combo.currentData()
+        mod_folder: Optional[str] = self._current_loaded_mod
         if mod_folder is None: return
         
         self.controller.save_mod(mod_folder)
         
-        # Update the editor's combo box, badge, and version label
+        # Update the editor's header, badge, and version label
         is_static: bool = self.controller.manager.is_static
         type: str = self.controller.manager.entity_type
         type_display: str = get_mod_type_display(type, is_static)
         self.type_badge.setText(type_display)
-
-        current_idx: int = self.mod_combo.currentIndex()
-        new_name: str = self.controller.get_mod_name()
-        self.mod_combo.setItemText(current_idx, f"[{type.capitalize()}] {new_name}")
+        self._update_header_display()
         
         new_v: int = self.controller.get_config_version()
         self.version_label.setText(f"v{new_v}")
-        self.version_label.setStyleSheet("color: gray; font-style: italic;")
+        self._set_version_pill_style(is_legacy=False)
         
         self.mods_updated.emit()
         self._update_discord_presence()
@@ -361,7 +431,7 @@ class ModEditorWindow(QWidget):
         self.move(geom.topLeft())
     
     def _on_reload_clicked(self) -> None:
-        mod_folder: Optional[str] = self.mod_combo.currentData()
+        mod_folder: Optional[str] = self._current_loaded_mod
         if mod_folder is None: return
         
         reply: QMessageBox.StandardButton = QMessageBox.question(
@@ -419,7 +489,7 @@ class ModEditorWindow(QWidget):
         super().closeEvent(event)
     
     def _on_publish_clicked(self) -> None:
-        mod_folder: str = self.mod_combo.currentData()
+        mod_folder: Optional[str] = self._current_loaded_mod
         if not mod_folder:
             return
         from ..mod_browser.components import PublishModDialog
@@ -429,7 +499,7 @@ class ModEditorWindow(QWidget):
         dlg.exec()
 
     def _on_open_folder_clicked(self) -> None:
-        mod_folder: Optional[str] = self.mod_combo.currentData()
+        mod_folder: Optional[str] = self._current_loaded_mod
         if mod_folder is None: return
         
         resolved_path, _, _ = resolve_mod_path(self.controller.manager.mods_dir, mod_folder)
@@ -445,7 +515,7 @@ class ModEditorWindow(QWidget):
         self.controller.update_mod_name(text.strip())
     
     def _on_change_sheet_clicked(self) -> None:
-        mod_folder: Optional[str] = self.mod_combo.currentData()
+        mod_folder: Optional[str] = self._current_loaded_mod
         if mod_folder is None: return
         
         file_path, _ = QFileDialog.getOpenFileName(

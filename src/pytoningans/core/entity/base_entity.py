@@ -616,6 +616,50 @@ class BaseEntity(
         """Calls `QGraphicsItem.setPos()` by constructing `QPointF` from `Pos2D`."""
         self.setPos(QPointF(*pos))
 
+    def spawn_floating_text(
+        self,
+        text: str,
+        *,
+        offset: Optional[Pos2D] = None,
+        color: Any = "#ffffff",
+        outline_color: Optional[Any] = (12, 12, 12, 240),
+        outline_width: float = 2.6,
+        font_size: int = 11,
+        font_family: str = "Pixel Code",
+        bold: bool = True,
+        duration_ms: int = 1000,
+        rise_distance: float = 38.0,
+        drift_x: float = 0.0,
+        random_drift_x: float = 0.0,
+        scale_pop: bool = True,
+        fade_start: float = 0.6,
+    ) -> None:
+        """Spawns customizable floating text above this entity (shifted by optional `offset`)."""
+        if self.world is None:
+            return
+        rect: QRectF = self.sceneBoundingRect()
+        anchor_x: float = rect.center().x()
+        anchor_y: float = rect.top()
+        if offset is not None:
+            anchor_x += float(offset.x)
+            anchor_y += float(offset.y)
+        self.world.spawn_floating_text(
+            text=text,
+            pos=QPointF(anchor_x, anchor_y),
+            color=color,
+            outline_color=outline_color,
+            outline_width=outline_width,
+            font_size=font_size,
+            font_family=font_family,
+            bold=bold,
+            duration_ms=duration_ms,
+            rise_distance=rise_distance,
+            drift_x=drift_x,
+            random_drift_x=random_drift_x,
+            scale_pop=scale_pop,
+            fade_start=fade_start,
+        )
+
     def update_systems(
         self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None
     ) -> None:

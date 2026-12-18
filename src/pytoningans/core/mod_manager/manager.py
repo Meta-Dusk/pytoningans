@@ -74,6 +74,7 @@ class ModManager:
         self.bounciness: float = 0.0
         self.solid_collision: bool = False
         self.allow_wall_climb: bool = True
+        self.repeatable_use: bool = False
         self.can_fly: bool = False
         self.can_climb_walls: bool = False
         self.can_move_windows: bool = False
@@ -249,6 +250,7 @@ class ModManager:
             self.bounciness = 0.0
         self.solid_collision = bool(behavior_data.get("solid_collision", False))
         self.allow_wall_climb = bool(behavior_data.get("allow_wall_climb", True))
+        self.repeatable_use = bool(behavior_data.get("repeatable_use", False))
         self.can_fly = behavior_data.get("can_fly", False)
         self.can_climb_walls = behavior_data.get("can_climb_walls", False)
         self.can_move_windows = behavior_data.get("can_move_windows", False)
@@ -364,6 +366,7 @@ class ModManager:
                 bounciness=self.bounciness,
                 solid_collision=self.solid_collision,
                 allow_wall_climb=self.allow_wall_climb,
+                repeatable_use=self.repeatable_use,
                 can_fly=self.can_fly,
                 can_climb_walls=self.can_climb_walls,
                 can_move_windows=self.can_move_windows,
