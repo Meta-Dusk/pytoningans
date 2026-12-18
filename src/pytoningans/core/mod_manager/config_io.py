@@ -1,13 +1,18 @@
 from __future__ import annotations
 
-import json, re
+import importlib
+import json, re, sys
 from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from ..config_schema import ModConfig
 from ..constants import (
     AnimationMeta, EntityState, EntityType, ItemState, StructureState,
 )
+
+if TYPE_CHECKING:
+    from .discovery import ModEntryInfo
+    from .modpack import ModPack
 
 
 def parse_animations(
@@ -147,6 +152,89 @@ def generate_animations_enum(mod_path: Path, animations: dict[str, AnimationMeta
             lines.append(f'    {member} = "{escaped}"')
     lines.append("")
     (mod_path / "animations.py").write_text("\n".join(lines), encoding="utf-8")
+
+
+def _to_pascal_class_name(name: str, used: set[str]) -> str:
+    tokens: list[str] = [t for t in re.split(r"[^0-9a-zA-Z]+", name.strip()) if t]
+    base: str = "".join(t[0].upper() + t[1:] for t in tokens) or "ModPack"
+    if base[0].isdigit():
+        base = f"Pack{base}"
+    candidate: str = base
+    suffix: int = 2
+    while candidate in used:
+        candidate = f"{base}{suffix}"
+        suffix += 1
+    used.add(candidate)
+    return candidate
+
+
+def generate_mods_enum(
+    mods_dir: Path,
+    entries: list[ModEntryInfo],
+    packs: Optional[dict[str, ModPack]] = None,
+) -> Path:
+    """
+    Generates `<mods_dir>/mods.py` with `StandaloneMods` and one `StrEnum` class
+    per modpack so modders can spawn entities with full IDE autocomplete.
+    """
+    mods_dir.mkdir(parents=True, exist_ok=True)
+    target_path: Path = mods_dir / "mods.py"
+
+    standalone_entries: list[ModEntryInfo] = [e for e in entries if not e.pack_id]
+    pack_groups: dict[str, list[ModEntryInfo]] = {}
+    pack_names: dict[str, str] = {}
+    for e in entries:
+        if not e.pack_id:
+            continue
+        pack_groups.setdefault(e.pack_id, []).append(e)
+        if e.pack_id not in pack_names:
+            pack_obj: Optional[ModPack] = packs.get(e.pack_id) if packs is not None else None
+            pack_names[e.pack_id] = (
+                pack_obj.name if pack_obj is not None else (e.pack_name or e.pack_id)
+            )
+
+    lines: list[str] = [
+        '"""Auto-generated mod & modpack ID enums. Do not edit manually."""',
+        "from enum import StrEnum",
+        "",
+        "",
+        "class StandaloneMods(StrEnum):",
+    ]
+    if not standalone_entries:
+        lines.append("    pass")
+    else:
+        used_members: set[str] = set()
+        for entry in sorted(standalone_entries, key=lambda x: x.display_name.lower()):
+            member: str = _to_enum_member_name(entry.display_name or entry.mod_id, used_members)
+            escaped: str = entry.mod_id.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'    {member} = "{escaped}"')
+
+    used_classes: set[str] = {"StandaloneMods"}
+    for pack_id in sorted(pack_groups.keys(), key=lambda pid: pack_names[pid].lower()):
+        class_name: str = _to_pascal_class_name(pack_names[pack_id], used_classes)
+        lines.extend(["", "", f"class {class_name}(StrEnum):"])
+        used_members = set()
+        for entry in sorted(pack_groups[pack_id], key=lambda x: x.display_name.lower()):
+            member = _to_enum_member_name(entry.display_name or entry.mod_id, used_members)
+            escaped = entry.mod_id.replace("\\", "\\\\").replace('"', '\\"')
+            lines.append(f'    {member} = "{escaped}"')
+
+    lines.append("")
+    content: str = "\n".join(lines)
+    existing: Optional[str] = (
+        target_path.read_text(encoding="utf-8") if target_path.is_file() else None
+    )
+    if existing != content:
+        target_path.write_text(content, encoding="utf-8")
+        loaded_mods_mod = sys.modules.get("mods")
+        if loaded_mods_mod is not None:
+            mod_file = getattr(loaded_mods_mod, "__file__", None)
+            if mod_file and Path(mod_file).resolve() == target_path.resolve():
+                try:
+                    importlib.reload(loaded_mods_mod)
+                except Exception:
+                    pass
+    return target_path
 
 
 def ensure_fallback_animations(

@@ -258,6 +258,7 @@ class DeathAnimation(StrEnum):
 
 type StateName = Union[str, EntityState, StructureState, ItemState]
 type AnimationName = Union[str, StrEnum]
+type ModId = Union[str, StrEnum]
 
 
 # =============================================================================

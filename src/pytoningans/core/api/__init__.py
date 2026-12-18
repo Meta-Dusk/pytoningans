@@ -55,6 +55,7 @@ from .types import (
     BehaviorType,
     AttackType,
     DeathAnimation,
+    ModId,
     OptionalOnHitWindowCallback,
     OptionalOnHitEntityCallback,
     OptionalOnExpireCallback,
@@ -109,6 +110,7 @@ __all__ = [
     "BehaviorType",
     "AttackType",
     "DeathAnimation",
+    "ModId",
     
     # Callback Types
     "OptionalOnHitWindowCallback",

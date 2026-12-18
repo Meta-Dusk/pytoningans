@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Optional
 from ...constants import EntityState
 from .helpers import get_effective_hitbox, get_world_horizontal_range
 from .window_collision import resolve_window_side_collisions, resolve_window_vertical_collisions
+from .solid_collision import resolve_solid_side_collisions, resolve_solid_vertical_collisions
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QPointF, QRectF, QRect
@@ -44,8 +45,12 @@ def tick_movement(entity: BaseEntity, current_move_speed: float) -> None:
             entity.mod_manager.can_fly else curr_y
         )
 
-        # Check side wall collisions against desktop windows
+        # Check side wall collisions against desktop windows and solid objects
         step_x, collided_side = resolve_window_side_collisions(entity, curr_x, step_x, dx)
+        if not collided_side:
+            step_x, collided_side = resolve_solid_side_collisions(
+                entity, curr_x, step_x, dx, allow_climb=True, turn_on_block=True
+            )
 
         if entity.physics_sys is not None and entity.physics_sys.is_climbing:
             return
@@ -55,6 +60,10 @@ def tick_movement(entity: BaseEntity, current_move_speed: float) -> None:
             step_y, collided_vertical = resolve_window_vertical_collisions(
                 entity, curr_y, step_y, dy, step_x=step_x
             )
+            if not collided_vertical:
+                step_y, collided_vertical = resolve_solid_vertical_collisions(
+                    entity, curr_y, step_y, dy, step_x=step_x, stop_on_block=True
+                )
 
         if not collided_side:
             if dx < -2.0:

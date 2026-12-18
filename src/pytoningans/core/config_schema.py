@@ -11,7 +11,9 @@ CURRENT_CONFIG_VERSION = 11
 class BehaviorConfig:
     type: str = BehaviorType.NEUTRAL
     can_drag: bool = True
-    is_bouncy: bool = False
+    bounciness: float = 0.0
+    solid_collision: bool = False
+    allow_wall_climb: bool = True
     can_fly: bool = False
     can_climb_walls: bool = False
     can_move_windows: bool = False

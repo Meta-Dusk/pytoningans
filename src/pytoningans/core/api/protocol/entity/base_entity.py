@@ -92,6 +92,16 @@ class IBaseEntity(IGraphicsItem, Protocol):
         """Brings the entity in front of all other entities in the world."""
         ...
 
+    def bounce(
+        self,
+        force: float = 15.0,
+        *,
+        velocity_x: Optional[float] = None,
+        restitution: Optional[float] = None,
+    ) -> None:
+        """Applies an upward bounce impulse and triggers `on_bounce()`."""
+        ...
+
     def destroy(self) -> None:
         """Removes the entity from the world, detaches components, and cleans up memory."""
         ...

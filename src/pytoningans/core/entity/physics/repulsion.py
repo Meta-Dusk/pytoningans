@@ -6,6 +6,7 @@ from PySide6.QtCore import QPointF
 
 from ...constants import EntityState
 from .helpers import get_effective_hitbox
+from .solid_collision import resolve_solid_depenetration
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
@@ -22,8 +23,12 @@ def apply_soft_repulsion(
     """
     if entity.mod_manager is None or entity.world is None:
         return
+    if entity.mod_manager.solid_collision:
+        return
     if entity.state in (EntityState.DRAG, EntityState.MOVING):
         return
+
+    resolve_solid_depenetration(entity)
 
     hitbox: QRect = get_effective_hitbox(entity)
 
@@ -45,6 +50,11 @@ def apply_soft_repulsion(
     for other in all_entities:
         is_other_dead: bool = getattr(other, "is_dead", False)
         if other is entity or is_other_dead:
+            continue
+        if (
+            other.mod_manager is not None and
+            other.mod_manager.solid_collision
+        ):
             continue
 
         other_fallback = QPointF(

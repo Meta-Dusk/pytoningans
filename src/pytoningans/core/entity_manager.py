@@ -17,11 +17,11 @@ from .entity.indicators import StatsOverlayItem
 from .world import WorldOverlay
 from .mod_manager import ModManager
 from .spawning import SpawningSystem
-from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior
+from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
 from .constants import EntityType
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect
+    from PySide6.QtCore import QRect, QRectF
     from PySide6.QtGui import QScreen
     from PySide6.QtWidgets import QGraphicsScene
     from .api import BaseBehavior, IEntity, IItem, IStructure
@@ -149,13 +149,17 @@ class EntityManager:
             self._stats_overlay = None
 
     def spawn_entity(
-        self, x: float, y: float, mod_folder: str, 
+        self,
+        mod_id: ModId,
+        pos: Optional[Pos2D] = None,
+        *,
         target_world: Optional[WorldOverlay] = None,
         instance_name: Optional[str] = None,
         fade_in: Optional[bool] = None,
         custom_data: Optional[dict[str, Any]] = None,
     ) -> Optional[BaseEntity]:
-        """Dynamically spawns a living Entity or a static Structure based on mod config."""
+        """Dynamically spawns a living Entity, Structure, or Item based on mod config."""
+        mod_folder: str = str(mod_id)
         mod_manager = ModManager(self.mod_manager.mods_dir)
         mod_manager.load_mod(mod_folder)
         if fade_in is not None:
@@ -166,6 +170,13 @@ class EntityManager:
             target_world or (self.active_worlds[0] if self.active_worlds else None)
         )
         if world is None: return None
+
+        if pos is not None:
+            x, y = float(pos.x), float(pos.y)
+        else:
+            scene_rect: QRectF = world.scene.sceneRect()
+            x: float = scene_rect.width() / 2.0
+            y: float = scene_rect.height() / 2.0
         
         # Determine instance name
         chosen_name: Optional[str] = instance_name

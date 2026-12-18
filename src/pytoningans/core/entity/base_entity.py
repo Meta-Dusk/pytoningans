@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap, QTransform
 
-from ..constants import EntityState, RenderLayer, SystemLocks
+from ..constants import EntityState, EntityType, RenderLayer, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
 from ..entity.indicators import HighlightOutlineItem, DebugHitboxOverlayItem
 from ..api import (
@@ -488,6 +488,47 @@ class BaseEntity(
     def toFront(self) -> None:
         """Brings this entity in front of other entities in the scene."""
         self.bring_to_front()
+
+    def bounce(
+        self,
+        force: float = 15.0,
+        *,
+        velocity_x: Optional[float] = None,
+        restitution: Optional[float] = None,
+    ) -> None:
+        """
+        Applies an upward bounce impulse to the entity (e.g. from a trampoline),
+        clearing grounded/climbing state and triggering `on_bounce()`.
+        """
+        if getattr(self, "is_dead", False) or self.is_dragged:
+            return
+        if self.physics_sys is not None:
+            if self.physics_sys.is_climbing:
+                self.physics_sys.stop_climb()
+            self.physics_sys.is_grounded = False
+            self.physics_sys._ground_state_initialized = True
+
+        up_speed: float
+        if restitution is not None:
+            up_speed = max(abs(force), abs(self.velocity_y) * max(0.0, float(restitution)))
+        else:
+            up_speed = abs(force)
+
+        self.velocity_y = -up_speed
+        if velocity_x is not None:
+            self.velocity_x = float(velocity_x)
+        self.target_pos = None
+
+        if (
+            self.anim_sys is not None
+            and self.mod_manager is not None
+            and self.mod_manager.entity_type == EntityType.ENTITY
+        ):
+            self.anim_sys.set_state(
+                EntityState.JUMPING if up_speed > 0.0 else EntityState.FALLING
+            )
+
+        self._on_bounce()
     
     def position(self) -> Pos2D:
         """

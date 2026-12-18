@@ -7,6 +7,7 @@ from .gravity import tick_gravity_and_collisions
 from .helpers import get_effective_hitbox
 from .movement import tick_movement
 from .repulsion import apply_soft_repulsion
+from .solid_collision import get_entity_scene_hitbox
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QPointF, QRect
@@ -32,6 +33,7 @@ class PhysicsSystem:
         self.is_climbing: bool = False
         self.climbing_window: Optional[QRect] = None
         self.climbing_side: _ClimbingSide = ""
+        self.climbing_solid: Optional[BaseEntity] = None
         self.is_grounded: bool = False
         self._ground_state_initialized: bool = False
 
@@ -68,13 +70,19 @@ class PhysicsSystem:
         self._tick_soft_collision(current_move_speed, centers)
         self._tick_movement(current_move_speed)
 
-    def start_climb(self, win: QRect, side: _ClimbingSide) -> None:
-        """Initiates wall climbing along the vertical edge of a window."""
+    def start_climb(
+        self,
+        win: QRect,
+        side: _ClimbingSide,
+        solid_target: Optional[BaseEntity] = None,
+    ) -> None:
+        """Initiates wall climbing along the vertical edge of a window or solid object."""
         if self.entity is None or self.entity.anim_sys is None:
             return
         self.is_climbing = True
         self.climbing_window = win
         self.climbing_side = side
+        self.climbing_solid = solid_target
         self.current_platform_rect = None
         self.is_grounded = False
         self._ground_state_initialized = True
@@ -99,6 +107,7 @@ class PhysicsSystem:
         self.is_climbing = False
         self.climbing_window = None
         self.climbing_side = ""
+        self.climbing_solid = None
         if self.entity is None: return
         
         self.entity.sprite_rotation = 0.0
@@ -119,12 +128,24 @@ class PhysicsSystem:
             self.stop_climb()
             return
 
-        window_rects: list[QRect] = self.entity.world.active_window_rects
         active_win: Optional[QRect] = None
-        for win in window_rects:
-            if win == self.climbing_window or win.intersects(self.climbing_window):
-                active_win = win
-                break
+        if self.climbing_solid is not None:
+            solid = self.climbing_solid
+            if (
+                solid.scene() is not None
+                and not solid.is_dragged
+                and not getattr(solid, "is_dead", False)
+                and solid.mod_manager is not None
+                and getattr(solid.mod_manager, "solid_collision", False)
+                and getattr(solid.mod_manager, "allow_wall_climb", True)
+            ):
+                active_win = get_entity_scene_hitbox(solid)
+        else:
+            window_rects: list[QRect] = self.entity.world.active_window_rects
+            for win in window_rects:
+                if win == self.climbing_window or win.intersects(self.climbing_window):
+                    active_win = win
+                    break
 
         if active_win is None:
             self.stop_climb()
@@ -151,9 +172,11 @@ class PhysicsSystem:
         entity_top: float = new_y + hitbox.y()
         if entity_top <= active_win.top() + 4:
             climbing_side = self.climbing_side
+            was_solid_climb = self.climbing_solid is not None
             self.is_climbing = False
             self.climbing_window = None
             self.climbing_side = ""
+            self.climbing_solid = None
             self.entity.sprite_rotation = 0.0
             self.entity.velocity_y = 0.0
             self.entity.anim_sys.refresh_frame()
@@ -171,7 +194,7 @@ class PhysicsSystem:
                 self.entity.facing_left = True
 
             self.entity.setPos(roof_x, roof_y)
-            self.current_platform_rect = active_win
+            self.current_platform_rect = None if was_solid_climb else active_win
             self.is_grounded = True
             self._ground_state_initialized = True
             self.entity.anim_sys.set_state(EntityState.IDLE)

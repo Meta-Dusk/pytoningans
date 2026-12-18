@@ -6,6 +6,7 @@ from .manager import ModManager
 from ..config_schema import CURRENT_CONFIG_VERSION
 from .cache import CacheKey
 
+from .config_io import generate_mods_enum
 from .discovery import (
     is_mod_static,
     get_mod_type_display,
@@ -59,6 +60,7 @@ __all__ = [
     "resolve_mod_path",
     "scan_pack_sub_mods",
     "ModEntryInfo",
+    "generate_mods_enum",
     
     # Modpacks
     "ModPack",

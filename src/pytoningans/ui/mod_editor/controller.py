@@ -139,7 +139,9 @@ class ModEditorController:
         return {
             "type": self.manager.behavior_type,
             "can_drag": self.manager.can_drag,
-            "is_bouncy": self.manager.is_bouncy,
+            "bounciness": self.manager.bounciness,
+            "solid_collision": self.manager.solid_collision,
+            "allow_wall_climb": self.manager.allow_wall_climb,
             "can_fly": self.manager.can_fly,
             "can_climb_walls": self.manager.can_climb_walls,
             "can_move_windows": self.manager.can_move_windows,
@@ -159,7 +161,12 @@ class ModEditorController:
     def update_behavior_stats(self, stats: dict[str, Any]) -> None:
         self.manager.behavior_type = stats.get("type", self.manager.behavior_type)
         self.manager.can_drag = bool(stats.get("can_drag", self.manager.can_drag))
-        self.manager.is_bouncy = bool(stats.get("is_bouncy", self.manager.is_bouncy))
+        if "bounciness" in stats:
+            self.manager.bounciness = max(0.0, min(1.0, float(stats["bounciness"])))
+        elif "is_bouncy" in stats:
+            self.manager.bounciness = 0.55 if stats["is_bouncy"] else 0.0
+        self.manager.solid_collision = bool(stats.get("solid_collision", self.manager.solid_collision))
+        self.manager.allow_wall_climb = bool(stats.get("allow_wall_climb", self.manager.allow_wall_climb))
         self.manager.can_fly = stats.get("can_fly", self.manager.can_fly)
         self.manager.can_climb_walls = stats.get("can_climb_walls", self.manager.can_climb_walls)
         self.manager.can_move_windows = stats.get("can_move_windows", self.manager.can_move_windows)

@@ -60,7 +60,6 @@ but around medium effort required.
 - [P3] Implement actual idler game mechanics (most likely via a modpack implementation).
 - [P4] Add more physics, such as the a bounce capability.
 - [P4] Add toggleable feature for entities getting affected by raising taskbar.
-- [P2] Update `spawn_entity()` method in the `IEntityManager` to be a lot easier to use, by also auto-generating mod name fields and such (better way would be to have multiple enum classes for each modpack, and standalone ones are just in one).
 - [P4] Rework flinging physics to inherit mouse cursor velocity on fling (since flinging entities really fast doesn't really show the accumulated velocity).
 - [P4] Try adding an animation lock for when you want to manually override to play a specific animation (since the falling state would repeatedly call the falling animation), or just add a new parameter in `say()` to allow overriding animations.
 - [P4] Rename method conventions for `on_interact()` to instead be `on_collision()` to reflect properly what it means, and then generalize it to pass `BaseEntity` instead for better granular control. This could also work by simply adding collision detection to the base entity class.
@@ -72,5 +71,3 @@ but around medium effort required.
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
 - [P4] Add a resize feature for sprites.
 - [P4] Add feature for supporting multiple hitboxes (custom types, where it can be used for checking collision in the API, and also support for having multiples of the same type, as a form of shape extension).
-- [P2] Make the bounciness physics attribute be controllable with a value (like a float), instead of a bool.
-- [P2] Add a physics attribute: "solid collision" as opposed to the default "soft collision", which could be useful for structures.

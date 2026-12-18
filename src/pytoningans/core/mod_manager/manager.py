@@ -71,7 +71,9 @@ class ModManager:
 
         self.config_version: int = CURRENT_CONFIG_VERSION
         self.can_drag: bool = True
-        self.is_bouncy: bool = False
+        self.bounciness: float = 0.0
+        self.solid_collision: bool = False
+        self.allow_wall_climb: bool = True
         self.can_fly: bool = False
         self.can_climb_walls: bool = False
         self.can_move_windows: bool = False
@@ -112,6 +114,15 @@ class ModManager:
         abs_mods_dir: str = str(self.mods_dir.resolve())
         if abs_mods_dir not in sys.path:
             sys.path.insert(0, abs_mods_dir)
+
+    @property
+    def is_bouncy(self) -> bool:
+        """Backwards-compatible property indicating whether bounciness > 0."""
+        return self.bounciness > 0.0
+
+    @is_bouncy.setter
+    def is_bouncy(self, value: bool) -> None:
+        self.bounciness = 0.55 if value else 0.0
 
     @property
     def current_mod_path(self) -> Path:
@@ -227,7 +238,17 @@ class ModManager:
         self.config_version = data.get("version", 1)
 
         self.can_drag = behavior_data.get("can_drag", True)
-        self.is_bouncy = bool(behavior_data.get("is_bouncy", False))
+        if "bounciness" in behavior_data:
+            try:
+                self.bounciness = max(0.0, min(1.0, float(behavior_data["bounciness"])))
+            except (TypeError, ValueError):
+                self.bounciness = 0.0
+        elif behavior_data.get("is_bouncy", False):
+            self.bounciness = 0.55
+        else:
+            self.bounciness = 0.0
+        self.solid_collision = bool(behavior_data.get("solid_collision", False))
+        self.allow_wall_climb = bool(behavior_data.get("allow_wall_climb", True))
         self.can_fly = behavior_data.get("can_fly", False)
         self.can_climb_walls = behavior_data.get("can_climb_walls", False)
         self.can_move_windows = behavior_data.get("can_move_windows", False)
@@ -340,7 +361,9 @@ class ModManager:
             behavior=BehaviorConfig(
                 type=self.behavior_type,
                 can_drag=self.can_drag,
-                is_bouncy=self.is_bouncy,
+                bounciness=self.bounciness,
+                solid_collision=self.solid_collision,
+                allow_wall_climb=self.allow_wall_climb,
                 can_fly=self.can_fly,
                 can_climb_walls=self.can_climb_walls,
                 can_move_windows=self.can_move_windows,

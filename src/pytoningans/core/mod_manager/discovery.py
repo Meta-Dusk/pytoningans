@@ -243,6 +243,11 @@ def get_detailed_mod_list(
             )
 
     _MOD_LIST_CACHE[cache_key] = list(results)
+    try:
+        from .config_io import generate_mods_enum
+        generate_mods_enum(mods_dir, results)
+    except Exception:
+        pass
     return results
 
 
