@@ -1,17 +1,77 @@
 from __future__ import annotations
 
-import importlib.util, inspect, sys
+import importlib
+import importlib.util
+import inspect, pkgutil, sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from ..constants import EntityType
 
 if TYPE_CHECKING:
     from ..api import BaseBehavior
+    from .modpack import ModPack
+
+
+_KNOWN_API_SUBMODULES: tuple[str, ...] = (
+    "types",
+    "components",
+    "behaviors",
+    "modpack",
+    "protocol",
+    "protocol.core",
+    "protocol.core.entity_manager",
+    "protocol.core.mod",
+    "protocol.core.world",
+    "protocol.entity",
+    "protocol.entity.base_entity",
+    "protocol.entity.base_item",
+    "protocol.entity.base_structure",
+    "protocol.entity.living_entity",
+    "protocol.particle",
+    "protocol.particle.animated_particle",
+    "protocol.particle.particle",
+    "protocol.particle.particle_configs",
+    "protocol.particle.particle_emitter",
+    "protocol.particle.particle_manager",
+    "protocol.particle.particle_presets",
+)
+
+
+def register_api_aliases() -> None:
+    """
+    Guarantees that `import api` and any `api.*` submodule (such as `api.protocol`,
+    `api.protocol.entity`, etc.) resolve directly to the engine's core API in memory.
+    """
+    import pytoningans.core.api as core_api
+
+    sys.modules["api"] = core_api
+    prefix: str = f"{core_api.__name__}."
+
+    for sub_name in _KNOWN_API_SUBMODULES:
+        mod = importlib.import_module(f"{prefix}{sub_name}")
+        sys.modules[f"api.{sub_name}"] = mod
+        if sub_name == "protocol":
+            sys.modules["api.protocols"] = mod
+
+    api_paths = getattr(core_api, "__path__", None)
+    if api_paths is not None:
+        try:
+            for _, full_name, _ in pkgutil.walk_packages(api_paths, prefix=prefix):
+                rel_name: str = full_name.removeprefix(prefix)
+                alias_name: str = f"api.{rel_name}"
+                if alias_name not in sys.modules:
+                    mod = importlib.import_module(full_name)
+                    sys.modules[alias_name] = mod
+        except Exception:
+            pass
 
 
 def compile_behavior_mod(
-    mod_folder_name: str, mod_path: Path, entity_type: str
+    mod_folder_name: str,
+    mod_path: Path,
+    entity_type: str,
+    pack: Optional[ModPack] = None,
 ) -> Optional[BaseBehavior]:
     """Compiles and instantiates the custom behavior class from a mod's behavior.py."""
     behavior_path: Path = mod_path / "behavior.py"
@@ -19,21 +79,7 @@ def compile_behavior_mod(
         return None
 
     try:
-        # Guarantee that 'import api' inside any mod's behavior.py resolves
-        # directly to the engine's core API module and submodules in memory
-        import pytoningans.core.api as core_api
-        import pytoningans.core.api.types as api_types
-        import pytoningans.core.api.components as api_components
-        import pytoningans.core.api.protocol as api_protocols
-        import pytoningans.core.api.behaviors as api_behaviors
-        import pytoningans.core.api.modpack as api_modpack
-
-        sys.modules["api"] = core_api
-        sys.modules["api.types"] = api_types
-        sys.modules["api.components"] = api_components
-        sys.modules["api.protocols"] = api_protocols
-        sys.modules["api.behaviors"] = api_behaviors
-        sys.modules["api.modpack"] = api_modpack
+        register_api_aliases()
 
         prev_animations = sys.modules.get("animations")
         animations_path: Path = mod_path / "animations.py"
@@ -45,6 +91,19 @@ def compile_behavior_mod(
                 anim_module = importlib.util.module_from_spec(anim_spec)
                 anim_spec.loader.exec_module(anim_module)
                 sys.modules["animations"] = anim_module
+
+        prev_pack_mods: dict[str, object] = {}
+        bound_pack_names: list[str] = []
+        if pack is not None and pack.script_module is not None:
+            script_stem: str = Path(pack.manifest.shared_script or "pack.py").stem
+            names_to_bind: list[str] = ["pack"]
+            if script_stem and script_stem != "pack":
+                names_to_bind.append(script_stem)
+            for name in names_to_bind:
+                if name in sys.modules:
+                    prev_pack_mods[name] = sys.modules[name]
+                sys.modules[name] = pack.script_module
+                bound_pack_names.append(name)
 
         try:
             spec = importlib.util.spec_from_file_location(
@@ -60,6 +119,11 @@ def compile_behavior_mod(
                 sys.modules.pop("animations", None)
             else:
                 sys.modules["animations"] = prev_animations
+            for name in bound_pack_names:
+                if name in prev_pack_mods:
+                    sys.modules[name] = cast(Any, prev_pack_mods[name])
+                else:
+                    sys.modules.pop(name, None)
         
         target_base_name: str = "BaseEntityBehavior"
         if entity_type == EntityType.STRUCTURE:

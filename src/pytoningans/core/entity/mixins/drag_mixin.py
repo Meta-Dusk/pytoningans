@@ -65,6 +65,7 @@ class EntityDragMixin(BaseEntityMixin):
 
             entity.release_cursor()
             self.is_dragged = True
+            entity.bring_to_front()
             if self.physics_sys is not None and self.physics_sys.is_climbing:
                 self.physics_sys.stop_climb()
             self.sprite_rotation = 0.0
@@ -159,6 +160,7 @@ class EntityDragMixin(BaseEntityMixin):
                 self.mod_manager.entity_type == EntityType.ENTITY
             )
             is_dead: bool = getattr(entity, "is_dead", False)
+            can_fly: bool = self.mod_manager.can_fly if self.mod_manager is not None else False
 
             self.locks.physics = self.is_physics_enabled
             if not self.is_physics_enabled:
@@ -173,12 +175,15 @@ class EntityDragMixin(BaseEntityMixin):
                 if is_living:
                     entity.state = EntityState.FALLING
                 entity._on_flung(Pos2D(vx, vy))
-                entity._check_window_drop_seat()
+                if not can_fly:
+                    entity._check_window_drop_seat()
             else:
                 self.velocity_x = 0.0
+                self.velocity_y = 0.0
                 if is_living:
-                    entity.state = EntityState.FALLING
-                entity._check_window_drop_seat()
+                    entity.state = EntityState.IDLE if can_fly else EntityState.FALLING
+                if not can_fly:
+                    entity._check_window_drop_seat()
             event.accept()
 
         if entity.is_hovered:

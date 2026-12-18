@@ -300,7 +300,7 @@ class ModManager:
 
     def _compile_behavior_mod(self, mod_folder_name: str, mod_path: Path) -> None:
         self.custom_behavior = compile_behavior_mod(
-            mod_folder_name, mod_path, self.entity_type
+            mod_folder_name, mod_path, self.entity_type, pack=self.pack
         )
 
     def save_mod_config(self, mod_folder_name: str, name: str) -> None:

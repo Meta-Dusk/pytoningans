@@ -5,6 +5,7 @@ from ...types import IGraphicsItem
 
 if TYPE_CHECKING:
     from ...components import IComponent
+    from ...modpack import BaseModPack
     from ..core import IWorld, IModInfo
     from ...types import AnimationName, IRect, Pos2D, StateName
 
@@ -14,6 +15,8 @@ class IBaseEntity(IGraphicsItem, Protocol):
     """Foundational interface for all entities and structures rendered on desktop."""
     mod_manager: Optional[IModInfo]
     world: Optional[IWorld]
+    pack: Optional[BaseModPack]
+    pack_id: Optional[str]
     facing_left: bool
     sprite_rotation: float
     velocity_y: float
@@ -83,6 +86,10 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     def toFront(self) -> None:
         """Brings the entity forward in the scene visual stacking order."""
+        ...
+
+    def bring_to_front(self) -> None:
+        """Brings the entity in front of all other entities in the world."""
         ...
 
     def destroy(self) -> None:

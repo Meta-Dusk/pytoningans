@@ -7,8 +7,10 @@ from PySide6.QtWidgets import QGraphicsItem, QGraphicsTextItem
 from PySide6.QtGui import QPainterPath, QPainter, QColor, QPen, QBrush, QFont
 from PySide6.QtCore import QRectF, Qt
 
+from ..constants import RenderLayer
+
 if TYPE_CHECKING:
-    from PySide6.QtWidgets import QWidget, QStyleOptionGraphicsItem
+    from PySide6.QtWidgets import QWidget, QStyleOptionGraphicsItem, QGraphicsScene
     from PySide6.QtGui import QTextOption, QTextDocument
     from ..entity import Entity
 
@@ -21,13 +23,19 @@ class SpeechBubble(QGraphicsItem):
         self, parent_entity: Optional[Entity], /, *,
         on_finished_speak: Optional[Callable[[], None]] = None
     ) -> None:
-        super().__init__(parent_entity)
+        super().__init__(None)
         self.entity: Optional[Entity] = parent_entity
         self._on_finished_speak = on_finished_speak
+        self.passthrough_mouse: bool = True
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setAcceptHoverEvents(False)
+        self.setZValue(RenderLayer.UI_SPEECH_BUBBLE)
         
         # Child text item moves and transforms with the speech bubble
         self.text_item: Optional[QGraphicsTextItem] = QGraphicsTextItem(self)
         self.text_item.setDefaultTextColor(QColor("#FFFFFF"))
+        self.text_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.text_item.setAcceptHoverEvents(False)
         
         font = QFont("Pixel Code", 11); font.setStyleHint(QFont.StyleHint.Monospace)
         self.text_item.setFont(font)
@@ -53,7 +61,8 @@ class SpeechBubble(QGraphicsItem):
         self.shake_duration: int = 0
         self.shake_amplitude: float = 0.0
         self._shake_offset: tuple[float, float] = (0.0, 0.0)
-        
+
+        self._sync_scene()
         self.hide()
 
     def speak(self, text: str, duration_ms: int = 4000) -> None:
@@ -101,7 +110,7 @@ class SpeechBubble(QGraphicsItem):
             
         self.show()
         self.update_position()
-        self.setZValue(1.0)
+        self.setZValue(RenderLayer.UI_SPEECH_BUBBLE)
 
     def interrupt_with(self, new_text: Optional[str], duration_ms: int = 4000) -> None:
         """
@@ -226,6 +235,8 @@ class SpeechBubble(QGraphicsItem):
         if not self.isVisible() and self._interrupt_hold_left <= 0:
             return
 
+        if self.isVisible():
+            self.update_position()
         self._update_impact_shake(dt)
         if self._update_interrupt_hold_pause(dt): return
         if self.is_typewriting:
@@ -291,10 +302,22 @@ class SpeechBubble(QGraphicsItem):
         self.update_position()
         self.update()
 
+    def _sync_scene(self) -> None:
+        if self.entity is None:
+            return
+        target_scene: Optional[QGraphicsScene] = self.entity.scene()
+        if target_scene is None and self.entity.world is not None:
+            target_scene = self.entity.world.scene
+        if target_scene is not None and self.scene() is not target_scene:
+            if self.scene() is not None:
+                self.scene().removeItem(self)
+            target_scene.addItem(self)
+
     def update_position(self) -> None:
         if not self.isVisible() and self._interrupt_hold_left <= 0: return
         if self.entity is None: return
-        
+
+        self._sync_scene()
         entity_width: float = self.entity.boundingRect().width()
         
         # Place the bubble's local (0,0) point (the tip of the tail) 
@@ -309,7 +332,7 @@ class SpeechBubble(QGraphicsItem):
             y = -18.0
         
         shake_offset_x, shake_offset_y = self._shake_offset
-        self.setPos(x + shake_offset_x, y + shake_offset_y)
+        self.setPos(self.entity.x() + x + shake_offset_x, self.entity.y() + y + shake_offset_y)
 
     def detach(self) -> None:
         """Tears down scene attachment, child text item, and parent circular reference."""

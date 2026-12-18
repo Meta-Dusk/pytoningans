@@ -1,9 +1,17 @@
-import random
-from typing import Optional
+from __future__ import annotations
 
-from PySide6.QtCore import QPointF, QRectF, Qt
+import random
+from typing import TYPE_CHECKING, Optional
+
+from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QGraphicsItem, QStyleOptionGraphicsItem, QWidget
+from PySide6.QtWidgets import QGraphicsItem
+
+from ...constants import RenderLayer
+
+if TYPE_CHECKING:
+    from PySide6.QtCore import QPointF
+    from PySide6.QtWidgets import QStyleOptionGraphicsItem, QWidget
 
 
 class DamageNumberItem(QGraphicsItem):
@@ -19,7 +27,10 @@ class DamageNumberItem(QGraphicsItem):
         self.is_heal: bool = is_heal
         self.start_pos: QPointF = start_pos
         self.setPos(start_pos)
-        self.setZValue(10.0)
+        self.passthrough_mouse: bool = True
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setAcceptHoverEvents(False)
+        self.setZValue(RenderLayer.UI_DAMAGE_NUMBER)
 
         self.lifetime: int = 700  # ms
         self.elapsed: int = 0

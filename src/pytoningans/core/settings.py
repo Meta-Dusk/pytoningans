@@ -25,6 +25,7 @@ class AppSettings:
     show_damage_numbers: bool = True
     show_health_numbers: bool = True
     enable_health_shake: bool = True
+    particles_in_front_of_ui: bool = False
     auto_hide_delay_ms: int = 3000
     enable_window_physics: bool = True
     avoid_window_spawn: bool = True
@@ -64,6 +65,7 @@ class SettingsManager(QObject):
                     show_damage_numbers=data.get("show_damage_numbers", True),
                     show_health_numbers=data.get("show_health_numbers", True),
                     enable_health_shake=data.get("enable_health_shake", True),
+                    particles_in_front_of_ui=data.get("particles_in_front_of_ui", False),
                     auto_hide_delay_ms=data.get("auto_hide_delay_ms", 3000),
                     enable_window_physics=data.get("enable_window_physics", True),
                     avoid_window_spawn=data.get("avoid_window_spawn", True),
@@ -96,6 +98,7 @@ class SettingsManager(QObject):
         show_damage_numbers: Optional[bool] = None,
         show_health_numbers: Optional[bool] = None,
         enable_health_shake: Optional[bool] = None,
+        particles_in_front_of_ui: Optional[bool] = None,
         auto_hide_delay_ms: Optional[int] = None,
         enable_window_physics: Optional[bool] = None,
         avoid_window_spawn: Optional[bool] = None,
@@ -121,6 +124,12 @@ class SettingsManager(QObject):
             changed = True
         if enable_health_shake is not None and self.settings.enable_health_shake != enable_health_shake:
             self.settings.enable_health_shake = enable_health_shake
+            changed = True
+        if (
+            particles_in_front_of_ui is not None and
+            self.settings.particles_in_front_of_ui != particles_in_front_of_ui
+        ):
+            self.settings.particles_in_front_of_ui = particles_in_front_of_ui
             changed = True
         if auto_hide_delay_ms is not None and self.settings.auto_hide_delay_ms != auto_hide_delay_ms:
             self.settings.auto_hide_delay_ms = auto_hide_delay_ms

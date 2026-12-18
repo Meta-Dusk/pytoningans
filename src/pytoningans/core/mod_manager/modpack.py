@@ -6,11 +6,14 @@ for bundled packs containing multiple entities, items, and structures.
 """
 from __future__ import annotations
 
-import json, importlib.util, inspect, sys
+import importlib.util
+import inspect, json, sys
 from pathlib import Path
+from types import ModuleType
 from typing import TYPE_CHECKING, Any, Optional, cast
 
 from ..api.modpack import ModPackConfig
+from .behavior_loader import register_api_aliases
 
 if TYPE_CHECKING:
     from ..entity import BaseEntity
@@ -24,6 +27,8 @@ class ModPack:
         self.manifest: ModPackConfig = manifest
         self.folder_path: Path = folder_path
         self.controller: Optional[BaseModPack] = None
+        self.script_module: Optional[ModuleType] = None
+        self._registered_module_names: list[str] = []
         self.shared_state: dict[str, Any] = {}
         
         self.entities: dict[str, tuple[str, str]] = {}
@@ -138,41 +143,50 @@ def sync_pack_manifest(pack_dir: Path) -> Optional[dict[str, Any]]:
         return None
 
 
-def compile_pack_controller(
+def load_pack_script(
     manifest: ModPackConfig, pack_dir: Path
-) -> Optional[BaseModPack]:
+) -> tuple[Optional[BaseModPack], Optional[ModuleType], list[str]]:
     """
-    Dynamically loads and instantiates the BaseModPack
-    subclass from the pack's shared script.
+    Dynamically loads `pack.py` (or `manifest.shared_script`), registers it in
+    `sys.modules` so sub-mods share the same live module/globals, and instantiates
+    any `BaseModPack` subclass found inside it.
     """
     script_name: str = manifest.shared_script or "pack.py"
     script_path: Path = pack_dir / script_name
     if not script_path.exists():
-        return None
+        return None, None, []
 
+    registered_names: list[str] = []
     try:
-        # Guarantee 'import api' resolves to core API
-        import pytoningans.core.api as core_api
-        import pytoningans.core.api.types as api_types
-        import pytoningans.core.api.components as api_components
-        import pytoningans.core.api.protocol as api_protocols
-        import pytoningans.core.api.behaviors as api_behaviors
-        import pytoningans.core.api.modpack as api_modpack
+        register_api_aliases()
 
-        sys.modules["api"] = core_api
-        sys.modules["api.types"] = api_types
-        sys.modules["api.components"] = api_components
-        sys.modules["api.protocols"] = api_protocols
-        sys.modules["api.behaviors"] = api_behaviors
-        sys.modules["api.modpack"] = api_modpack
-
-        spec = importlib.util.spec_from_file_location(
-            f"modpack_controller_{manifest.id}", str(script_path)
-        )
+        module_name: str = f"modpack_controller_{manifest.id}"
+        spec = importlib.util.spec_from_file_location(module_name, str(script_path))
         if spec is None or spec.loader is None:
-            return None
+            return None, None, []
 
-        module = importlib.util.module_from_spec(spec)
+        module: ModuleType = importlib.util.module_from_spec(spec)
+        sys.modules[module_name] = module
+        registered_names.append(module_name)
+
+        script_stem: str = script_path.stem or "pack"
+        for pkg_name in (pack_dir.name, manifest.id):
+            if not pkg_name or not pkg_name.isidentifier():
+                continue
+            pkg_mod: Optional[ModuleType] = sys.modules.get(pkg_name)
+            if pkg_mod is None:
+                pkg_mod = ModuleType(pkg_name)
+                pkg_mod.__path__ = [str(pack_dir)]
+                sys.modules[pkg_name] = pkg_mod
+                if pkg_name not in registered_names:
+                    registered_names.append(pkg_name)
+            setattr(pkg_mod, script_stem, module)
+
+            qualified_name: str = f"{pkg_name}.{script_stem}"
+            sys.modules[qualified_name] = module
+            if qualified_name not in registered_names:
+                registered_names.append(qualified_name)
+
         spec.loader.exec_module(module)
 
         target_base_name: str = "BaseModPack"
@@ -187,12 +201,25 @@ def compile_pack_controller(
                     instance = pack_cls()
                 instance.pack_info = manifest
                 instance.on_pack_loaded()
-                return instance
+                return instance, module, registered_names
+
+        return None, module, registered_names
 
     except Exception as e:
         print(f"Failed to load pack script {script_name} for pack '{manifest.id}': {e}")
 
-    return None
+    return None, None, registered_names
+
+
+def compile_pack_controller(
+    manifest: ModPackConfig, pack_dir: Path
+) -> Optional[BaseModPack]:
+    """
+    Dynamically loads and instantiates the BaseModPack
+    subclass from the pack's shared script.
+    """
+    controller, _, _ = load_pack_script(manifest, pack_dir)
+    return controller
 
 
 class ModPackRegistry:
@@ -214,7 +241,9 @@ class ModPackRegistry:
             return cached
 
         pack = ModPack(manifest=manifest, folder_path=pack_dir)
-        controller: Optional[BaseModPack] = compile_pack_controller(manifest, pack_dir)
+        controller, script_module, registered_names = load_pack_script(manifest, pack_dir)
+        pack.script_module = script_module
+        pack._registered_module_names = registered_names
         if controller is not None:
             pack.controller = controller
             pack.shared_state = controller.shared_state
@@ -230,5 +259,8 @@ class ModPackRegistry:
     @classmethod
     def clear(cls) -> None:
         """Clears all cached active modpack runtime instances."""
+        for pack in cls._active_packs.values():
+            for mod_name in pack._registered_module_names:
+                sys.modules.pop(mod_name, None)
         cls._active_packs.clear()
 

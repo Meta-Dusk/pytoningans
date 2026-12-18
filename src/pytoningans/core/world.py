@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QPoint, QPointF, QEvent
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
+from .constants import RenderLayer
 from .entity.indicators import DamageNumberItem
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
@@ -104,7 +105,7 @@ class WorldOverlay(QMainWindow):
             brush=QBrush(QColor(0, 0, 0, 1)),
             pen=Qt.PenStyle.NoPen
         )
-        self.capture_item.setZValue(-1000)
+        self.capture_item.setZValue(RenderLayer.CAPTURE_BACKING)
         self.capture_item.setVisible(False)
         
         self.particle_manager = ParticleManager(self.scene)
@@ -122,6 +123,15 @@ class WorldOverlay(QMainWindow):
         self.capture_item.setVisible(enabled)
         self.view.viewport().update()
         
+    @staticmethod
+    def _is_item_passthrough(item: QGraphicsItem) -> bool:
+        cur: Optional[QGraphicsItem] = item
+        while cur is not None:
+            if getattr(cur, "passthrough_mouse", False):
+                return True
+            cur = cur.parentItem()
+        return False
+
     def nativeEvent(
         self, eventType: Union[QByteArray, bytes, bytearray, memoryview[int]],
         message: int
@@ -144,18 +154,18 @@ class WorldOverlay(QMainWindow):
 
             local_pos: QPoint = self.view.mapFromGlobal(QPoint(x, y))
             scene_pos: QPointF = self.view.mapToScene(local_pos)
-            
-            item: Optional[QGraphicsItem] = self.scene.itemAt(
-                scene_pos, self.view.transform()
+
+            items: list[QGraphicsItem] = self.scene.items(
+                scene_pos,
+                Qt.ItemSelectionMode.IntersectsItemShape,
+                Qt.SortOrder.DescendingOrder,
+                self.view.transform(),
             )
-            # Ignore background capture surface AND passthrough particles
-            if (
-                item is not None and
-                item != self.capture_item and
-                not getattr(item, "passthrough_mouse", False)
-            ):
+            for item in items:
+                if item == self.capture_item or self._is_item_passthrough(item):
+                    continue
                 return True, HTCLIENT
-                
+
             return True, HTTRANSPARENT
             
         return super().nativeEvent(eventType, message)

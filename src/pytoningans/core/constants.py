@@ -2,6 +2,22 @@ from dataclasses import dataclass, field
 from enum import StrEnum, unique
 from typing import Any, Union
 
+class RenderLayer:
+    """Deterministic Z-value bands for QGraphicsScene stacking order."""
+    CAPTURE_BACKING: float = -1_000.0
+    ENTITY_BASE: float = 0.0
+    ENTITY_STEP: float = 0.1
+    ENTITY_MAX: float = 9_000.0
+    PARTICLE_BEHIND_UI: float = 10_000.0
+    UI_SPEECH_BUBBLE: float = 20_000.0
+    UI_HEALTH_BAR: float = 20_100.0
+    UI_DAMAGE_NUMBER: float = 20_200.0
+    PARTICLE_FRONT_UI: float = 30_000.0
+    STATS_OVERLAY: float = 99_999.0
+    SPAWN_PREVIEW: float = 999_998.0
+    SPAWN_RETICLE: float = 999_999.0
+
+
 @unique
 class VerificationStatus(StrEnum):
     PENDING = "pending"

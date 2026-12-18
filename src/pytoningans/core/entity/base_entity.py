@@ -8,7 +8,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap, QTransform
 
-from ..constants import EntityState, SystemLocks
+from ..constants import EntityState, RenderLayer, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
 from ..entity.indicators import HighlightOutlineItem, DebugHitboxOverlayItem
 from ..api import (
@@ -433,9 +433,61 @@ class BaseEntity(
         """Height from the boundingRect but in pixels."""
         return int(self.boundingRect().height())
         
+    def bring_to_front(self) -> None:
+        """
+        Brings this entity in front of all other entities, structures, and items
+        in its world, staying strictly below the particle and UI render layers.
+        """
+        if self.world is None:
+            new_z: float = min(
+                self.zValue() + RenderLayer.ENTITY_STEP,
+                RenderLayer.ENTITY_MAX - RenderLayer.ENTITY_STEP,
+            )
+            self.setZValue(new_z)
+            return
+
+        all_items: list[BaseEntity] = [
+            *self.world.active_entities,
+            *self.world.active_structures,
+            *self.world.active_items,
+        ]
+        others: list[BaseEntity] = [item for item in all_items if item is not self]
+        max_z: float = max(
+            (item.zValue() for item in others),
+            default=RenderLayer.ENTITY_BASE - RenderLayer.ENTITY_STEP,
+        )
+
+        if max_z + RenderLayer.ENTITY_STEP >= RenderLayer.ENTITY_MAX:
+            sorted_others: list[BaseEntity] = sorted(others, key=lambda item: item.zValue())
+            for idx, other in enumerate(sorted_others):
+                repacked_z: float = RenderLayer.ENTITY_BASE + (idx * RenderLayer.ENTITY_STEP)
+                other.setZValue(repacked_z)
+                other_held = getattr(other, "held_item", None)
+                if other_held is not None:
+                    other_held.setZValue(repacked_z + 0.05)
+            max_z = (
+                RenderLayer.ENTITY_BASE + ((len(sorted_others) - 1) * RenderLayer.ENTITY_STEP)
+                if sorted_others else
+                RenderLayer.ENTITY_BASE - RenderLayer.ENTITY_STEP
+            )
+
+        if (
+            self.zValue() > max_z and
+            self.zValue() >= RenderLayer.ENTITY_BASE and
+            self.zValue() < RenderLayer.ENTITY_MAX
+        ):
+            new_z = self.zValue()
+        else:
+            new_z = max(RenderLayer.ENTITY_BASE, max_z + RenderLayer.ENTITY_STEP)
+
+        self.setZValue(new_z)
+        held_item = getattr(self, "held_item", None)
+        if held_item is not None:
+            held_item.setZValue(new_z + 0.05)
+
     def toFront(self) -> None:
-        """Increases the z-value by 0.1."""
-        self.setZValue(self.zValue() + 0.1)
+        """Brings this entity in front of other entities in the scene."""
+        self.bring_to_front()
     
     def position(self) -> Pos2D:
         """

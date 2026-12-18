@@ -23,7 +23,7 @@ def ai_decision_tick(ai: AISystem) -> None:
     if ai.entity is None:
         return
     if ai.entity.state in (
-        EntityState.DRAG, EntityState.INTERACT, EntityState.CLIMBING
+        EntityState.DRAG, EntityState.INTERACT, EntityState.CLIMBING, EntityState.FALLING
     ):
         return
     if ai.entity.is_climbing:

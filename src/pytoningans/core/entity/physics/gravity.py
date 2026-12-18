@@ -10,16 +10,21 @@ from .window_collision import (
 )
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect
+    from PySide6.QtCore import QRect, QRectF
     from ...entity import BaseEntity
     from .system import PhysicsSystem
 
 _BOUNCE_RESTITUTION: float = 0.55
 _MIN_BOUNCE_SPEED: float = 3.5
+_FLYING_AIR_DAMPING: float = 0.96
 
 
 def _tick_horizontal_momentum(
-    entity: BaseEntity, time_scale: float, is_airborne: bool, is_bouncy: bool
+    entity: BaseEntity,
+    time_scale: float,
+    is_airborne: bool,
+    is_bouncy: bool,
+    air_damping: float = 0.985,
 ) -> bool:
     """
     Integrates fling horizontal velocity with window/screen collisions and friction.
@@ -62,10 +67,83 @@ def _tick_horizontal_momentum(
 
     entity.setPos(step_x, entity.y())
 
-    damping: float = (0.985 ** time_scale) if is_airborne else (0.72 ** time_scale)
+    damping: float = (air_damping ** time_scale) if is_airborne else (0.72 ** time_scale)
     entity.velocity_x *= damping
     if abs(entity.velocity_x) < 0.35:
         entity.velocity_x = 0.0
+    return did_bounce
+
+
+def _tick_flying_vertical_momentum(
+    entity: BaseEntity, time_scale: float, is_bouncy: bool
+) -> bool:
+    """
+    Integrates fling vertical velocity for flying entities with window/screen
+    collisions, optional bouncing, and aerial damping.
+    Returns True if a vertical bounce occurred.
+    """
+    if abs(entity.velocity_y) <= 0.01:
+        entity.velocity_y = 0.0
+        return False
+
+    did_bounce: bool = False
+    curr_y: float = entity.y()
+    step_y: float = curr_y + (entity.velocity_y * time_scale)
+    hitbox: QRect = get_effective_hitbox(entity)
+
+    if entity.world is not None and entity.should_use_window_physics:
+        entity_left: float = entity.x() + hitbox.x()
+        entity_right: float = entity_left + hitbox.width()
+        curr_top: float = curr_y + hitbox.y()
+        curr_bottom: float = curr_top + hitbox.height()
+        step_top: float = step_y + hitbox.y()
+        step_bottom: float = step_top + hitbox.height()
+
+        for win in entity.world.active_window_rects:
+            if entity_right <= win.left() + 4 or entity_left >= win.right() - 4:
+                continue
+
+            if entity.velocity_y > 0 and curr_bottom <= win.top() + 6 and step_bottom >= win.top():
+                step_y = float(win.top() - hitbox.y() - hitbox.height())
+                if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED:
+                    entity.velocity_y = -abs(entity.velocity_y) * _BOUNCE_RESTITUTION
+                    did_bounce = True
+                else:
+                    entity.velocity_y = 0.0
+                break
+
+            if entity.velocity_y < 0 and curr_top >= win.bottom() - 6 and step_top <= win.bottom():
+                step_y = float(win.bottom() - hitbox.y())
+                if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED:
+                    entity.velocity_y = abs(entity.velocity_y) * _BOUNCE_RESTITUTION
+                    did_bounce = True
+                else:
+                    entity.velocity_y = 0.0
+                break
+
+    if entity.world is not None:
+        scene_rect: QRectF = entity.world.scene.sceneRect()
+        min_y: float = float(scene_rect.top() - hitbox.y())
+        max_y: float = float(scene_rect.bottom() - hitbox.y() - hitbox.height())
+        if step_y <= min_y:
+            step_y = min_y
+            if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED:
+                entity.velocity_y = abs(entity.velocity_y) * _BOUNCE_RESTITUTION
+                did_bounce = True
+            else:
+                entity.velocity_y = 0.0
+        elif step_y >= max_y:
+            step_y = max_y
+            if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED:
+                entity.velocity_y = -abs(entity.velocity_y) * _BOUNCE_RESTITUTION
+                did_bounce = True
+            else:
+                entity.velocity_y = 0.0
+
+    entity.setPos(entity.x(), step_y)
+    entity.velocity_y *= _FLYING_AIR_DAMPING ** time_scale
+    if abs(entity.velocity_y) < 0.35:
+        entity.velocity_y = 0.0
     return did_bounce
 
 
@@ -119,13 +197,33 @@ def tick_gravity_and_collisions(
 
     if entity.mod_manager.can_fly and not is_dead:
         bounced_h: bool = _tick_horizontal_momentum(
-            entity, time_scale, is_airborne=True, is_bouncy=is_bouncy
+            entity,
+            time_scale,
+            is_airborne=True,
+            is_bouncy=is_bouncy,
+            air_damping=_FLYING_AIR_DAMPING,
+        )
+        bounced_v: bool = _tick_flying_vertical_momentum(
+            entity, time_scale, is_bouncy=is_bouncy
         )
         system.is_grounded = False
         system._ground_state_initialized = True
-        if bounced_h:
+        if bounced_h or bounced_v:
             entity._on_bounce()
-        if abs(entity.velocity_x) < 0.35 and entity.state == EntityState.FALLING:
+
+        if abs(entity.velocity_x) > 1.5:
+            target_tilt: float = max(-20.0, min(20.0, entity.velocity_x * 0.85))
+            entity.sprite_rotation = (entity.sprite_rotation * 0.82) + (target_tilt * 0.18)
+        elif abs(entity.sprite_rotation) > 0.01:
+            entity.sprite_rotation *= 0.88 ** time_scale
+            if abs(entity.sprite_rotation) < 0.5:
+                entity.sprite_rotation = 0.0
+
+        if (
+            abs(entity.velocity_x) < 0.35
+            and abs(entity.velocity_y) < 0.35
+            and entity.state == EntityState.FALLING
+        ):
             entity.sprite_rotation = 0.0
             entity.anim_sys.set_state(EntityState.IDLE)
         return

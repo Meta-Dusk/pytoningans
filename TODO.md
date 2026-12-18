@@ -55,12 +55,8 @@ but around medium effort required.
 - [P2] Optimize Supabase storage by deleting old modpack versions (prefer keeping latest versions only).
 - [P4] Make items' `Used` state be repeatable when configured.
 - [P2] Fix OS window collisions, by ignoring if not visible (in front of a maximized window).
-- [P2] Fix flying entities not getting flung correctly (flung velocity only uses horizontal values, instead of also moving them vertically).
 - [P2] Manual API update doesn't work in packaged app (most probably because it's not built for it). Fix could be uploading the API to Supabase.
 - [P2] Fix stuttering whenever the mod list gets loaded (it should probably only load the list once per app startup, and have an optional refresh button).
-- [P2] Make sure to always render particles in front of all entities.
-- [P2] Mod pack global variables aren't really accessible by its sub mods.
-- [P2] Fix the import error when importing specific API modules such as `api.protocol` in custom behavior scripts (importing just `api` works).
 
 ## Main Features
 

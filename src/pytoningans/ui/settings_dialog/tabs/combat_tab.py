@@ -95,6 +95,14 @@ class CombatTab(BaseSettingsTab):
         self.health_numbers_cb.toggled.connect(self._on_control_changed)
         combat_layout.addWidget(self.health_numbers_cb)
 
+        self.particles_in_front_of_ui_cb = QCheckBox("Render Particles in Front of UI Elements")
+        self.particles_in_front_of_ui_cb.setToolTip(
+            "When enabled, particles render above speech bubbles, health bars, and damage numbers.\n"
+            "By default, particles render in front of entities but behind UI elements."
+        )
+        self.particles_in_front_of_ui_cb.toggled.connect(self._on_control_changed)
+        combat_layout.addWidget(self.particles_in_front_of_ui_cb)
+
         combat_layout.addWidget(create_separator())
 
         # Desktop Window Physics
@@ -127,6 +135,7 @@ class CombatTab(BaseSettingsTab):
         self.damage_numbers_cb.setChecked(settings.show_damage_numbers)
         self.health_shake_cb.setChecked(settings.enable_health_shake)
         self.health_numbers_cb.setChecked(settings.show_health_numbers)
+        self.particles_in_front_of_ui_cb.setChecked(settings.particles_in_front_of_ui)
         self.window_physics_cb.setChecked(settings.enable_window_physics)
         self._is_loading = False
 
@@ -136,6 +145,7 @@ class CombatTab(BaseSettingsTab):
             "show_damage_numbers": self.damage_numbers_cb.isChecked(),
             "show_health_numbers": self.health_numbers_cb.isChecked(),
             "enable_health_shake": self.health_shake_cb.isChecked(),
+            "particles_in_front_of_ui": self.particles_in_front_of_ui_cb.isChecked(),
             "auto_hide_delay_ms": self.hide_delay_spin.value() * 1000,
             "enable_window_physics": self.window_physics_cb.isChecked(),
         }
