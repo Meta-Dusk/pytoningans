@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import ctypes
+import ctypes, sys
 from ctypes import wintypes
 from typing import TYPE_CHECKING, cast, Optional, Union
 
-from PySide6.QtCore import Qt, QPoint, QPointF, QEvent
+from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QRect
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
@@ -14,13 +14,49 @@ from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect, QRectF, QObject, QByteArray
+    from PySide6.QtCore import QRectF, QObject, QByteArray
     from PySide6.QtGui import QScreen, QKeyEvent, QMouseEvent
     from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem, QWidget
     from .entity_manager import EntityManager
     from .entity import BaseEntity, BaseStructure, BaseItem, Entity
     from .window_tracker import TrackedWindow
     from .spawning import SpawningSystem
+
+
+_ABM_GETSTATE = 0x00000004
+_ABM_GETTASKBARPOS = 0x00000005
+_ABS_AUTOHIDE = 0x00000001
+_ABE_LEFT = 0
+_ABE_TOP = 1
+_ABE_RIGHT = 2
+_ABE_BOTTOM = 3
+
+
+class _APPBARDATA(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("hWnd", wintypes.HWND),
+        ("uCallbackMessage", wintypes.UINT),
+        ("uEdge", wintypes.UINT),
+        ("rc", wintypes.RECT),
+        ("lParam", wintypes.LPARAM),
+    ]
+
+
+def _get_autohide_taskbar_edge() -> Optional[int]:
+    """Returns the edge (ABE_*) of the Windows auto-hide taskbar if active, else None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        abd = _APPBARDATA()
+        abd.cbSize = ctypes.sizeof(_APPBARDATA)
+        state = ctypes.windll.shell32.SHAppBarMessage(_ABM_GETSTATE, ctypes.byref(abd))
+        if state & _ABS_AUTOHIDE:
+            ctypes.windll.shell32.SHAppBarMessage(_ABM_GETTASKBARPOS, ctypes.byref(abd))
+            return int(abd.uEdge)
+    except Exception:
+        return None
+    return None
 
 
 class WorldView(QGraphicsView):
@@ -94,14 +130,11 @@ class WorldOverlay(QMainWindow):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         
         self.scene = QGraphicsScene(self)
-        
-        screen_geom: QRect = self.target_screen.availableGeometry()
-        self.scene.setSceneRect(0, 0, screen_geom.width(), screen_geom.height())
-        
+
         #? Invisible alpha=1 backing to enable
         #? Windows DWM hit testing when placement mode is active
         self.capture_item: QGraphicsRectItem = self.scene.addRect(
-            0, 0, screen_geom.width(), screen_geom.height(),
+            0, 0, 1, 1,
             brush=QBrush(QColor(0, 0, 0, 1)),
             pen=Qt.PenStyle.NoPen
         )
@@ -113,7 +146,40 @@ class WorldOverlay(QMainWindow):
         self.view = WorldView(self.scene, self)
         
         self.setCentralWidget(self.view)
-        self.setGeometry(screen_geom)
+        self._apply_screen_geometry()
+        self.target_screen.availableGeometryChanged.connect(
+            lambda _r: self._apply_screen_geometry()
+        )
+        self.target_screen.geometryChanged.connect(
+            lambda _r: self._apply_screen_geometry()
+        )
+
+    @staticmethod
+    def _compute_overlay_geometry(screen: QScreen) -> QRect:
+        """
+        Computes overlay bounds that exclude docked taskbars and avoid matching
+        the full monitor rect (which triggers Windows DWM fullscreen detection
+        and blocks auto-hide taskbar hover triggers).
+        """
+        avail: QRect = screen.availableGeometry()
+        full: QRect = screen.geometry()
+        if avail != full:
+            return avail
+
+        edge: Optional[int] = _get_autohide_taskbar_edge()
+        if edge == _ABE_LEFT:
+            return avail.adjusted(2, 0, 0, 0)
+        if edge == _ABE_TOP:
+            return avail.adjusted(0, 2, 0, 0)
+        if edge == _ABE_RIGHT:
+            return avail.adjusted(0, 0, -2, 0)
+        return avail.adjusted(0, 0, 0, -2)
+
+    def _apply_screen_geometry(self) -> None:
+        overlay_geom: QRect = self._compute_overlay_geometry(self.target_screen)
+        self.scene.setSceneRect(0, 0, overlay_geom.width(), overlay_geom.height())
+        self.capture_item.setRect(0, 0, overlay_geom.width(), overlay_geom.height())
+        self.setGeometry(overlay_geom)
 
     def set_input_capture(self, enabled: bool) -> None:
         """
@@ -199,8 +265,13 @@ class WorldOverlay(QMainWindow):
             tw.hwnd, dx, dy
         )
         if success and (actual_dx != 0 or actual_dy != 0):
-            lr.translate(actual_dx, actual_dy)
-            if win_rect is not lr:
+            win_rect_updated: bool = False
+            for entry_tw, entry_lr in self.active_windows:
+                if entry_tw.hwnd == tw.hwnd:
+                    entry_lr.translate(actual_dx, actual_dy)
+                    if entry_lr is win_rect:
+                        win_rect_updated = True
+            if not win_rect_updated:
                 win_rect.translate(actual_dx, actual_dy)
 
             # Carry any entities currently standing on top of this window platform

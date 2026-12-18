@@ -12,7 +12,9 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.constants import EntityType
-from pytoningans.core.mod_manager import resolve_mod_path, extract_mod_or_pack_from_zip
+from pytoningans.core.mod_manager import (
+    resolve_mod_path, extract_mod_or_pack_from_zip, invalidate_mod_list_cache
+)
 
 if TYPE_CHECKING:
     from .supabase_client import SupabaseClient
@@ -37,6 +39,7 @@ def _stamp_installed_manifest(target_dir: Path, item: CommunityModItem) -> None:
         ModPackRegistry.clear()
     except Exception:
         pass
+    invalidate_mod_list_cache()
 
     if not target_dir.exists():
         return
@@ -95,6 +98,7 @@ def _stamp_installed_manifest(target_dir: Path, item: CommunityModItem) -> None:
         ModPackRegistry.clear()
     except Exception:
         pass
+    invalidate_mod_list_cache()
 
 
 def install_catalog_item(
@@ -300,6 +304,7 @@ def uninstall_installed_mod(
             ModPackRegistry.clear()
         except Exception:
             pass
+        invalidate_mod_list_cache(mods_dir)
         item.is_installed = False
         item.installed_version = None
         item.has_update = False

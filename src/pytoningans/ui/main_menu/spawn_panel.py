@@ -13,7 +13,9 @@ from ...core.constants import EntityType
 from ...core.world import WorldOverlay
 from ...core.settings import SettingsManager
 from ...core.spawning import SpawnAreaMode
-from ..mod_catalog_table import ModPickerPopup, load_mod_preview_pixmap
+from ..mod_catalog import (
+    ModPickerPopup, clear_mod_preview_cache, load_mod_preview_pixmap
+)
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
@@ -51,7 +53,9 @@ class SpawnPanel(QWidget):
         self.category_combo.addItem("Entities Only", EntityType.ENTITY)
         self.category_combo.addItem("Structures Only", EntityType.STRUCTURE)
         self.category_combo.addItem("Items Only", EntityType.ITEM)
-        self.category_combo.currentIndexChanged.connect(self.refresh_spawn_list)
+        self.category_combo.currentIndexChanged.connect(
+            lambda _idx: self.refresh_spawn_list(force_refresh=False)
+        )
         filter_layout.addWidget(self.category_combo, stretch=1)
         layout.addLayout(filter_layout)
 
@@ -95,6 +99,15 @@ class SpawnPanel(QWidget):
         self.select_mod_btn.setToolTip("Open searchable, sortable mod picker")
         self.select_mod_btn.clicked.connect(self._on_browse_mods_clicked)
         selector_layout.addWidget(self.select_mod_btn)
+
+        self.refresh_mods_btn = QPushButton("↻")
+        self.refresh_mods_btn.setObjectName("RowBtn")
+        self.refresh_mods_btn.setFixedWidth(30)
+        self.refresh_mods_btn.setToolTip("Rescan mods folder from disk")
+        self.refresh_mods_btn.clicked.connect(
+            lambda: self.refresh_spawn_list(force_refresh=True)
+        )
+        selector_layout.addWidget(self.refresh_mods_btn)
 
         layout.addWidget(self.mod_selector_frame)
 
@@ -214,11 +227,16 @@ class SpawnPanel(QWidget):
 
         self.monitor_combo.addItem("Random Monitor", userData="random")
 
-    def refresh_spawn_list(self) -> None:
+    def refresh_spawn_list(self, force_refresh: bool = False) -> None:
         """Refreshes available mods for the active category and updates the inline preview."""
         selected_category: str = str(self.category_combo.currentData() or "all")
 
-        entries: list[ModEntryInfo] = self.manager.mod_manager.get_detailed_mod_list()
+        if force_refresh:
+            clear_mod_preview_cache()
+
+        entries: list[ModEntryInfo] = self.manager.mod_manager.get_detailed_mod_list(
+            force_refresh=force_refresh
+        )
         self._entries_by_id = {e.mod_id: e for e in entries}
         filtered: list[ModEntryInfo] = [
             e for e in entries

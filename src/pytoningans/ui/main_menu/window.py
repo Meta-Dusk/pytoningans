@@ -131,7 +131,9 @@ class MainMenu(QWidget):
             self.hub_window = ModManagerHub(self)
             self.hub_window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             self.hub_window.destroyed.connect(self._on_hub_destroyed)
-            self.hub_window.mods_updated.connect(self.spawn_panel.refresh_spawn_list)
+            self.hub_window.mods_updated.connect(
+                lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
+            )
             self.hub_window.show()
         else:
             self.hub_window.activateWindow()
@@ -157,7 +159,9 @@ class MainMenu(QWidget):
             self.browser_dialog = ModBrowserDialog(self.manager.mod_manager, main_menu=self)
             self.browser_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             self.browser_dialog.destroyed.connect(self._on_browser_destroyed)
-            self.browser_dialog.mods_updated.connect(self.spawn_panel.refresh_spawn_list)
+            self.browser_dialog.mods_updated.connect(
+                lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
+            )
             self.browser_dialog.show()
         else:
             self.browser_dialog.activateWindow()

@@ -1,0 +1,45 @@
+"""Data models, item roles, and visual badge constants for the Mod Catalog."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QColor
+
+from ...core.constants import EntityType
+
+if TYPE_CHECKING:
+    from ...core.mod_manager.discovery import ModEntryInfo
+
+
+STANDALONE_FOLDER_KEY = "__standalone__"
+
+ROLE_KIND = Qt.ItemDataRole.UserRole
+ROLE_ENTRY = Qt.ItemDataRole.UserRole + 1
+ROLE_MOD_ID = Qt.ItemDataRole.UserRole + 2
+ROLE_FOLDER = Qt.ItemDataRole.UserRole + 3
+
+TYPE_COLORS: dict[str, QColor] = {
+    EntityType.ENTITY: QColor("#2563eb"),
+    EntityType.STRUCTURE: QColor("#7c3aed"),
+    EntityType.ITEM: QColor("#d97706"),
+}
+PACK_BADGE_COLOR = QColor("#0891b2")
+COUNT_BADGE_COLOR = QColor("#475569")
+VERSION_BADGE_COLOR = QColor("#059669")
+
+
+@dataclass(slots=True)
+class CatalogFolderInfo:
+    """Represents a root directory entry (Modpack or Standalone group) in folder view."""
+
+    folder_key: str
+    name: str
+    is_standalone: bool
+    pack_id: Optional[str] = None
+    version: str = ""
+    author: str = ""
+    description: str = ""
+    tags: list[str] = field(default_factory=list)
+    entries: list[ModEntryInfo] = field(default_factory=list)

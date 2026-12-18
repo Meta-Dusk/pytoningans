@@ -67,7 +67,7 @@ class EntityManager:
         # Generate an overlay for every monitor
         for screen in screens:
             world = WorldOverlay(screen, self)
-            world.showFullScreen()
+            world.show()
             self.active_worlds.append(world)
 
     def _has_window_triggers(self) -> bool:

@@ -51,12 +51,9 @@ but around medium effort required.
 ## Important Fixes
 
 - [P4] Make sure to bundle a modpack as sample content when installing offline.
-- [P2] Fix issue with world overlays blocking mouse cursors from opening the taskbar when an application is maximized in the main monitor.
 - [P2] Optimize Supabase storage by deleting old modpack versions (prefer keeping latest versions only).
 - [P4] Make items' `Used` state be repeatable when configured.
-- [P2] Fix OS window collisions, by ignoring if not visible (in front of a maximized window).
 - [P2] Manual API update doesn't work in packaged app (most probably because it's not built for it). Fix could be uploading the API to Supabase.
-- [P2] Fix stuttering whenever the mod list gets loaded (it should probably only load the list once per app startup, and have an optional refresh button).
 
 ## Main Features
 

@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pytoningans.core.settings import HealthBarMode
+from pytoningans.core.settings import HealthBarMode, WindowCollisionMode
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
 
@@ -117,10 +117,32 @@ class CombatTab(BaseSettingsTab):
         self.window_physics_cb.toggled.connect(self._on_control_changed)
         combat_layout.addWidget(self.window_physics_cb)
 
+        win_mode_layout = QHBoxLayout()
+        win_mode_lbl = QLabel("Occlusion Mode:")
+        win_mode_lbl.setFixedWidth(140)
+        win_mode_layout.addWidget(win_mode_lbl)
+        self.window_collision_mode_combo = QComboBox()
+        self.window_collision_mode_combo.addItem(
+            "Accurate (Adjust for Partial Occlusion)",
+            WindowCollisionMode.ACCURATE,
+        )
+        self.window_collision_mode_combo.addItem(
+            "Unoccluded Windows Only",
+            WindowCollisionMode.UNOCCLUDED_ONLY,
+        )
+        self.window_collision_mode_combo.setToolTip(
+            "Accurate: Clips window hitboxes to their visible, non-occluded regions.\n"
+            "Unoccluded Only: Ignores any window partially or fully covered by another window."
+        )
+        self.window_collision_mode_combo.currentIndexChanged.connect(self._on_control_changed)
+        win_mode_layout.addWidget(self.window_collision_mode_combo, stretch=1)
+        combat_layout.addLayout(win_mode_layout)
+
         combat_layout.addStretch()
 
     def _on_control_changed(self, *_: Any) -> None:
         self.hide_delay_spin.setEnabled(self.mode_combo.currentData() == HealthBarMode.ON_DAMAGE)
+        self.window_collision_mode_combo.setEnabled(self.window_physics_cb.isChecked())
         self._notify_values_changed()
 
     def load_values(self, settings: AppSettings) -> None:
@@ -137,6 +159,12 @@ class CombatTab(BaseSettingsTab):
         self.health_numbers_cb.setChecked(settings.show_health_numbers)
         self.particles_in_front_of_ui_cb.setChecked(settings.particles_in_front_of_ui)
         self.window_physics_cb.setChecked(settings.enable_window_physics)
+        win_mode_idx: int = self.window_collision_mode_combo.findData(
+            settings.window_collision_mode
+        )
+        if win_mode_idx >= 0:
+            self.window_collision_mode_combo.setCurrentIndex(win_mode_idx)
+        self.window_collision_mode_combo.setEnabled(settings.enable_window_physics)
         self._is_loading = False
 
     def collect_values(self) -> dict[str, Any]:
@@ -148,4 +176,8 @@ class CombatTab(BaseSettingsTab):
             "particles_in_front_of_ui": self.particles_in_front_of_ui_cb.isChecked(),
             "auto_hide_delay_ms": self.hide_delay_spin.value() * 1000,
             "enable_window_physics": self.window_physics_cb.isChecked(),
+            "window_collision_mode": (
+                self.window_collision_mode_combo.currentData()
+                or WindowCollisionMode.ACCURATE
+            ),
         }

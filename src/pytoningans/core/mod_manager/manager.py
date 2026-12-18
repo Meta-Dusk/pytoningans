@@ -23,7 +23,7 @@ from .config_io import (
 )
 from .discovery import (
     IGNORED_MOD_FOLDERS, get_available_mods_with_type, get_detailed_mod_list,
-    get_available_packs, resolve_mod_path,
+    get_available_packs, invalidate_mod_list_cache, resolve_mod_path,
 )
 from .modpack import ModPackRegistry
 from .physics import get_frame_physics, get_frame_hold_point
@@ -125,17 +125,27 @@ class ModManager:
         """Returns the entity type, defaulting to 'entity' for backward compatibility."""
         return self.config.entity_type if self.config is not None else EntityType.ENTITY
 
-    def get_available_mods_with_type(self) -> dict[str, tuple[str, str]]:
+    def get_available_mods_with_type(
+        self, *, force_refresh: bool = False
+    ) -> dict[str, tuple[str, str]]:
         """Returns a dict mapping mod_id -> (display_name, entity_type)."""
-        return get_available_mods_with_type(self.mods_dir, self.IGNORED_MOD_FOLDERS)
+        return get_available_mods_with_type(
+            self.mods_dir, self.IGNORED_MOD_FOLDERS, force_refresh=force_refresh
+        )
 
     def get_available_packs(self) -> dict[str, ModPack]:
         """Returns a dict mapping pack_id -> ModPack for all modpacks."""
         return get_available_packs(self.mods_dir, self.IGNORED_MOD_FOLDERS)
 
-    def get_detailed_mod_list(self) -> list[ModEntryInfo]:
+    def get_detailed_mod_list(self, *, force_refresh: bool = False) -> list[ModEntryInfo]:
         """Returns a full list of ModEntryInfo for all standalone mods and pack sub-entities."""
-        return get_detailed_mod_list(self.mods_dir, self.IGNORED_MOD_FOLDERS)
+        return get_detailed_mod_list(
+            self.mods_dir, self.IGNORED_MOD_FOLDERS, force_refresh=force_refresh
+        )
+
+    def invalidate_mod_list_cache(self) -> None:
+        """Clears the cached mod list for this manager's mods directory."""
+        invalidate_mod_list_cache(self.mods_dir)
 
     def load_mod(self, mod_folder_name: str) -> bool:
         """Loads a mod folder by name or namespaced pack ID, parsing configuration and loading sprite sheet."""
@@ -360,6 +370,7 @@ class ModManager:
 
         self.config = config
         save_config_file(config_path, config)
+        self.invalidate_mod_list_cache()
         try:
             generate_animations_enum(mod_path, self.animations)
         except Exception as e:
@@ -412,6 +423,7 @@ class ModManager:
         )
         if success and new_sheet is not None:
             self._global_sheet = new_sheet
+            self.invalidate_mod_list_cache()
             return True
         return False
 

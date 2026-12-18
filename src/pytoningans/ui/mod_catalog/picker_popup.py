@@ -1,0 +1,248 @@
+"""Searchable, sortable Catalogue-style popup dialog for picking a mod to spawn."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (
+    QDialog,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..mod_editor.components import CustomSizeGrip
+from ..title_bar import CustomTitleBar
+from .catalog_widget import ModCatalogTableWidget
+from .previews import (
+    clear_mod_preview_cache,
+    load_folder_preview_pixmap,
+    load_mod_preview_pixmap,
+)
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QResizeEvent
+    from ...core.mod_manager import ModManager
+    from ...core.mod_manager.discovery import ModEntryInfo
+    from .models import CatalogFolderInfo
+
+
+class ModPickerPopup(QDialog):
+    """
+    Searchable, sortable Catalogue-style popup with an inline sprite preview
+    for picking a mod to spawn.
+    """
+
+    def __init__(
+        self,
+        mod_manager: ModManager,
+        *,
+        initial_category: str = "all",
+        current_mod_id: Optional[str] = None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.mod_manager: ModManager = mod_manager
+        self.selected_mod_id: Optional[str] = current_mod_id
+
+        self.setWindowTitle("Select Mod to Spawn")
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        self.resize(960, 540)
+        self.setMinimumSize(680, 400)
+
+        self._setup_ui()
+        self.catalog_table.populate(
+            self.mod_manager.get_detailed_mod_list(),
+            packs=self.mod_manager.get_available_packs(),
+        )
+        self.catalog_table.set_type_filter(initial_category)
+        if current_mod_id is not None:
+            self.catalog_table.select_mod_id(current_mod_id)
+        self._update_preview()
+
+        self.grip = CustomSizeGrip(self)
+        self.grip.setFixedSize(16, 16)
+
+    def _setup_ui(self) -> None:
+        root_layout = QVBoxLayout(self)
+        root_layout.setContentsMargins(0, 0, 0, 0)
+        root_layout.setSpacing(0)
+
+        self.title_bar = CustomTitleBar(self, "Select Mod to Spawn")
+        root_layout.addWidget(self.title_bar)
+
+        content = QWidget()
+        content_layout = QHBoxLayout(content)
+        content_layout.setContentsMargins(14, 14, 14, 14)
+        content_layout.setSpacing(14)
+
+        self.catalog_table = ModCatalogTableWidget(self)
+        self.catalog_table.selection_changed.connect(self._update_preview)
+        self.catalog_table.mod_activated.connect(self._on_mod_activated)
+        self.catalog_table.refresh_requested.connect(self._on_refresh_clicked)
+        content_layout.addWidget(self.catalog_table, stretch=3)
+
+        # Right column: Quick Inline Preview + Confirm/Cancel
+        preview_card = QFrame()
+        preview_card.setObjectName("ActionRow")
+        preview_card.setFixedWidth(230)
+        preview_layout = QVBoxLayout(preview_card)
+        preview_layout.setContentsMargins(12, 12, 12, 12)
+        preview_layout.setSpacing(8)
+
+        preview_hdr = QLabel("Preview:")
+        preview_hdr.setObjectName("SectionHeader")
+        preview_layout.addWidget(preview_hdr)
+
+        self.preview_thumb = QLabel("No Preview")
+        self.preview_thumb.setFixedSize(112, 112)
+        self.preview_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.preview_thumb.setStyleSheet(
+            "background-color: #181825; border: 1px solid #313244; "
+            "border-radius: 6px; color: #6c7086;"
+        )
+        preview_layout.addWidget(
+            self.preview_thumb, alignment=Qt.AlignmentFlag.AlignCenter
+        )
+
+        self.preview_name_lbl = QLabel("No mod selected")
+        self.preview_name_lbl.setWordWrap(True)
+        self.preview_name_lbl.setStyleSheet("font-weight: bold; font-size: 13px;")
+        preview_layout.addWidget(self.preview_name_lbl)
+
+        self.preview_meta_lbl = QLabel("")
+        self.preview_meta_lbl.setObjectName("HelperText")
+        self.preview_meta_lbl.setWordWrap(True)
+        preview_layout.addWidget(self.preview_meta_lbl)
+
+        self.preview_desc_lbl = QLabel("")
+        self.preview_desc_lbl.setObjectName("HelperText")
+        self.preview_desc_lbl.setWordWrap(True)
+        self.preview_desc_lbl.hide()
+        preview_layout.addWidget(self.preview_desc_lbl)
+
+        self.preview_tags_lbl = QLabel("")
+        self.preview_tags_lbl.setObjectName("HelperText")
+        self.preview_tags_lbl.setWordWrap(True)
+        preview_layout.addWidget(self.preview_tags_lbl)
+
+        preview_layout.addStretch()
+
+        self.select_btn = QPushButton("Select Mod")
+        self.select_btn.setObjectName("PrimaryBtn")
+        self.select_btn.setEnabled(False)
+        self.select_btn.clicked.connect(self._on_confirm_clicked)
+        preview_layout.addWidget(self.select_btn)
+
+        cancel_btn = QPushButton("Cancel")
+        cancel_btn.clicked.connect(self.reject)
+        preview_layout.addWidget(cancel_btn)
+
+        content_layout.addWidget(preview_card, stretch=0)
+        root_layout.addWidget(content)
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.grip.move(
+            self.width() - self.grip.width(),
+            self.height() - self.grip.height(),
+        )
+        self.grip.raise_()
+
+    def _on_refresh_clicked(self) -> None:
+        clear_mod_preview_cache()
+        self.catalog_table.populate(
+            self.mod_manager.get_detailed_mod_list(force_refresh=True),
+            packs=self.mod_manager.get_available_packs(),
+        )
+        self._update_preview()
+
+    def _update_preview(self) -> None:
+        folder: Optional[CatalogFolderInfo] = self.catalog_table.get_selected_folder()
+        if folder is not None:
+            pix = load_folder_preview_pixmap(folder, size=96)
+            if not pix.isNull():
+                self.preview_thumb.setText("")
+                self.preview_thumb.setPixmap(pix)
+            else:
+                self.preview_thumb.setPixmap(QPixmap())
+                self.preview_thumb.setText("📁" if folder.is_standalone else "📦")
+
+            self.preview_name_lbl.setText(folder.name)
+            meta_lines: list[str] = [
+                "Standalone Mods" if folder.is_standalone else "Modpack",
+                f"Items: {len(folder.entries)}",
+            ]
+            if folder.version:
+                meta_lines.append(f"Version: v{folder.version}")
+            if folder.author:
+                meta_lines.append(f"Author: {folder.author}")
+            self.preview_meta_lbl.setText("\n".join(meta_lines))
+
+            if folder.description.strip():
+                self.preview_desc_lbl.setText(folder.description.strip())
+                self.preview_desc_lbl.show()
+            else:
+                self.preview_desc_lbl.hide()
+
+            if folder.tags:
+                self.preview_tags_lbl.setText("Tags: " + ", ".join(folder.tags[:6]))
+            else:
+                self.preview_tags_lbl.setText("")
+            self.select_btn.setText("Open Folder")
+            self.select_btn.setEnabled(True)
+            return
+
+        entry: Optional[ModEntryInfo] = self.catalog_table.get_selected_entry()
+        if entry is None:
+            self.preview_thumb.setPixmap(QPixmap())
+            self.preview_thumb.setText("No Selection")
+            self.preview_name_lbl.setText("No mod selected")
+            self.preview_meta_lbl.setText("")
+            self.preview_desc_lbl.hide()
+            self.preview_tags_lbl.setText("")
+            self.select_btn.setText("Select Mod")
+            self.select_btn.setEnabled(False)
+            return
+
+        pix = load_mod_preview_pixmap(entry, size=96)
+        if not pix.isNull():
+            self.preview_thumb.setText("")
+            self.preview_thumb.setPixmap(pix)
+        else:
+            self.preview_thumb.setPixmap(QPixmap())
+            self.preview_thumb.setText("No Sprite")
+
+        self.preview_name_lbl.setText(entry.display_name)
+        pack_text: str = (
+            f"Pack: {entry.pack_name}" if entry.pack_name else "Standalone"
+        )
+        self.preview_meta_lbl.setText(
+            f"Type: {entry.entity_type.capitalize()}\n{pack_text}"
+        )
+        self.preview_desc_lbl.hide()
+        if entry.tags:
+            self.preview_tags_lbl.setText("Tags: " + ", ".join(entry.tags[:6]))
+        else:
+            self.preview_tags_lbl.setText("")
+        self.select_btn.setText("Select Mod")
+        self.select_btn.setEnabled(True)
+
+    def _on_mod_activated(self, mod_id: str) -> None:
+        self.selected_mod_id = mod_id
+        self.accept()
+
+    def _on_confirm_clicked(self) -> None:
+        folder: Optional[CatalogFolderInfo] = self.catalog_table.get_selected_folder()
+        if folder is not None:
+            self.catalog_table.enter_folder(folder.folder_key)
+            return
+        mod_id: Optional[str] = self.catalog_table.get_selected_mod_id()
+        if mod_id is not None:
+            self.selected_mod_id = mod_id
+            self.accept()
