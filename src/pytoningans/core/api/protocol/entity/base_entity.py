@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
 from ...types import IGraphicsItem
 
 if TYPE_CHECKING:
@@ -27,6 +27,7 @@ class IBaseEntity(IGraphicsItem, Protocol):
     is_cursor_grabbed: bool
     is_following_cursor: bool
     components: dict[str, IComponent]
+    custom_data: dict[str, Any]
 
     @property
     def state(self) -> str:
@@ -157,6 +158,7 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     is_force_idle: bool
     is_physics_enabled: bool
+    is_grounded: bool
     is_hovered: bool
     is_dragged: bool
     is_interactable: bool

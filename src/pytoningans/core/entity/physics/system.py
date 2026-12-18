@@ -32,6 +32,8 @@ class PhysicsSystem:
         self.is_climbing: bool = False
         self.climbing_window: Optional[QRect] = None
         self.climbing_side: _ClimbingSide = ""
+        self.is_grounded: bool = False
+        self._ground_state_initialized: bool = False
 
     def update(self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None) -> None:
         """Processes physics calculations based on elapsed time."""
@@ -74,6 +76,8 @@ class PhysicsSystem:
         self.climbing_window = win
         self.climbing_side = side
         self.current_platform_rect = None
+        self.is_grounded = False
+        self._ground_state_initialized = True
         self.entity.velocity_y = 0.0
         self.entity.target_pos = None
 
@@ -168,6 +172,8 @@ class PhysicsSystem:
 
             self.entity.setPos(roof_x, roof_y)
             self.current_platform_rect = active_win
+            self.is_grounded = True
+            self._ground_state_initialized = True
             self.entity.anim_sys.set_state(EntityState.IDLE)
             return
 

@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import gc, random
-from typing import TYPE_CHECKING, cast, Optional, Union
+from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import QTimer, QElapsedTimer, QThreadPool
 from PySide6.QtGui import QPixmapCache, QGuiApplication
@@ -153,6 +153,7 @@ class EntityManager:
         target_world: Optional[WorldOverlay] = None,
         instance_name: Optional[str] = None,
         fade_in: Optional[bool] = None,
+        custom_data: Optional[dict[str, Any]] = None,
     ) -> Optional[BaseEntity]:
         """Dynamically spawns a living Entity or a static Structure based on mod config."""
         mod_manager = ModManager(self.mod_manager.mods_dir)
@@ -222,7 +223,10 @@ class EntityManager:
             world.scene.addItem(entity)
             world.active_entities.append(entity)
             self.active_entities.append(entity)
-            
+
+        if custom_data:
+            entity.custom_data.update(custom_data)
+
         self._on_spawn(entity)
         return entity
 

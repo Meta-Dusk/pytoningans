@@ -103,6 +103,27 @@ class BaseEntityBehavior:
         """Called when the entity is flung by the user, passing the applied velocity."""
         pass
 
+    def on_land(self, entity: IEntity) -> None:
+        """
+        Called when a non-flying, non-bouncy entity enters a grounded state
+        after being airborne.
+        """
+        pass
+
+    def on_bounce(self, entity: IEntity) -> None:
+        """
+        Called when a bouncy entity rebounds off a floor, platform, ceiling,
+        window edge, or screen boundary.
+        """
+        pass
+
+    def on_settle(self, entity: IEntity) -> None:
+        """
+        Called when a non-flying, bouncy entity stops bouncing and enters
+        a grounded state.
+        """
+        pass
+
     def on_cursor_released(self, entity: IEntity) -> None:
         """Called when this entity releases the OS mouse cursor."""
         pass
@@ -140,6 +161,27 @@ class BaseStructureBehavior:
 
     def on_state_change(self, structure: IStructure, old_state: str, new_state: str) -> None:
         """Called when the structure's operational state changes (e.g. idle <-> active)."""
+        pass
+
+    def on_land(self, structure: IStructure) -> None:
+        """
+        Called when a non-flying, non-bouncy structure enters a grounded state
+        after being airborne.
+        """
+        pass
+
+    def on_bounce(self, structure: IStructure) -> None:
+        """
+        Called when a bouncy structure rebounds off a floor, platform, ceiling,
+        window edge, or screen boundary.
+        """
+        pass
+
+    def on_settle(self, structure: IStructure) -> None:
+        """
+        Called when a non-flying, bouncy structure stops bouncing and enters
+        a grounded state.
+        """
         pass
 
     def on_destroy(self, structure: IStructure) -> None:
@@ -188,6 +230,27 @@ class BaseItemBehavior:
 
     def on_state_change(self, item: IItem, old_state: str, new_state: str) -> None:
         """Called when the item's operational state changes."""
+        pass
+
+    def on_land(self, item: IItem) -> None:
+        """
+        Called when a non-flying, non-bouncy item enters a grounded state
+        after being airborne.
+        """
+        pass
+
+    def on_bounce(self, item: IItem) -> None:
+        """
+        Called when a bouncy item rebounds off a floor, platform, ceiling,
+        window edge, or screen boundary.
+        """
+        pass
+
+    def on_settle(self, item: IItem) -> None:
+        """
+        Called when a non-flying, bouncy item stops bouncing and enters
+        a grounded state.
+        """
         pass
 
     def on_hover_enter(self, item: IItem) -> None:

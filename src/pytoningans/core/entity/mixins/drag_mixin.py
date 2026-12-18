@@ -126,6 +126,9 @@ class EntityDragMixin(BaseEntityMixin):
         self.sprite_rotation = (self.sprite_rotation * 0.6) + (target_tilt * 0.4)
 
         entity.setPos(new_x, new_y)
+        if self.physics_sys is not None:
+            self.physics_sys.is_grounded = False
+            self.physics_sys._ground_state_initialized = True
         if self.anim_sys is not None:
             self.anim_sys.refresh_frame()
         self.on_moved()

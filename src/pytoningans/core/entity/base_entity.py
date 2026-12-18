@@ -69,6 +69,7 @@ class BaseEntity(
         
         self.current_hitbox: QRect = QRect()
         self.current_attack_hitbox: QRect = QRect()
+        self.custom_data: dict[str, Any] = {}
         
         self.locks: SystemLocks = SystemLocks()
         self.anim_sys: Optional[AnimationSystem] = AnimationSystem(self)
@@ -267,6 +268,34 @@ class BaseEntity(
         """Returns True if the entity is currently eligible for interactions."""
         return not self.is_dragged and not self.is_force_idle and not self.is_paused
 
+    @property
+    def is_grounded(self) -> bool:
+        """Returns True if the entity is currently resting on a floor or window platform."""
+        return self.physics_sys.is_grounded if self.physics_sys is not None else False
+
+    def _dispatch_behavior_hook(self, hook_name: str) -> None:
+        behavior: Optional[BaseBehavior] = self.behavior
+        if behavior is None:
+            return
+        try:
+            if isinstance(behavior, BaseEntityBehavior):
+                getattr(behavior, hook_name)(cast("IEntity", self))
+            elif isinstance(behavior, BaseStructureBehavior):
+                getattr(behavior, hook_name)(cast("IStructure", self))
+            elif isinstance(behavior, BaseItemBehavior):
+                getattr(behavior, hook_name)(cast("IItem", self))
+        except Exception as e:
+            print(f"Custom Behavior {hook_name} Error: {e}")
+
+    def _on_land(self) -> None:
+        self._dispatch_behavior_hook("on_land")
+
+    def _on_bounce(self) -> None:
+        self._dispatch_behavior_hook("on_bounce")
+
+    def _on_settle(self) -> None:
+        self._dispatch_behavior_hook("on_settle")
+
     def _on_state_change(self, old_state: str, new_state: str) -> None:
         behavior: Optional[BaseBehavior] = self.behavior
         if behavior is None: return
@@ -444,6 +473,7 @@ class BaseEntity(
 
     def destroy(self) -> None:
         self._on_destroy()
+        self.custom_data.clear()
         
         self.release_cursor()
         self.follow_cursor(False)

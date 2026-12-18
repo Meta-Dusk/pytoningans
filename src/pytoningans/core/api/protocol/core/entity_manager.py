@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from ..entity import IBaseEntity, IEntity, IItem, IStructure
@@ -23,6 +23,7 @@ class IEntityManager(Protocol):
         target_world: Optional[IWorld] = None,
         instance_name: Optional[str] = None,
         fade_in: Optional[bool] = None,
+        custom_data: Optional[dict[str, Any]] = None,
     ) -> Optional[IBaseEntity]:
         """Spawns an entity or structure into the game world."""
         ...

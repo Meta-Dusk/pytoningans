@@ -26,11 +26,8 @@ but around medium effort required.
 - [P6] Optional Audio Systems.
 - [P6] Extend API to support creating custom UI.
 - [P4] Improve dialogue boxes to support rendering text that must be grouped always.
-- [P2] Make some procedural fireworks (particles).
-- [P2] Make it snow (particles).
 - [P6] Make some unit tests if possible.
 - [P6] App auto-updater (probably possible by using GitHub as the download mirror).
-- [P1.5] Add a "on_land" callback for entities.
 
 ### [P6] Immersive Conversations Modpack
 
@@ -48,6 +45,8 @@ but around medium effort required.
 
 - Item: Presents (may contain coal, or a random item).
 - Custom behavior for opening presents (entities may react towards what they get).
+- Make some procedural fireworks (particles).
+- Make it snow (particles). This could be perfect as like a toggle in a new menu, for the mod.
 
 ## Important Fixes
 
@@ -71,8 +70,7 @@ but around medium effort required.
 - [P2] Update `spawn_entity()` method in the `IEntityManager` to be a lot easier to use, by also auto-generating mod name fields and such (better way would be to have multiple enum classes for each modpack, and standalone ones are just in one).
 - [P4] Rework flinging physics to inherit mouse cursor velocity on fling (since flinging entities really fast doesn't really show the accumulated velocity).
 - [P4] Try adding an animation lock for when you want to manually override to play a specific animation (since the falling state would repeatedly call the falling animation), or just add a new parameter in `say()` to allow overriding animations.
-- [P1] Add new developer option in settings for opening the modding folder directly in VS Code.
-- [P4] Rename conventions for `on_interact()` to instead be `on_collision()` to reflect properly what it means, and then generalize it to pass `BaseEntity` instead for better granular control. This could also work by simply adding collision detection to the base entity class.
+- [P4] Rename method conventions for `on_interact()` to instead be `on_collision()` to reflect properly what it means, and then generalize it to pass `BaseEntity` instead for better granular control. This could also work by simply adding collision detection to the base entity class.
 
 ## Mod Editor Improvements
 
@@ -81,6 +79,5 @@ but around medium effort required.
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
 - [P4] Add a resize feature for sprites.
 - [P4] Add feature for supporting multiple hitboxes (custom types, where it can be used for checking collision in the API, and also support for having multiples of the same type, as a form of shape extension).
-- [P1] Add an arbitrary data field for entities (like a type of `dict[str, Any]`, wherein you can have the modpack controller add custom data there instead, and then be accessed in the entities' behavior scripts).
 - [P2] Make the bounciness physics attribute be controllable with a value (like a float), instead of a bool.
 - [P2] Add a physics attribute: "solid collision" as opposed to the default "soft collision", which could be useful for structures.

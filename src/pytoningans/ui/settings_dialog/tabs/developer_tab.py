@@ -1,6 +1,7 @@
 """Developer and Debugging tab for SettingsDialog."""
 from __future__ import annotations
 
+import os, shutil, subprocess, sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -108,6 +109,16 @@ class DeveloperTab(BaseSettingsTab):
         btn_row_2.addWidget(self.open_assets_btn)
         actions_layout.addLayout(btn_row_2)
 
+        btn_row_3 = QHBoxLayout()
+        btn_row_3.setSpacing(8)
+        self.open_mods_vscode_btn = QPushButton("Open Mods Folder in VS Code")
+        self.open_mods_vscode_btn.setToolTip(
+            "Opens Documents/PyToNingans/mods directly in Visual Studio Code"
+        )
+        self.open_mods_vscode_btn.clicked.connect(self._open_mods_in_vscode)
+        btn_row_3.addWidget(self.open_mods_vscode_btn)
+        actions_layout.addLayout(btn_row_3)
+
         actions_layout.addWidget(create_separator())
 
         api_label = QLabel("Modding API:")
@@ -173,6 +184,54 @@ class DeveloperTab(BaseSettingsTab):
         mods_dir: Path = get_base_path() / "assets"
         mods_dir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(mods_dir)))
+
+    @staticmethod
+    def _resolve_vscode_executable() -> Optional[str]:
+        code_exe: Optional[str] = shutil.which("code")
+        if code_exe is None and sys.platform == "win32":
+            code_exe = shutil.which("code.cmd")
+        if code_exe is not None:
+            return code_exe
+
+        if sys.platform == "win32":
+            env_roots = [
+                (os.environ.get("LOCALAPPDATA", ""), Path("Programs/Microsoft VS Code/bin/code.cmd")),
+                (os.environ.get("ProgramFiles", ""), Path("Microsoft VS Code/bin/code.cmd")),
+                (os.environ.get("ProgramFiles(x86)", ""), Path("Microsoft VS Code/bin/code.cmd")),
+            ]
+            for root, rel in env_roots:
+                if not root:
+                    continue
+                candidate = Path(root) / rel
+                if candidate.is_file():
+                    return str(candidate)
+        return None
+
+    def _open_mods_in_vscode(self) -> None:
+        mods_dir: Path = get_mods_directory()
+        code_exe: Optional[str] = self._resolve_vscode_executable()
+        if code_exe is None:
+            QMessageBox.warning(
+                self,
+                "VS Code Not Found",
+                "Could not locate the Visual Studio Code CLI ('code').\n"
+                "Make sure VS Code is installed and added to your system PATH.",
+            )
+            return
+        try:
+            if sys.platform == "win32":
+                subprocess.Popen(
+                    [code_exe, str(mods_dir)],
+                    creationflags=subprocess.CREATE_NO_WINDOW,
+                )
+            else:
+                subprocess.Popen([code_exe, str(mods_dir)])
+        except Exception as e:
+            QMessageBox.warning(
+                self,
+                "Failed to Open VS Code",
+                f"Could not launch Visual Studio Code: {e}",
+            )
 
     def _refresh_api_version_label(self) -> None:
         api_dir: Path = get_mods_directory() / "api"

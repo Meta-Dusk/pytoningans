@@ -20,12 +20,16 @@ _MIN_BOUNCE_SPEED: float = 3.5
 
 def _tick_horizontal_momentum(
     entity: BaseEntity, time_scale: float, is_airborne: bool, is_bouncy: bool
-) -> None:
-    """Integrates fling horizontal velocity with window/screen collisions and friction."""
+) -> bool:
+    """
+    Integrates fling horizontal velocity with window/screen collisions and friction.
+    Returns True if a horizontal bounce occurred.
+    """
     if abs(entity.velocity_x) <= 0.01:
         entity.velocity_x = 0.0
-        return
+        return False
 
+    did_bounce: bool = False
     curr_x: float = entity.x()
     step_x: float = curr_x + (entity.velocity_x * time_scale)
     step_x, collided_side = resolve_window_side_collisions(
@@ -34,6 +38,7 @@ def _tick_horizontal_momentum(
     if collided_side:
         if is_bouncy and abs(entity.velocity_x) >= _MIN_BOUNCE_SPEED:
             entity.velocity_x = -entity.velocity_x * _BOUNCE_RESTITUTION
+            did_bounce = True
         else:
             entity.velocity_x = 0.0
 
@@ -44,12 +49,14 @@ def _tick_horizontal_momentum(
             step_x = min_x
             if is_bouncy and abs(entity.velocity_x) >= _MIN_BOUNCE_SPEED:
                 entity.velocity_x = abs(entity.velocity_x) * _BOUNCE_RESTITUTION
+                did_bounce = True
             else:
                 entity.velocity_x = 0.0
         elif step_x >= max_x:
             step_x = max_x
             if is_bouncy and abs(entity.velocity_x) >= _MIN_BOUNCE_SPEED:
                 entity.velocity_x = -abs(entity.velocity_x) * _BOUNCE_RESTITUTION
+                did_bounce = True
             else:
                 entity.velocity_x = 0.0
 
@@ -59,6 +66,28 @@ def _tick_horizontal_momentum(
     entity.velocity_x *= damping
     if abs(entity.velocity_x) < 0.35:
         entity.velocity_x = 0.0
+    return did_bounce
+
+
+def _update_grounded_state(
+    system: PhysicsSystem,
+    entity: BaseEntity,
+    now_grounded: bool,
+    is_bouncy: bool,
+    is_dead: bool,
+) -> None:
+    was_initialized: bool = system._ground_state_initialized
+    was_grounded: bool = system.is_grounded
+    system.is_grounded = now_grounded
+    system._ground_state_initialized = True
+
+    if not was_initialized or is_dead:
+        return
+    if not was_grounded and now_grounded:
+        if is_bouncy:
+            entity._on_settle()
+        else:
+            entity._on_land()
 
 
 def tick_gravity_and_collisions(
@@ -82,10 +111,20 @@ def tick_gravity_and_collisions(
         if was_handled:
             if platform_rect is not None:
                 system.current_platform_rect = platform_rect
+                if not entity.mod_manager.can_fly:
+                    _update_grounded_state(
+                        system, entity, now_grounded=True, is_bouncy=is_bouncy, is_dead=is_dead
+                    )
             return
 
     if entity.mod_manager.can_fly and not is_dead:
-        _tick_horizontal_momentum(entity, time_scale, is_airborne=True, is_bouncy=is_bouncy)
+        bounced_h: bool = _tick_horizontal_momentum(
+            entity, time_scale, is_airborne=True, is_bouncy=is_bouncy
+        )
+        system.is_grounded = False
+        system._ground_state_initialized = True
+        if bounced_h:
+            entity._on_bounce()
         if abs(entity.velocity_x) < 0.35 and entity.state == EntityState.FALLING:
             entity.sprite_rotation = 0.0
             entity.anim_sys.set_state(EntityState.IDLE)
@@ -100,7 +139,9 @@ def tick_gravity_and_collisions(
     system.current_platform_rect = matched_win
 
     is_airborne: bool = entity_bottom < effective_ground_y or entity.velocity_y < 0
-    _tick_horizontal_momentum(entity, time_scale, is_airborne=is_airborne, is_bouncy=is_bouncy)
+    bounced_h = _tick_horizontal_momentum(
+        entity, time_scale, is_airborne=is_airborne, is_bouncy=is_bouncy
+    )
 
     if is_airborne:
         entity.velocity_y += current_gravity
@@ -129,12 +170,17 @@ def tick_gravity_and_collisions(
                         entity.sprite_rotation = 0.0
 
         new_y: float = entity.y() + entity.velocity_y
-        new_y = _ceiling_collision_check(entity, new_y, is_bouncy)
-        new_y = _landing_collision_check(
+        new_y, bounced_c = _ceiling_collision_check(entity, new_y, is_bouncy)
+        new_y, landed_grounded, bounced_f = _landing_collision_check(
             entity, is_dead, hitbox_bottom_offset, effective_ground_y, new_y, is_bouncy
         )
 
         entity.setPos(entity.x(), new_y)
+        if (bounced_h or bounced_c or bounced_f) and not is_dead:
+            entity._on_bounce()
+        _update_grounded_state(
+            system, entity, now_grounded=landed_grounded, is_bouncy=is_bouncy, is_dead=is_dead
+        )
     else:
         entity.velocity_y = 0.0
         if entity_bottom > effective_ground_y and not is_dead:
@@ -146,15 +192,21 @@ def tick_gravity_and_collisions(
                 and entity.anim_sys is not None
             ):
                 entity.anim_sys.set_state(EntityState.IDLE)
+        if bounced_h and not is_dead:
+            entity._on_bounce()
+        _update_grounded_state(
+            system, entity, now_grounded=True, is_bouncy=is_bouncy, is_dead=is_dead
+        )
 
 def _landing_collision_check(
     entity: BaseEntity, is_dead: bool, hitbox_bottom_offset: int,
     effective_ground_y: float, new_y: float, is_bouncy: bool = False
-) -> float:
+) -> tuple[float, bool, bool]:
     if new_y + hitbox_bottom_offset >= effective_ground_y:
         new_y = effective_ground_y - hitbox_bottom_offset
         if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED and not is_dead:
             entity.velocity_y = -abs(entity.velocity_y) * _BOUNCE_RESTITUTION
+            return new_y, False, True
         else:
             entity.velocity_y = 0.0
             if not is_dead:
@@ -164,11 +216,12 @@ def _landing_collision_check(
                     entity.anim_sys is not None
                 ):
                     entity.anim_sys.set_state(EntityState.IDLE)
-    return new_y
+            return new_y, True, False
+    return new_y, False, False
 
 def _ceiling_collision_check(
     entity: BaseEntity, new_y: float, is_bouncy: bool = False
-) -> float:
+) -> tuple[float, bool]:
     if entity.velocity_y < 0:
         if entity.world is not None:
             top_limit: float = float(entity.world.scene.sceneRect().top())
@@ -177,14 +230,16 @@ def _ceiling_collision_check(
                 new_y = top_limit - hitbox.y()
                 if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED:
                     entity.velocity_y = abs(entity.velocity_y) * _BOUNCE_RESTITUTION
+                    return new_y, True
                 else:
                     entity.velocity_y = 0.0
-                return new_y
+                return new_y, False
         adjusted_new_y, did_collide = check_window_ceiling_collision(entity, new_y)
         if did_collide:
             new_y = adjusted_new_y
             if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED:
                 entity.velocity_y = abs(entity.velocity_y) * _BOUNCE_RESTITUTION
+                return new_y, True
             else:
                 entity.velocity_y = 0.0
-    return new_y
+    return new_y, False
