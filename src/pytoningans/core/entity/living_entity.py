@@ -42,6 +42,7 @@ class Entity(BaseEntity):
         self.held_item: Optional[BaseItem] = None
         self._rot_anim: Optional[QVariantAnimation] = None
         self._ai_disabled: bool = False
+        self._speech_locked_animation: Optional[str] = None
 
         self.ai_sys: Optional[AISystem] = AISystem(self)
         self.bubble: Optional[SpeechBubble] = None
@@ -259,6 +260,9 @@ class Entity(BaseEntity):
             self.held_item.drop(self)
             
         self.sprite_rotation = 0.0
+        if self._speech_locked_animation is not None:
+            self._speech_locked_animation = None
+            self.unlock_animation()
         if self.anim_sys: self.anim_sys.set_state(EntityState.DYING)
         self.target_pos = None
 
@@ -364,14 +368,44 @@ class Entity(BaseEntity):
 
     def say(
         self, text: str, /, duration_ms: int = 4000, is_death: bool = False, *,
+        animation: Optional[str] = None,
         on_finished: Optional[Callable[[], None]] = None
     ) -> None:
         """
         Displays a speech bubble with the given text and notifies custom behavior.
+        If `animation` is specified, locks that visual animation until speaking finishes.
         """
         if self.is_dead and not is_death: return
+        if self._speech_locked_animation is not None:
+            prev_locked: str = self._speech_locked_animation
+            self._speech_locked_animation = None
+            if (
+                self.anim_sys is not None and
+                self.anim_sys.animation_override == prev_locked
+            ):
+                self.unlock_animation()
+
+        if animation is not None:
+            anim_key: str = str(animation)
+            self.lock_animation(anim_key)
+            self._speech_locked_animation = anim_key
+
+        def _handle_speech_finished() -> None:
+            if self._speech_locked_animation is not None:
+                locked_key: str = self._speech_locked_animation
+                self._speech_locked_animation = None
+                if (
+                    self.anim_sys is not None and
+                    self.anim_sys.animation_override == locked_key
+                ):
+                    self.unlock_animation()
+            if on_finished is not None:
+                on_finished()
+
         if self.bubble is None:
-            self.bubble = SpeechBubble(self, on_finished_speak=on_finished)
+            self.bubble = SpeechBubble(self, on_finished_speak=_handle_speech_finished)
+        else:
+            self.bubble._on_finished_speak = _handle_speech_finished
 
         self.bubble.speak(text, duration_ms)
         try:

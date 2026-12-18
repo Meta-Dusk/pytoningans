@@ -112,6 +112,18 @@ class EntityManager:
                     if world.active_windows:
                         world.active_windows.clear()
 
+        if SettingsManager.get().settings.enable_taskbar_physics:
+            self.window_tracker.update_taskbars()
+            for world in self.active_worlds:
+                local_bars: list[QRect] = self.window_tracker.get_local_taskbar_rects_for_screen(
+                    world.geometry()
+                )
+                world.update_taskbar_rects(local_bars, dt)
+        else:
+            for world in self.active_worlds:
+                if world.active_taskbar_rects or world._prev_taskbar_top is not None:
+                    world.update_taskbar_rects([], dt)
+
         for world in self.active_worlds:
             world.update_systems(dt)
 

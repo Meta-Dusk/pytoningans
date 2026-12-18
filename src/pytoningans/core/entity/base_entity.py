@@ -202,13 +202,39 @@ class BaseEntity(
         """
         return self.anim_sys.animation_override if self.anim_sys is not None else None
 
-    def play_animation(self, anim_name: Optional[str]) -> None:
+    @property
+    def is_animation_locked(self) -> bool:
+        """Returns True if the active visual animation is locked against state transitions."""
+        return self.anim_sys.animation_locked if self.anim_sys is not None else False
+
+    def play_animation(
+        self,
+        anim_name: Optional[str],
+        *,
+        lock: bool = False,
+        duration_ms: Optional[int] = None,
+    ) -> None:
         """
         Plays a named visual animation without changing the entity's logical state.
-        Pass `None` to clear.
+        Pass `None` to clear and unlock.
         """
         if self.anim_sys is not None:
-            self.anim_sys.play_animation(anim_name)
+            self.anim_sys.play_animation(anim_name, lock=lock, duration_ms=duration_ms)
+
+    def lock_animation(
+        self,
+        anim_name: Optional[str] = None,
+        *,
+        duration_ms: Optional[int] = None,
+    ) -> None:
+        """Locks the active (or specified) visual animation against automatic state changes."""
+        if self.anim_sys is not None:
+            self.anim_sys.lock_animation(anim_name, duration_ms=duration_ms)
+
+    def unlock_animation(self) -> None:
+        """Releases any active animation lock/override and syncs to the current logical state."""
+        if self.anim_sys is not None:
+            self.anim_sys.unlock_animation()
 
     @property
     def target_pos(self) -> Optional[QPointF]:

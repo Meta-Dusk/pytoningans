@@ -37,15 +37,32 @@ class AnimationSystem(QObject):
         self._last_anchor: Optional[QPoint] = None
         self._last_rot_offset: QPoint = QPoint(0, 0)
         self._finished_emitted: bool = False
+        self.animation_locked: bool = False
+        self._animation_lock_remaining_ms: Optional[int] = None
         
         self._update_frame(advance=False, fire_triggers=False)
 
-    def play_animation(self, anim_name: Optional[str]) -> None:
+    def play_animation(
+        self,
+        anim_name: Optional[str],
+        *,
+        lock: bool = False,
+        duration_ms: Optional[int] = None,
+    ) -> None:
         """
         Plays a named visual animation independently of the entity's logical state.
-        Pass `None` to clear.
+        Pass `None` to clear and unlock.
+        When `lock=True` (or `duration_ms` is given), state transitions will not
+        interrupt this animation until `unlock_animation()` or timer expiry.
         """
         normalized: Optional[str] = str(anim_name) if anim_name else None
+        if normalized is None:
+            self.unlock_animation()
+            return
+        self.animation_locked = bool(lock or duration_ms is not None)
+        self._animation_lock_remaining_ms = (
+            max(1, int(duration_ms)) if duration_ms is not None else None
+        )
         if self.animation_override == normalized:
             return
         self.animation_override = normalized
@@ -53,6 +70,44 @@ class AnimationSystem(QObject):
         self.time_since_last_frame = 0
         self._finished_emitted = False
         self._update_frame(advance=False, fire_triggers=True)
+
+    def lock_animation(
+        self,
+        anim_name: Optional[str] = None,
+        *,
+        duration_ms: Optional[int] = None,
+    ) -> None:
+        """
+        Locks the visual animation so state changes do not override it.
+        If `anim_name` is provided, switches to and locks that animation.
+        """
+        if anim_name is not None:
+            self.play_animation(anim_name, lock=True, duration_ms=duration_ms)
+            return
+        if (
+            self.animation_override is None and
+            self.entity is not None and
+            self.entity.mod_manager is not None
+        ):
+            self.animation_override = self.entity.mod_manager.resolve_animation_name(
+                self.entity.state
+            )
+        self.animation_locked = True
+        self._animation_lock_remaining_ms = (
+            max(1, int(duration_ms)) if duration_ms is not None else None
+        )
+
+    def unlock_animation(self) -> None:
+        """Clears any manual animation lock/override and resumes the current state's animation."""
+        was_active: bool = self.animation_locked or (self.animation_override is not None)
+        self.animation_locked = False
+        self._animation_lock_remaining_ms = None
+        self.animation_override = None
+        if was_active:
+            self.current_frame = 0
+            self.time_since_last_frame = 0
+            self._finished_emitted = False
+            self._update_frame(advance=False, fire_triggers=True)
 
     def refresh_frame(self) -> None:
         """
@@ -63,6 +118,12 @@ class AnimationSystem(QObject):
     def update(self, dt: int) -> None:
         if self.entity is not None and self.entity.is_static:
             return
+
+        if self.animation_locked and self._animation_lock_remaining_ms is not None:
+            self._animation_lock_remaining_ms -= dt
+            if self._animation_lock_remaining_ms <= 0:
+                self.unlock_animation()
+                return
 
         self.time_since_last_frame += dt
         
@@ -97,6 +158,11 @@ class AnimationSystem(QObject):
         self.entity._state = new_state
         if old_state != new_state:
             self.entity._on_state_change(old_state, new_state)
+        if self.animation_locked and not force_restart:
+            return
+        if force_restart:
+            self.animation_locked = False
+            self._animation_lock_remaining_ms = None
         self.animation_override = None
         self.current_frame = 0
         self.time_since_last_frame = 0

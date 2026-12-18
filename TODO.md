@@ -21,6 +21,7 @@ but around medium effort required.
 
 ## Planned Features
 
+- [P2] Figure out a way to accurately have authenticated sessions expire after a certain amount of time. As of now, it immediately refreshes when accessing auth required windows (such as the Mod Browser). This could be delegated to Supabase for better accuracy?
 - [P3] Transfer most of the UI styling and icons to `theme/` so that it can be optionally changed (by mod devs) easier.
 - [P4] Optional Audio Systems.
 - [P4] Extend API to support creating custom UI.
@@ -55,9 +56,6 @@ None for now.
 
 ## Main Features
 
-- [P4] Add toggleable feature for entities getting affected by raising taskbar.
-- [P4] Rework flinging physics to inherit mouse cursor velocity on fling (since flinging entities really fast doesn't really show the accumulated velocity).
-- [P4] Try adding an animation lock for when you want to manually override to play a specific animation (since the falling state would repeatedly call the falling animation), or just add a new parameter in `say()` to allow overriding animations.
 - [P4] Rename method conventions for `on_interact()` to instead be `on_collision()` to reflect properly what it means, and then generalize it to pass `BaseEntity` instead for better granular control. This could also work by simply adding collision detection to the base entity class.
 
 ## Mod Editor Improvements

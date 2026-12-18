@@ -138,6 +138,14 @@ class CombatTab(BaseSettingsTab):
         win_mode_layout.addWidget(self.window_collision_mode_combo, stretch=1)
         combat_layout.addLayout(win_mode_layout)
 
+        self.taskbar_physics_cb = QCheckBox("Entities React to Raising Taskbar")
+        self.taskbar_physics_cb.setToolTip(
+            "When enabled, rising auto-hide or docked taskbars push up and bounce "
+            "grounded entities, items, and structures resting near the screen edge."
+        )
+        self.taskbar_physics_cb.toggled.connect(self._on_control_changed)
+        combat_layout.addWidget(self.taskbar_physics_cb)
+
         combat_layout.addStretch()
 
     def _on_control_changed(self, *_: Any) -> None:
@@ -165,6 +173,7 @@ class CombatTab(BaseSettingsTab):
         if win_mode_idx >= 0:
             self.window_collision_mode_combo.setCurrentIndex(win_mode_idx)
         self.window_collision_mode_combo.setEnabled(settings.enable_window_physics)
+        self.taskbar_physics_cb.setChecked(settings.enable_taskbar_physics)
         self._is_loading = False
 
     def collect_values(self) -> dict[str, Any]:
@@ -180,4 +189,5 @@ class CombatTab(BaseSettingsTab):
                 self.window_collision_mode_combo.currentData()
                 or WindowCollisionMode.ACCURATE
             ),
+            "enable_taskbar_physics": self.taskbar_physics_cb.isChecked(),
         }

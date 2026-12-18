@@ -47,8 +47,32 @@ class IBaseEntity(IGraphicsItem, Protocol):
         """Returns the active visual animation override, or None if using the state's mapped animation."""
         ...
 
-    def play_animation(self, anim_name: Optional[AnimationName]) -> None:
+    @property
+    def is_animation_locked(self) -> bool:
+        """Returns True if the active visual animation is locked against state transitions."""
+        ...
+
+    def play_animation(
+        self,
+        anim_name: Optional[AnimationName],
+        *,
+        lock: bool = False,
+        duration_ms: Optional[int] = None,
+    ) -> None:
         """Plays a named visual animation independently of the entity's logical state. Pass None to clear."""
+        ...
+
+    def lock_animation(
+        self,
+        anim_name: Optional[AnimationName] = None,
+        *,
+        duration_ms: Optional[int] = None,
+    ) -> None:
+        """Locks the active (or specified) visual animation against automatic state changes."""
+        ...
+
+    def unlock_animation(self) -> None:
+        """Releases any active animation lock/override and resumes the current state's animation."""
         ...
 
     def bind_animation_trigger(self, trigger: str, callback: Callable[..., Any]) -> None:

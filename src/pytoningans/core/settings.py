@@ -35,6 +35,7 @@ class AppSettings:
     auto_hide_delay_ms: int = 3000
     enable_window_physics: bool = True
     window_collision_mode: str = WindowCollisionMode.ACCURATE
+    enable_taskbar_physics: bool = True
     avoid_window_spawn: bool = True
     spawn_area_mode: str = "screen"
     enable_debug_mode: bool = False
@@ -81,6 +82,7 @@ class SettingsManager(QObject):
                     window_collision_mode=data.get(
                         "window_collision_mode", WindowCollisionMode.ACCURATE
                     ),
+                    enable_taskbar_physics=data.get("enable_taskbar_physics", True),
                     avoid_window_spawn=data.get("avoid_window_spawn", True),
                     spawn_area_mode=data.get("spawn_area_mode", "screen"),
                     enable_debug_mode=data.get("enable_debug_mode", False),
@@ -118,6 +120,7 @@ class SettingsManager(QObject):
         auto_hide_delay_ms: Optional[int] = None,
         enable_window_physics: Optional[bool] = None,
         window_collision_mode: Optional[str] = None,
+        enable_taskbar_physics: Optional[bool] = None,
         avoid_window_spawn: Optional[bool] = None,
         spawn_area_mode: Optional[str] = None,
         enable_debug_mode: Optional[bool] = None,
@@ -162,6 +165,12 @@ class SettingsManager(QObject):
             self.settings.window_collision_mode != window_collision_mode
         ):
             self.settings.window_collision_mode = window_collision_mode
+            changed = True
+        if (
+            enable_taskbar_physics is not None and
+            self.settings.enable_taskbar_physics != enable_taskbar_physics
+        ):
+            self.settings.enable_taskbar_physics = enable_taskbar_physics
             changed = True
         if avoid_window_spawn is not None and self.settings.avoid_window_spawn != avoid_window_spawn:
             self.settings.avoid_window_spawn = avoid_window_spawn

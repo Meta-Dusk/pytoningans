@@ -49,6 +49,13 @@ user32.SetWindowPos.argtypes = [
 ]
 user32.SetWindowPos.restype = wintypes.BOOL
 
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
+user32.FindWindowExW.argtypes = [
+    wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR
+]
+user32.FindWindowExW.restype = wintypes.HWND
+
 MONITOR_DEFAULTTONEAREST = 2
 
 class MONITORINFO(ctypes.Structure):
@@ -238,12 +245,72 @@ def query_interactive_windows(
     return resolve_occluded_windows(raw_windows, collision_mode=collision_mode)
 
 
+def query_taskbar_rects() -> list[QRect]:
+    """Queries screen-space bounds for primary and secondary Windows taskbars."""
+    rects: list[QRect] = []
+    try:
+        hwnds: list[int] = []
+        primary = user32.FindWindowW("Shell_TrayWnd", None)
+        if primary is not None:
+            hwnds.append(int(primary))
+
+        sec = user32.FindWindowExW(None, None, "Shell_SecondaryTrayWnd", None)
+        while sec:
+            hwnds.append(int(sec))
+            sec = user32.FindWindowExW(None, sec, "Shell_SecondaryTrayWnd", None)
+
+        for hwnd in hwnds:
+            if not user32.IsWindowVisible(hwnd):
+                continue
+            wr = wintypes.RECT()
+            if not user32.GetWindowRect(hwnd, ctypes.byref(wr)):
+                continue
+            w: int = wr.right - wr.left
+            h: int = wr.bottom - wr.top
+            if w > 0 and h > 0:
+                rects.append(QRect(wr.left, wr.top, w, h))
+    except Exception:
+        return []
+    return rects
+
+
 class WindowTracker(QObject):
     """Tracks visible non-maximized desktop windows and maps them to local screen viewports."""
 
     def __init__(self) -> None:
         super().__init__()
         self.active_global_windows: list[TrackedWindow] = []
+        self.active_global_taskbars: list[QRect] = []
+
+    def update_taskbars(self) -> list[QRect]:
+        """Refreshes global taskbar window bounds."""
+        self.active_global_taskbars = query_taskbar_rects()
+        return self.active_global_taskbars
+
+    def get_local_taskbar_rects_for_screen(
+        self, screen_geom: QRect, *, min_intrusion: int = 4
+    ) -> list[QRect]:
+        """
+        Maps global taskbar rects into screen-local coordinates and filters out
+        thin auto-hide trigger slivers smaller than `min_intrusion` pixels.
+        """
+        local_bars: list[QRect] = []
+        screen_bounds = QRect(0, 0, screen_geom.width(), screen_geom.height())
+        for global_rect in self.active_global_taskbars:
+            local_rect = QRect(
+                global_rect.x() - screen_geom.x(),
+                global_rect.y() - screen_geom.y(),
+                global_rect.width(),
+                global_rect.height(),
+            )
+            clipped: QRect = local_rect.intersected(screen_bounds)
+            if (
+                not clipped.isEmpty() and
+                clipped.width() >= min_intrusion and
+                clipped.height() >= min_intrusion
+            ):
+                local_bars.append(clipped)
+        return local_bars
 
     def update(self, collision_mode: Optional[str] = None) -> list[TrackedWindow]:
         """Refreshes the active desktop window list."""

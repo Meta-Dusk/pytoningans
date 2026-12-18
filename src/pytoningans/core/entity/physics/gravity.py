@@ -242,6 +242,18 @@ def tick_gravity_and_collisions(
     hitbox: QRect = get_effective_hitbox(entity)
     hitbox_bottom_offset: int = hitbox.y() + hitbox.height()
     entity_bottom: float = entity.y() + hitbox_bottom_offset
+    hb_left: float = entity.x() + hitbox.x()
+    hb_right: float = hb_left + hitbox.width()
+
+    # Raised taskbar floor clamp
+    if entity.world is not None and entity.world.active_taskbar_rects:
+        for bar in entity.world.active_taskbar_rects:
+            if (
+                bar.bottom() >= int(ground_y) - 8 and
+                hb_right > bar.left() and
+                hb_left < bar.right()
+            ):
+                ground_y = min(ground_y, float(bar.top()))
 
     # Platform floor calculation (OS windows + solid-collision entities/structures)
     win_ground_y, matched_win = find_candidate_platforms(entity, ground_y, current_gravity)
