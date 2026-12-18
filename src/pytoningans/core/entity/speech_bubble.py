@@ -241,7 +241,10 @@ class SpeechBubble(QGraphicsItem):
         self.hide()
         
         if self._on_finished_speak is not None:
-            self._on_finished_speak()
+            try:
+                self._on_finished_speak()
+            except Exception as e:
+                print(f"Error when calling 'on_finished_speak()': {e}")
 
     def _update_typewriter_anim(self, dt: int) -> None:
         self._char_accumulator += dt

@@ -374,7 +374,10 @@ class Entity(BaseEntity):
             self.bubble = SpeechBubble(self, on_finished_speak=on_finished)
 
         self.bubble.speak(text, duration_ms)
-        self._on_speak(text)
+        try:
+            self._on_speak(text)
+        except Exception as e:
+            print(f"Error when calling 'on_speak()': {e}")
 
     def force_talk(self) -> None:
         if self.mod_manager is None: return

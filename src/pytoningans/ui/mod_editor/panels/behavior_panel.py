@@ -198,7 +198,10 @@ class BehaviorScriptPanel(BaseBehaviorPanel):
     def __init__(self, controller: ModEditorController) -> None:
         super().__init__(
             controller, override=True, boilerplate_script=(
-                "from api import BaseEntityBehavior, IEntity\n\n"
+                "from typing import TYPE_CHECKING\n"
+                "from api import BaseEntityBehavior\n"
+                "if TYPE_CHECKING:\n"
+                "    from api import IEntity\n\n"
                 "class Behavior(BaseEntityBehavior):\n"
                 "    def on_spawn(self, entity: IEntity) -> None:\n"
                 "        pass\n\n"
@@ -279,7 +282,10 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
         super().__init__(
             controller, section_name="Structure Custom Behavior",
             boilerplate_script=(
-                "from api import BaseStructureBehavior, IEntity, IStructure\n\n"
+                "from typing import TYPE_CHECKING\n"
+                "from api import BaseStructureBehavior\n"
+                "if TYPE_CHECKING:\n"
+                "    from api import IEntity, IStructure\n\n"
                 "class Behavior(BaseStructureBehavior):\n"
                 "    def on_spawn(self, structure: IStructure) -> None:\n"
                 "        # Attach teleportation or configure initial state\n"
@@ -299,7 +305,10 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         super().__init__(
             controller, section_name="Item Custom Behavior",
             boilerplate_script=(
-                "from api import BaseItemBehavior, IEntity, IItem\n\n"
+                "from typing import TYPE_CHECKING, Optional\n"
+                "from api import BaseItemBehavior\n"
+                "if TYPE_CHECKING:\n"
+                "    from api import IEntity, IItem"
                 "class Behavior(BaseItemBehavior):\n"
                 "    def on_spawn(self, item: IItem) -> None:\n"
                 "        pass\n\n"
@@ -308,10 +317,10 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
                 "    def on_pickup(self, item: IItem, entity: IEntity) -> bool:\n"
                 "        # Return True to allow pickup, False to cancel\n"
                 "        return True\n\n"
-                "    def on_use(self, item: IItem, entity: IEntity | None) -> bool:\n"
+                "    def on_use(self, item: IItem, entity: Optional[IEntity]) -> bool:\n"
                 "        # Return True if consumed/handled\n"
                 "        return True\n\n"
-                "    def on_drop(self, item: IItem, entity: IEntity | None) -> None:\n"
+                "    def on_drop(self, item: IItem, entity: Optional[IEntity]) -> None:\n"
                 "        pass\n\n"
                 "    def on_interact(self, item: IItem, entity: IEntity) -> bool:\n"
                 "        # Triggered when an entity touches the item on the ground\n"

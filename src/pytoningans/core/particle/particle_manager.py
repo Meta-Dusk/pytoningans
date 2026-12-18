@@ -150,21 +150,15 @@ class ParticleManager:
         self.active_particles = surviving_particles
 
     def clear_all(self) -> None:
-        for particle in self.active_particles:
-            particle.destroy()
-            if particle.scene() is not None:
-                self.scene.removeItem(particle)
-        self.active_particles.clear()
-
-        for emitter in self.active_emitters:
-            emitter.destroy()
-        self.active_emitters.clear()
+        self.clear_particles()
+        self.clear_emitters()
     
     def clear_particles(self) -> None:
         for particle in self.active_particles:
             particle.destroy()
             if particle.scene() is not None:
                 self.scene.removeItem(particle)
+        self.active_particles.clear()
     
     def clear_emitters(self) -> None:
         for emitter in self.active_emitters:

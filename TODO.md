@@ -56,12 +56,23 @@ but around medium effort required.
 - [P2] Optimize Supabase storage by deleting old modpack versions (prefer keeping latest versions only).
 - [P4] Make items' `Used` state be repeatable when configured.
 - [P2] Fix OS window collisions, by ignoring if not visible (in front of a maximized window).
+- [P2] Fix flying entities not getting flung correctly (flung velocity only uses horizontal values, instead of also moving them vertically).
+- [P2] Manual API update doesn't work in packaged app (most probably because it's not built for it). Fix could be uploading the API to Supabase.
+- [P2] Fix stuttering whenever the mod list gets loaded (it should probably only load the list once per app startup, and have an optional refresh button).
+- [P2] Make sure to always render particles in front of all entities.
+- [P2] Mod pack global variables aren't really accessible by its sub mods.
+- [P2] Fix the import error when importing specific API modules such as `api.protocol` in custom behavior scripts (importing just `api` works).
 
 ## Main Features
 
 - [P3] Implement actual idler game mechanics (most likely via a modpack implementation).
 - [P4] Add more physics, such as the a bounce capability.
 - [P4] Add toggleable feature for entities getting affected by raising taskbar.
+- [P2] Update `spawn_entity()` method in the `IEntityManager` to be a lot easier to use, by also auto-generating mod name fields and such (better way would be to have multiple enum classes for each modpack, and standalone ones are just in one).
+- [P4] Rework flinging physics to inherit mouse cursor velocity on fling (since flinging entities really fast doesn't really show the accumulated velocity).
+- [P4] Try adding an animation lock for when you want to manually override to play a specific animation (since the falling state would repeatedly call the falling animation), or just add a new parameter in `say()` to allow overriding animations.
+- [P1] Add new developer option in settings for opening the modding folder directly in VS Code.
+- [P4] Rename conventions for `on_interact()` to instead be `on_collision()` to reflect properly what it means, and then generalize it to pass `BaseEntity` instead for better granular control. This could also work by simply adding collision detection to the base entity class.
 
 ## Mod Editor Improvements
 
@@ -69,3 +80,7 @@ but around medium effort required.
 - [P4] Fix the interactive cropping feature, since it kinda doesn't work that well (in specific cases).
 - [P4] Clean up mod editor (such as moving the buttons to make it make sense).
 - [P4] Add a resize feature for sprites.
+- [P4] Add feature for supporting multiple hitboxes (custom types, where it can be used for checking collision in the API, and also support for having multiples of the same type, as a form of shape extension).
+- [P1] Add an arbitrary data field for entities (like a type of `dict[str, Any]`, wherein you can have the modpack controller add custom data there instead, and then be accessed in the entities' behavior scripts).
+- [P2] Make the bounciness physics attribute be controllable with a value (like a float), instead of a bool.
+- [P2] Add a physics attribute: "solid collision" as opposed to the default "soft collision", which could be useful for structures.
