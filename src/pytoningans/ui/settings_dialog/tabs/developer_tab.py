@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from pytoningans.core.mod_manager import get_local_api_version, sync_mods_api
+from pytoningans.core.settings import SettingsManager
 from ...mod_browser.async_workers import AdminCheckWorker, StoragePurgeWorker
 from ...mod_browser.client import ModBrowserClient
 from ...mod_browser.supabase_client import SupabaseClient
@@ -47,9 +48,28 @@ class DeveloperTab(BaseSettingsTab):
         self._purge_in_flight: bool = False
         self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
+        SettingsManager.get().settings_changed.connect(self._on_external_settings_changed)
 
     def _mark_destroyed(self) -> None:
         self._alive = False
+        self.cleanup()
+
+    def cleanup(self) -> None:
+        try:
+            SettingsManager.get().settings_changed.disconnect(
+                self._on_external_settings_changed
+            )
+        except (RuntimeError, TypeError):
+            pass
+
+    def _on_external_settings_changed(self) -> None:
+        if not self._alive:
+            return
+        show_fps: bool = SettingsManager.get().settings.show_fps
+        if self.show_fps_cb.isChecked() != show_fps:
+            self._is_loading = True
+            self.show_fps_cb.setChecked(show_fps)
+            self._is_loading = False
 
     def _setup_ui(self) -> None:
         dev_layout = QVBoxLayout(self)

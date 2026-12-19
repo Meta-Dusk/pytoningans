@@ -68,38 +68,45 @@ it will show this folder structure (as an example):
 ```text
 mods/
 ├───api/...
+├───mods.py
 ├───just_migu/
+│   ├───animations.py
 │   ├───behavior.py
 │   ├───config.json
 │   └───sprite_sheet.png
 ├───just_teto/
+│   ├───animations.py
 │   ├───behavior.py
 │   ├───config.json
 │   └───sprite_sheet.png
 └───test_pack/
-    ├───entities/
-    │   ├───botnets/
-    │   │   ├───config.json
-    │   │   └───sprite_sheet.png
-    │   ├───el_gatito/...
-    │   ├───migu/...
-    │   ├───test/...
-    │   ├───test2/...
-    │   ├───test3/...
-    │   ├───teto/...
-    │   └───the_isaac/...
-    ├───items/
-    │   └───test_item/...
-    └───structures/
-        └───test_struc/...
+    ├───entities/...
+    ├───items/...
+    └───structures/...
 ```
+
+<!-- markdownlint-disable no-inline-html -->
+=== ":material-folder: `api/`"
+    Bundled offline copy of the Qt-free PyToNingans modding API. You can restore or update it to
+    match the installed app version at any time via **Settings → Developer → Update / Reset Mods API**.
+
+=== ":simple-python: `mods.py`"
+    Auto-generated `StrEnum` catalog containing `StandaloneMods` and one enum class per modpack,
+    giving you IDE autocomplete when calling `entity_manager.spawn_entity(...)`.
+
+=== ":simple-python: `animations.py`"
+    Auto-generated per-mod enums (`Animations`, `Triggers`, and `Hitboxes`) mirroring the mod's
+    saved animations, frame triggers, and hitbox tags.
 
 === ":material-folder: `behavior.py`"
     This contains custom entity behavior that you can implement. It's entirely optional,
     as the engine has default behaviors for all entities. Items and structures are
     recommended to have custom behavior implemented, such as giving creatures the ability
     to pick up items
-    (you'll implement this behavior for entries in :material-folder: `entities/` instead.)
+    (you'll implement this behavior for entries in :material-folder: `entities/` instead).<br>
+    Every entity also exposes a code-only `entity.custom_data: dict[str, Any]` dictionary for
+    arbitrary runtime state (kept separate from JSON `tags`). You can pre-populate it at spawn time
+    with `spawn_entity(..., custom_data={...})`.
 
 === ":material-code-json: `config.json`"
     This contains the main manifest, stats, and animation definitions.
@@ -108,6 +115,8 @@ mods/
 === ":material-image: `sprite_sheet.png`"
     Grid of character animation frames. Do note that you can edit how the app renders your sprites
     in the **Mod Editor**.
+
+---
 
 If you want, you can also setup the modding folder to use git for your version control as well.
 You would expect like a new file and a new folder in :material-folder: `mods/`, which are:

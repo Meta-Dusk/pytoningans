@@ -10,10 +10,12 @@ Modular Package Structure:
 - `api.components`: Entity and structure component system base classes and protocols.
 - `api.protocol`: Structural subtyping interfaces for entities, structures, managers, worlds, and particles.
 - `api.behaviors`: Base hook classes for writing custom entity and structure AI in `behavior.py`.
+- `api.modpack`: Shared modpack controller base class and context menu actions.
+- `api.ui`: Qt-free protocols for floating mod windows, HUD overlays, and Mod Settings panels.
 """
 from __future__ import annotations
 
-__version__: str = "0.8.14"
+__version__: str = "0.9.0"
 
 from .protocol.core import (
     IEntityManager,

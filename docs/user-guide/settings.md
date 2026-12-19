@@ -27,6 +27,9 @@ controls or action buttons.
 * **Damage Impact Shake**: Toggle health bar shaking on impacts.
 * **Show HP Values**: Toggle numeric `HP / Max HP` text within the bar.
 * **Desktop Window Physics**: Toggle solid collision on desktop window title bars.
+* **Window Collision Mode**: Choose between *Accurate* (clipped hitboxes reflecting occlusion) or *Unoccluded Only*.
+* **Enable Taskbar Physics**: Let entities interact with and get pushed upward by the desktop taskbar.
+* **Particles in Front of UI**: Control whether particles render above UI elements or behind them.
 
 ---
 
@@ -44,4 +47,7 @@ Checking **Enable Developer Mode** unlocks diagnostic testing capabilities:
 * **Mod Browser Debug Menu**: Adds a `Debug ▾` button to the Community Mod Browser top bar.
 * **Load Demo / Seed Catalog**: Injects the 6 sample demo mods into your local catalog cache for offline testing.
 * **Clear Catalog Cache**: Wipes local catalog items to test empty state handling.
-* **Quick Folder Access**: One-click shortcuts to open the App Data directory or local `mods/` directory in Windows Explorer.
+* **Show FPS / System Stats Overlay**: Displays a frameless FPS and entity-count overlay that can be dragged freely across monitors. Right-click the overlay to hide it — the settings checkbox stays automatically in sync.
+* **Open Mods Folder in VS Code**: Launches `Documents/PyToNingans/mods` directly in Visual Studio Code.
+* **Update / Reset Mods API**: Restores or updates the local `Documents/PyToNingans/mods/api/` folder from the app's bundled modding API.
+* **Quick Folder Access**: One-click shortcuts to open the App Data directory or local assets directory.

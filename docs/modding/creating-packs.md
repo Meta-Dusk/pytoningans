@@ -64,11 +64,11 @@ Below is an example:
   "author": "MikuFan99",
   "description": "A delightful bundle containing Hatsune Miku, Rin, and Len!",
   "is_pack": true,
-  "config_version": 10,
-  "contained_entities": [
-    "Hatsune Miku",
-    "Kagamine Rin",
-    "Kagamine Len"
+  "config_version": 11,
+  "sub_mods": [
+    "hatsune_miku",
+    "kagamine_rin",
+    "kagamine_len"
   ]
 }
 ```
@@ -81,20 +81,20 @@ Every Modpack can define a `pack.py` script that extends `BaseModPack`:
 
 ```python
 """Shared controller for Vocaloid Desktop Companions."""
-from api import BaseModPack, PackMenuAction
+from api import BaseModPack, IBaseEntity, IUIContainer, PackMenuAction
 
 class PackController(BaseModPack):
     """Coordinates behavior and shared abilities across all pack members."""
 
     def on_pack_loaded(self) -> None:
-        print(f"Modpack {self.name} loaded with {len(self.entities)} entities!")
+        self.shared_state["duet_count"] = 0
 
-    def on_entity_spawned(self, entity_id: str) -> None:
-        # Example: Play a fanfare when a pack member joins the desktop
+    def on_entity_spawned(self, entity: IBaseEntity) -> None:
+        # Called whenever any entity, item, or structure in this pack spawns
         pass
 
-    def get_custom_actions(self) -> list[PackMenuAction]:
-        """Provides custom context menu actions shared across pack members."""
+    def get_context_menu_actions(self, entity: IBaseEntity) -> list[PackMenuAction]:
+        """Provides custom context menu actions shown when right-clicking a pack member."""
         return [
             PackMenuAction(
                 label="Sing Duet",
@@ -103,10 +103,46 @@ class PackController(BaseModPack):
             )
         ]
 
+    def build_settings_ui(self, ui: IUIContainer) -> None:
+        """Populates this pack's section inside Control Panel → Mod Settings."""
+        ui.add_label("Vocaloid Crew", bold=True)
+        ui.add_button("Sing Duet", on_click=self._trigger_duet_routine)
+
     def _trigger_duet_routine(self) -> None:
-        # Custom coordination logic
-        pass
+        self.shared_state["duet_count"] += 1
 ```
 
-Refer to the [BaseModPack](../api/modpack.md#pytoningans.core.api.BaseModPack) class for
-additional information regarding the methods you can hook into!
+## Accessing `pack.py` from Submod Behaviors
+
+Submods inside a modpack (`entities/`, `items/`, or `structures/`) can access their parent pack's
+controller and shared live module in three supported ways:
+
+### **Via `entity.pack`**
+
+> (recommended for shared state)
+
+   ```python
+   if entity.pack is not None:
+       entity.pack.shared_state["score"] = entity.pack.shared_state.get("score", 0) + 1
+   ```
+
+### **Direct `pack` import**
+
+> (automatically bound while loading the submod's `behavior.py`)
+
+   ```python
+   import pack
+   # or: from pack import SOME_HELPER, SHARED_CONST
+   ```
+
+### **Qualified package import**
+
+> (shares the exact same live module instance as `pack.py`)
+
+   ```python
+   from vocaloid_crew_pack.pack import SOME_HELPER
+   ```
+
+!!! info
+    Refer to the [BaseModPack](../api/modpack.md#pytoningans.core.api.BaseModPack) class for
+    additional information regarding the methods you can hook into!

@@ -18,6 +18,7 @@ _KNOWN_API_SUBMODULES: tuple[str, ...] = (
     "components",
     "behaviors",
     "modpack",
+    "ui",
     "protocol",
     "protocol.core",
     "protocol.core.entity_manager",
