@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math, random
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
@@ -60,10 +60,50 @@ class Particle(QGraphicsPixmapItem):
             RenderLayer.PARTICLE_BEHIND_UI
         )
 
+    def position(self) -> Pos2D:
+        """Returns the particle's current world position as a Pos2D."""
+        return Pos2D(self.x(), self.y())
+
+    @property
+    def gravity(self) -> float:
+        return self.config.gravity
+
+    @property
+    def lifetime(self) -> float:
+        return self.config.lifetime
+
+    @property
+    def local_space(self) -> bool:
+        return self.config.local_space
+
+    @property
+    def bounce_bounds(self) -> bool:
+        return self.config.bounce_bounds
+
     @property
     def passthrough_mouse(self) -> bool:
         """Returns True if mouse events pass through this particle."""
         return self.config.passthrough_mouse
+
+    @property
+    def collide_windows(self) -> bool:
+        return self.config.collide_windows
+
+    @property
+    def collide_entities(self) -> bool:
+        return self.config.collide_entities
+
+    @property
+    def orient_to_velocity(self) -> bool:
+        return self.config.orient_to_velocity
+
+    @property
+    def homing_target(self) -> Optional[BaseEntity]:
+        return cast(Optional[BaseEntity], self.config.homing_target)
+
+    @property
+    def homing_speed(self) -> float:
+        return self.config.homing_speed
 
     # --- Tagging System Helper Methods ---
 
@@ -169,7 +209,10 @@ class Particle(QGraphicsPixmapItem):
                 self.mapToScene(*new_pos) if cfg.local_space else new_pos
             )
             if window_tracker.check_point_collision(scene_point):
-                if cfg.on_particle_expire_emitter is not None and self.particle_manager is not None:
+                if (
+                    cfg.on_particle_expire_emitter is not None and
+                    self.particle_manager is not None
+                ):
                     cfg.on_particle_expire_emitter(self.particle_manager, scene_point)
                 if cfg.on_hit_window is not None:
                     cfg.on_hit_window(self, scene_point)
@@ -179,10 +222,18 @@ class Particle(QGraphicsPixmapItem):
         if cfg.collide_entities and active_entities:
             hitbox: QRectF = self.sceneBoundingRect()
             for entity in active_entities:
-                if entity is self.parentItem() or not entity.sceneBoundingRect().intersects(hitbox):
+                if entity is self.parentItem():
+                    continue
+                if not any(
+                    r.intersects(hitbox) for r in
+                    entity.get_body_hitboxes(world=True)
+                ):
                     continue
                 impact_point = Pos2D(*hitbox.center().toTuple())
-                if cfg.on_particle_expire_emitter is not None and self.particle_manager is not None:
+                if (
+                    cfg.on_particle_expire_emitter is not None and
+                    self.particle_manager is not None
+                ):
                     cfg.on_particle_expire_emitter(self.particle_manager, impact_point)
                 if cfg.on_hit_entity:
                     cfg.on_hit_entity(self, entity)
@@ -196,14 +247,22 @@ class Particle(QGraphicsPixmapItem):
         cfg: ParticleConfig = self.config
         if cfg.homing_target is None or cfg.homing_speed <= 0.0:
             return
-        if cfg.homing_target.scene() is None or getattr(cfg.homing_target, "is_dead", False):
+        if (
+            cfg.homing_target.scene() is None or
+            getattr(cfg.homing_target, "is_dead", False)
+        ):
             return
 
-        target_center: Pos2D = Pos2D(*cfg.homing_target.sceneBoundingRect().center().toTuple())
+        target_center: Pos2D = Pos2D(
+            *cfg.homing_target.sceneBoundingRect().center().toTuple()
+        )
         my_center: Pos2D = (
             Pos2D(*self.sceneBoundingRect().center().toTuple())
             if self.scene() is not None
-            else Pos2D(self.x() + self.pixmap().width() / 2, self.y() + self.pixmap().height() / 2)
+            else Pos2D(
+                self.x() + self.pixmap().width() / 2,
+                self.y() + self.pixmap().height() / 2
+            )
         )
         dx: float = target_center.x - my_center.x
         dy: float = target_center.y - my_center.y
@@ -217,7 +276,9 @@ class Particle(QGraphicsPixmapItem):
 
         cur_angle: float = math.atan2(self.velocity.y, self.velocity.x)
         target_angle: float = math.atan2(dy, dx)
-        angle_diff: float = (target_angle - cur_angle + math.pi) % (2.0 * math.pi) - math.pi
+        angle_diff: float = (
+            target_angle - cur_angle + math.pi
+        ) % (2.0 * math.pi) - math.pi
 
         turn_rate: float = (
             math.radians(cfg.homing_speed)
@@ -233,7 +294,9 @@ class Particle(QGraphicsPixmapItem):
         )
 
     def destroy(self) -> None:
-        """Flags itself as dead, and also clears and destroys all attached emitters."""
+        """
+        Flags itself as dead, and also clears and destroys all attached emitters.
+        """
         if self.is_dead:
             return
         self.is_dead = True

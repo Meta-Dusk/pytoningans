@@ -8,7 +8,7 @@ from PySide6.QtGui import QCursor
 
 from .base_mixin import BaseEntityMixin
 from ...constants import EntityState
-from ...api import BaseEntityBehavior
+from ...api import BaseEntityBehavior, Pos2D
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
@@ -194,7 +194,7 @@ class EntityCursorMixin(BaseEntityMixin):
             if should_move:
                 target_x: float = cx - hitbox_center_x
                 target_y: float = cy - hitbox_center_y if can_fly else entity.y()
-                entity.target_pos = QPointF(target_x, target_y)
+                entity.target_pos = Pos2D(target_x, target_y)
 
                 if (
                     self.anim_sys is not None and

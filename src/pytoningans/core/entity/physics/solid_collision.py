@@ -4,27 +4,44 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QRect
 
 from ...constants import EntityState
-from .helpers import get_effective_hitbox, get_world_horizontal_range
+from .helpers import (
+    get_body_hitboxes_local,
+    get_compound_body_bounds,
+    get_world_horizontal_range,
+)
 
 if TYPE_CHECKING:
     from ...entity import BaseEntity
 
 
+def get_entity_scene_hitboxes(entity: BaseEntity) -> list[QRect]:
+    """Returns all effective 'body' collision hitboxes in world scene coordinates."""
+    ex: float = entity.x()
+    ey: float = entity.y()
+    return [
+        QRect(
+            int(round(ex + hb.x())),
+            int(round(ey + hb.y())),
+            hb.width(), hb.height(),
+        )
+        for hb in get_body_hitboxes_local(entity)
+    ]
+
+
 def get_entity_scene_hitbox(entity: BaseEntity) -> QRect:
-    """Returns the entity's effective collision hitbox in world scene coordinates."""
-    hb: QRect = get_effective_hitbox(entity)
+    """Returns the entity's compound 'body' collision bounds in world scene coordinates."""
+    hb: QRect = get_compound_body_bounds(entity)
     return QRect(
         int(round(entity.x() + hb.x())),
         int(round(entity.y() + hb.y())),
-        hb.width(),
-        hb.height(),
+        hb.width(), hb.height(),
     )
 
 
 def get_solid_colliders(entity: BaseEntity) -> list[tuple[BaseEntity, QRect]]:
     """
-    Returns `(other_entity, scene_hitbox)` for all active solid-collision objects
-    in the same world as `entity`.
+    Returns `(other_entity, scene_hitbox)` for every 'body' hitbox of all active
+    solid-collision objects in the same world as `entity`.
     """
     if entity.world is None:
         return []
@@ -38,13 +55,20 @@ def get_solid_colliders(entity: BaseEntity) -> list[tuple[BaseEntity, QRect]]:
     for other in candidates:
         if other is entity:
             continue
-        if other.mod_manager is None or not getattr(other.mod_manager, "solid_collision", False):
+        if (
+            other.mod_manager is None or
+            not other.mod_manager.solid_collision
+        ):
             continue
-        if other.is_dragged or getattr(other, "is_dead", False) or getattr(other, "is_held", False):
+        if (
+            other.is_dragged or
+            getattr(other, "is_dead", False) or
+            getattr(other, "is_held", False)
+        ):
             continue
-        rect: QRect = get_entity_scene_hitbox(other)
-        if rect.width() > 0 and rect.height() > 0:
-            colliders.append((other, rect))
+        for rect in get_entity_scene_hitboxes(other):
+            if rect.width() > 0 and rect.height() > 0:
+                colliders.append((other, rect))
     return colliders
 
 
@@ -52,33 +76,48 @@ def find_solid_platforms(
     entity: BaseEntity, ground_y: float, current_gravity: float
 ) -> tuple[float, Optional[BaseEntity]]:
     """
-    Finds the highest solid entity top surface beneath or crossed by `entity` this frame.
+    Finds the highest solid entity top surface beneath or crossed by any of `entity`'s
+    compound 'body' hitboxes this frame.
     Returns `(effective_ground_y, matched_solid_entity)`.
     """
     colliders: list[tuple[BaseEntity, QRect]] = get_solid_colliders(entity)
     if not colliders:
         return ground_y, None
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    entity_bottom: float = entity.y() + hitbox.y() + hitbox.height()
-    entity_left: float = entity.x() + hitbox.x()
-    entity_right: float = entity_left + hitbox.width()
+    bounds: QRect = get_compound_body_bounds(entity)
+    compound_bottom_offset: int = bounds.y() + bounds.height()
     fall_step: float = max(8.0, entity.velocity_y + current_gravity + 4.0)
 
     best_floor: float = ground_y
     matched_solid: Optional[BaseEntity] = None
 
-    for other, solid_rect in colliders:
-        if entity_right <= solid_rect.left() + 4 or entity_left >= solid_rect.right() - 4:
-            continue
+    for hitbox in get_body_hitboxes_local(entity):
+        hb_bottom_offset: int = hitbox.y() + hitbox.height()
+        entity_bottom: float = entity.y() + hb_bottom_offset
+        entity_left: float = entity.x() + hitbox.x()
+        entity_right: float = entity_left + hitbox.width()
 
-        solid_top: float = float(solid_rect.top())
-        if entity_bottom > solid_top + fall_step or solid_top >= ground_y:
-            continue
+        for other, solid_rect in colliders:
+            if (
+                entity_right <= solid_rect.left() + 4 or
+                entity_left >= solid_rect.right() - 4
+            ):
+                continue
 
-        if solid_top >= entity_bottom - 12.0 and solid_top < best_floor:
-            best_floor = solid_top
-            matched_solid = other
+            solid_top: float = float(solid_rect.top())
+            if entity_bottom > solid_top + fall_step:
+                continue
+
+            if solid_top >= entity_bottom - 12.0:
+                effective_floor: float = solid_top + (
+                    compound_bottom_offset - hb_bottom_offset
+                )
+                if (
+                    effective_floor < ground_y and
+                    effective_floor < best_floor
+                ):
+                    best_floor = effective_floor
+                    matched_solid = other
 
     return best_floor, matched_solid
 
@@ -103,14 +142,6 @@ def resolve_solid_side_collisions(
     if not colliders:
         return step_x, False
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    curr_left: float = curr_x + hitbox.x()
-    curr_right: float = curr_left + hitbox.width()
-    feet_y: float = entity.y() + hitbox.y() + hitbox.height()
-    top_y: float = entity.y() + hitbox.y()
-    step_left: float = step_x + hitbox.x()
-    step_right: float = step_left + hitbox.width()
-
     can_climb: bool = (
         allow_climb
         and entity.mod_manager.can_climb_walls
@@ -120,45 +151,72 @@ def resolve_solid_side_collisions(
         and not entity.is_dragged
     )
 
-    for other, solid_rect in colliders:
-        if feet_y <= solid_rect.top() + 8 or top_y >= solid_rect.bottom() - 4:
-            continue
+    for hitbox in get_body_hitboxes_local(entity):
+        curr_left: float = curr_x + hitbox.x()
+        curr_right: float = curr_left + hitbox.width()
+        feet_y: float = entity.y() + hitbox.y() + hitbox.height()
+        top_y: float = entity.y() + hitbox.y()
+        step_left: float = step_x + hitbox.x()
+        step_right: float = step_left + hitbox.width()
 
-        side: Optional[str] = None
-        aligned_x: float = step_x
-        adjusted_x: float = step_x
-        block_facing_left: bool = entity.facing_left
+        for other, solid_rect in colliders:
+            if (
+                feet_y <= solid_rect.top() + 8 or
+                top_y >= solid_rect.bottom() - 4
+            ):
+                continue
 
-        if dx > 0 and curr_right <= solid_rect.left() + 6 and step_right >= solid_rect.left():
-            side = "left"
-            aligned_x = float(solid_rect.left() - hitbox.x() - hitbox.width())
-            adjusted_x = aligned_x - 1.0
-            block_facing_left = True
-        elif dx < 0 and curr_left >= solid_rect.right() - 6 and step_left <= solid_rect.right():
-            side = "right"
-            aligned_x = float(solid_rect.right() - hitbox.x())
-            adjusted_x = aligned_x + 1.0
-            block_facing_left = False
+            side: Optional[str] = None
+            aligned_x: float = step_x
+            adjusted_x: float = step_x
+            block_facing_left: bool = entity.facing_left
 
-        if side is None:
-            continue
+            if (
+                dx > 0 and
+                curr_right <= solid_rect.left() + 6 and
+                step_right >= solid_rect.left()
+            ):
+                side = "left"
+                aligned_x = float(
+                    solid_rect.left() - hitbox.x() - hitbox.width()
+                )
+                adjusted_x = aligned_x - 1.0
+                block_facing_left = True
+            elif (
+                dx < 0 and
+                curr_left >= solid_rect.right() - 6 and
+                step_left <= solid_rect.right()
+            ):
+                side = "right"
+                aligned_x = float(solid_rect.right() - hitbox.x())
+                adjusted_x = aligned_x + 1.0
+                block_facing_left = False
 
-        other_allow_climb: bool = (
-            getattr(other.mod_manager, "allow_wall_climb", True)
-            if other.mod_manager is not None
-            else True
-        )
-        if can_climb and other_allow_climb and entity.physics_sys is not None:
-            entity.physics_sys.start_climb(solid_rect, side=side, solid_target=other)
-            return aligned_x, True
+            if side is None:
+                continue
 
-        if turn_on_block:
-            entity.facing_left = block_facing_left
-            entity.target_pos = None
-            entity.sprite_rotation = 0.0
-            if entity.anim_sys is not None:
-                entity.anim_sys.set_state(EntityState.IDLE)
-        return adjusted_x, True
+            other_allow_climb: bool = (
+                other.mod_manager.allow_wall_climb
+                if other.mod_manager is not None
+                else True
+            )
+            if (
+                can_climb and
+                other_allow_climb and
+                entity.physics_sys is not None
+            ):
+                entity.physics_sys.start_climb(
+                    solid_rect, side=side, solid_target=other
+                )
+                return aligned_x, True
+
+            if turn_on_block:
+                entity.facing_left = block_facing_left
+                entity.target_pos = None
+                entity.sprite_rotation = 0.0
+                if entity.anim_sys is not None:
+                    entity.anim_sys.set_state(EntityState.IDLE)
+            return adjusted_x, True
 
     return step_x, False
 
@@ -175,18 +233,24 @@ def check_solid_ceiling_collision(entity: BaseEntity, new_y: float) -> tuple[flo
     if not colliders:
         return new_y, False
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    entity_top: float = entity.y() + hitbox.y()
-    entity_left: float = entity.x() + hitbox.x()
-    entity_right: float = entity_left + hitbox.width()
+    for hitbox in get_body_hitboxes_local(entity):
+        entity_top: float = entity.y() + hitbox.y()
+        entity_left: float = entity.x() + hitbox.x()
+        entity_right: float = entity_left + hitbox.width()
 
-    for _, solid_rect in colliders:
-        if entity_right <= solid_rect.left() + 4 or entity_left >= solid_rect.right() - 4:
-            continue
+        for _, solid_rect in colliders:
+            if (
+                entity_right <= solid_rect.left() + 4 or
+                entity_left >= solid_rect.right() - 4
+            ):
+                continue
 
-        solid_bottom: float = float(solid_rect.bottom())
-        if solid_bottom - 6 <= entity_top and (entity_top + entity.velocity_y) <= solid_bottom:
-            return solid_bottom - hitbox.y(), True
+            solid_bottom: float = float(solid_rect.bottom())
+            if (
+                solid_bottom - 6 <= entity_top and
+                (entity_top + entity.velocity_y) <= solid_bottom
+            ):
+                return solid_bottom - hitbox.y(), True
 
     return new_y, False
 
@@ -211,36 +275,49 @@ def resolve_solid_vertical_collisions(
     if not colliders:
         return step_y, False
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    curr_top: float = curr_y + hitbox.y()
-    curr_bottom: float = curr_top + hitbox.height()
     ref_x: float = step_x if step_x is not None else entity.x()
-    left_x: float = ref_x + hitbox.x()
-    right_x: float = left_x + hitbox.width()
-    step_top: float = step_y + hitbox.y()
-    step_bottom: float = step_top + hitbox.height()
+    for hitbox in get_body_hitboxes_local(entity):
+        curr_top: float = curr_y + hitbox.y()
+        curr_bottom: float = curr_top + hitbox.height()
+        left_x: float = ref_x + hitbox.x()
+        right_x: float = left_x + hitbox.width()
+        step_top: float = step_y + hitbox.y()
+        step_bottom: float = step_top + hitbox.height()
 
-    for _, solid_rect in colliders:
-        if right_x <= solid_rect.left() + 4 or left_x >= solid_rect.right() - 4:
-            continue
+        for _, solid_rect in colliders:
+            if (
+                right_x <= solid_rect.left() + 4 or
+                left_x >= solid_rect.right() - 4
+            ):
+                continue
 
-        if dy > 0 and curr_bottom <= solid_rect.top() + 6 and step_bottom >= solid_rect.top():
-            adjusted_y: float = float(solid_rect.top() - hitbox.y() - hitbox.height()) - 1.0
-            if stop_on_block:
-                entity.target_pos = None
-                entity.sprite_rotation = 0.0
-                if entity.anim_sys is not None:
-                    entity.anim_sys.set_state(EntityState.IDLE)
-            return adjusted_y, True
+            if (
+                dy > 0 and
+                curr_bottom <= solid_rect.top() + 6 and
+                step_bottom >= solid_rect.top()
+            ):
+                adjusted_y: float = float(
+                    solid_rect.top() - hitbox.y() - hitbox.height()
+                ) - 1.0
+                if stop_on_block:
+                    entity.target_pos = None
+                    entity.sprite_rotation = 0.0
+                    if entity.anim_sys is not None:
+                        entity.anim_sys.set_state(EntityState.IDLE)
+                return adjusted_y, True
 
-        if dy < 0 and curr_top >= solid_rect.bottom() - 6 and step_top <= solid_rect.bottom():
-            adjusted_y = float(solid_rect.bottom() - hitbox.y()) + 1.0
-            if stop_on_block:
-                entity.target_pos = None
-                entity.sprite_rotation = 0.0
-                if entity.anim_sys is not None:
-                    entity.anim_sys.set_state(EntityState.IDLE)
-            return adjusted_y, True
+            if (
+                dy < 0 and
+                curr_top >= solid_rect.bottom() - 6 and
+                step_top <= solid_rect.bottom()
+            ):
+                adjusted_y = float(solid_rect.bottom() - hitbox.y()) + 1.0
+                if stop_on_block:
+                    entity.target_pos = None
+                    entity.sprite_rotation = 0.0
+                    if entity.anim_sys is not None:
+                        entity.anim_sys.set_state(EntityState.IDLE)
+                return adjusted_y, True
 
     return step_y, False
 
@@ -264,38 +341,44 @@ def resolve_solid_depenetration(entity: BaseEntity) -> bool:
     if not colliders:
         return False
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    hitbox_bottom_offset: int = hitbox.y() + hitbox.height()
-    entity_left: float = entity.x() + hitbox.x()
-    entity_right: float = entity_left + hitbox.width()
-    entity_top: float = entity.y() + hitbox.y()
-    entity_bottom: float = entity.y() + hitbox_bottom_offset
+    for hitbox in get_body_hitboxes_local(entity):
+        hitbox_bottom_offset: int = hitbox.y() + hitbox.height()
+        entity_left: float = entity.x() + hitbox.x()
+        entity_right: float = entity_left + hitbox.width()
+        entity_top: float = entity.y() + hitbox.y()
+        entity_bottom: float = entity.y() + hitbox_bottom_offset
 
-    for _, solid_rect in colliders:
-        if entity_right <= solid_rect.left() + 4 or entity_left >= solid_rect.right() - 4:
-            continue
-        if entity_bottom <= solid_rect.top() + 6 or entity_top >= solid_rect.bottom() - 4:
-            continue
+        for _, solid_rect in colliders:
+            if (
+                entity_right <= solid_rect.left() + 4 or
+                entity_left >= solid_rect.right() - 4
+            ):
+                continue
+            if (
+                entity_bottom <= solid_rect.top() + 6 or
+                entity_top >= solid_rect.bottom() - 4
+            ):
+                continue
 
-        if entity_top < solid_rect.top() + 24:
-            new_y: float = float(solid_rect.top() - hitbox_bottom_offset)
-            entity.setPos(entity.x(), new_y)
-            entity.velocity_y = 0.0
+            if entity_top < solid_rect.top() + 24:
+                new_y: float = float(solid_rect.top() - hitbox_bottom_offset)
+                entity.setPos(entity.x(), new_y)
+                entity.velocity_y = 0.0
+                return True
+
+            dist_left: float = abs(entity_right - solid_rect.left())
+            dist_right: float = abs(solid_rect.right() - entity_left)
+            if dist_left < dist_right:
+                eject_x: float = float(solid_rect.left() - hitbox.x() - hitbox.width() - 2)
+            else:
+                eject_x = float(solid_rect.right() - hitbox.x() + 2)
+
+            x_range: Optional[tuple[float, float]] = get_world_horizontal_range(entity)
+            if x_range is not None:
+                min_x, max_x = x_range
+                eject_x = max(min_x, min(eject_x, max_x))
+
+            entity.setPos(eject_x, entity.y())
             return True
-
-        dist_left: float = abs(entity_right - solid_rect.left())
-        dist_right: float = abs(solid_rect.right() - entity_left)
-        if dist_left < dist_right:
-            eject_x: float = float(solid_rect.left() - hitbox.x() - hitbox.width() - 2)
-        else:
-            eject_x = float(solid_rect.right() - hitbox.x() + 2)
-
-        x_range: Optional[tuple[float, float]] = get_world_horizontal_range(entity)
-        if x_range is not None:
-            min_x, max_x = x_range
-            eject_x = max(min_x, min(eject_x, max_x))
-
-        entity.setPos(eject_x, entity.y())
-        return True
 
     return False

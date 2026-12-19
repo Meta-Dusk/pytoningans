@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Optional, cast, Callable
 from PySide6.QtCore import QEasingCurve, QPointF, QVariantAnimation
 
 from ..api import BaseEntityBehavior
-from ..constants import AnimationMeta, BehaviorType, DeathAnimation, EntityState
+from ..constants import AnimationMeta, BehaviorType, DeathAnimation, EntityState, EntityType
 from ..settings import SettingsManager
 
 from ..entity import AISystem, BaseEntity, SpeechBubble
@@ -52,6 +52,22 @@ class Entity(BaseEntity):
 
         if self.anim_sys is not None:
             self.anim_sys.attack_frame_hit.connect(self.ai_sys.process_combat)
+
+    @property
+    def entity_type(self) -> EntityType:
+        return EntityType.ENTITY
+
+    @property
+    def behavior_type(self) -> BehaviorType:
+        """Returns this entity's AI combat/targeting disposition."""
+        if self.mod_manager is not None:
+            return BehaviorType(self.mod_manager.behavior_type)
+        return BehaviorType.NEUTRAL
+
+    @behavior_type.setter
+    def behavior_type(self, value: BehaviorType) -> None:
+        if self.mod_manager is not None:
+            self.mod_manager.behavior_type = BehaviorType(value)
 
     def on_hover_enter(self) -> None:
         super().on_hover_enter()
@@ -490,39 +506,42 @@ class Entity(BaseEntity):
             print(f"Custom Entity on_flung Error: {e}")
 
     def destroy(self) -> None:
-        if self.held_item is not None:
-            self.held_item.drop(self)
+        if self._is_destroyed or self._in_destroy:
+            return
+        self._in_destroy = True
+        try:
+            self._invoke_on_destroy_once()
+        finally:
+            if self.held_item is not None:
+                self.held_item.drop(self)
 
-        if self.health_bar is not None:
-            self.health_bar.detach()
-            self.health_bar = None
-            
-        if self.bubble is not None:
-            self.bubble.detach()
-            self.bubble = None
-            
-        if self._fade_anim is not None:
-            self._fade_anim.stop()
-            self._fade_anim = None
-            
-        if self._rot_anim is not None:
-            self._rot_anim.stop()
-            self._rot_anim = None
-            
-        if self.ai_sys is not None:
-            if self.anim_sys is not None:
-                try:
-                    self.anim_sys.attack_frame_hit.disconnect(self.ai_sys.process_combat)
-                except Exception:
-                    pass
-            self.ai_sys.entity = None
-            self.ai_sys = None
-            
-        if (
-            self.entity_manager is not None and
-            self in self.entity_manager.active_entities
-        ):
-            self.entity_manager.remove_entity(self)
-            
-        super().destroy()
-        self.entity_manager = None
+            if self.health_bar is not None:
+                self.health_bar.detach()
+                self.health_bar = None
+
+            if self.bubble is not None:
+                self.bubble.detach()
+                self.bubble = None
+
+            if self._fade_anim is not None:
+                self._fade_anim.stop()
+                self._fade_anim = None
+
+            if self._rot_anim is not None:
+                self._rot_anim.stop()
+                self._rot_anim = None
+
+            if self.ai_sys is not None:
+                if self.anim_sys is not None:
+                    try:
+                        self.anim_sys.attack_frame_hit.disconnect(self.ai_sys.process_combat)
+                    except Exception:
+                        pass
+                self.ai_sys.entity = None
+                self.ai_sys = None
+
+            if self.entity_manager is not None:
+                self.entity_manager.remove_entity(self)
+
+            super().destroy()
+            self.entity_manager = None

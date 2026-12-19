@@ -4,6 +4,7 @@ import math, random
 from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QPointF
+from ...api import Pos2D
 
 from ...api import BaseEntityBehavior
 from ...constants import EntityState
@@ -103,6 +104,6 @@ def navigate_towards_item(ai: AISystem, item: IItem) -> None:
         else ai.entity.y()
     )
 
-    ai.entity.target_pos = QPointF(target_x, target_y)
+    ai.entity.target_pos = Pos2D(target_x, target_y)
     ai.entity.anim_sys.set_state(EntityState.MOVING)
 

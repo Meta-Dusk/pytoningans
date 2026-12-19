@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional
 from dataclasses import dataclass
 
 from ...constants import EntityState
-from .helpers import get_effective_hitbox, get_world_horizontal_range
+from .helpers import get_body_hitboxes_local, get_compound_body_bounds, get_world_horizontal_range
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
@@ -194,12 +194,6 @@ def resolve_window_side_collisions(
     window_rects: list[QRect] = entity.world.active_window_rects
     if not window_rects: return step_x, False
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    curr_left: float = curr_x + hitbox.x()
-    curr_right: float = curr_left + hitbox.width()
-    feet_y: float = entity.y() + hitbox.y() + hitbox.height()
-    top_y: float = entity.y() + hitbox.y()
-
     can_climb: bool = (
         entity.mod_manager.can_climb_walls and
         not entity.mod_manager.can_fly and
@@ -215,46 +209,51 @@ def resolve_window_side_collisions(
     )
     move_mode: str = entity.mod_manager.window_move_mode
 
-    step_left: float = step_x + hitbox.x()
-    step_right: float = step_left + hitbox.width()
+    for hitbox in get_body_hitboxes_local(entity):
+        curr_left: float = curr_x + hitbox.x()
+        curr_right: float = curr_left + hitbox.width()
+        feet_y: float = entity.y() + hitbox.y() + hitbox.height()
+        top_y: float = entity.y() + hitbox.y()
+        step_left: float = step_x + hitbox.x()
+        step_right: float = step_left + hitbox.width()
 
-    for win in window_rects:
-        # Ignore windows entirely if entity is strictly above or below the window
-        if feet_y <= win.top() + 8 or top_y >= win.bottom() - 4:
-            continue
+        for win in window_rects:
+            # Ignore windows entirely if entity is strictly above or below the window
+            if feet_y <= win.top() + 8 or top_y >= win.bottom() - 4:
+                continue
 
-        collision: Optional[_SideCollision] = _detect_side_collision(
-            dx=dx,
-            win=win,
-            hitbox=hitbox,
-            curr_left=curr_left, curr_right=curr_right,
-            step_left=step_left, step_right=step_right,
-        )
-        if collision is None:
-            continue
+            collision: Optional[_SideCollision] = _detect_side_collision(
+                dx=dx,
+                win=win,
+                hitbox=hitbox,
+                curr_left=curr_left, curr_right=curr_right,
+                step_left=step_left, step_right=step_right,
+            )
+            if collision is None:
+                continue
 
-        #? Wall climbing
-        if can_climb and entity.physics_sys is not None:
-            entity.physics_sys.start_climb(win, side=collision.side)
-            return collision.aligned_x, True
+            #? Wall climbing
+            if can_climb and entity.physics_sys is not None:
+                entity.physics_sys.start_climb(win, side=collision.side)
+                return collision.aligned_x, True
 
-        #? Window pushing
-        if can_move_win and move_mode in ("push", "both"):
-            if entity.world.move_window(win, collision.push_step, 0):
-                new_aligned_x: float = (
-                    float(win.left() - hitbox.x() - hitbox.width())
-                    if collision.side == "left" else
-                    float(win.right() - hitbox.x())
-                )
-                return new_aligned_x, False
+            #? Window pushing
+            if can_move_win and move_mode in ("push", "both"):
+                if entity.world.move_window(win, collision.push_step, 0):
+                    new_aligned_x: float = (
+                        float(win.left() - hitbox.x() - hitbox.width())
+                        if collision.side == "left" else
+                        float(win.right() - hitbox.x())
+                    )
+                    return new_aligned_x, False
 
-        #? Window attacking
-        if can_move_win and move_mode in ("attack", "both"):
-            if _try_trigger_attack(entity, collision.atk_facing_left):
-                return collision.adjusted_x, True
+            #? Window attacking
+            if can_move_win and move_mode in ("attack", "both"):
+                if _try_trigger_attack(entity, collision.atk_facing_left):
+                    return collision.adjusted_x, True
 
-        #? Blocked obstacle
-        return _block_and_turn(entity, collision.block_facing_left, collision.adjusted_x)
+            #? Blocked obstacle
+            return _block_and_turn(entity, collision.block_facing_left, collision.adjusted_x)
 
     return step_x, False
 
@@ -276,25 +275,25 @@ def resolve_window_depenetration(entity: BaseEntity, is_dead: bool) -> tuple[boo
     if not window_rects:
         return False, None
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    hitbox_bottom_offset: int = hitbox.y() + hitbox.height()
-    entity_bottom: float = entity.y() + hitbox_bottom_offset
-    entity_top: float = entity.y() + hitbox.y()
-    entity_left: float = entity.x() + hitbox.x()
-    entity_right: float = entity_left + hitbox.width()
+    for hitbox in get_body_hitboxes_local(entity):
+        hitbox_bottom_offset: int = hitbox.y() + hitbox.height()
+        entity_bottom: float = entity.y() + hitbox_bottom_offset
+        entity_top: float = entity.y() + hitbox.y()
+        entity_left: float = entity.x() + hitbox.x()
+        entity_right: float = entity_left + hitbox.width()
 
-    for win in window_rects:
-        if entity_right <= win.left() + 4 or entity_left >= win.right() - 4:
-            continue
-        if entity_bottom <= win.top() + 6 or entity_top >= win.bottom() - 4:
-            continue
+        for win in window_rects:
+            if entity_right <= win.left() + 4 or entity_left >= win.right() - 4:
+                continue
+            if entity_bottom <= win.top() + 6 or entity_top >= win.bottom() - 4:
+                continue
 
-        # Upper portion (<80px from top): auto-scoop onto the title bar ledge!
-        if entity_top < win.top() + 80:
-            return _scoop_to_roof(entity, win, hitbox_bottom_offset, is_dead)
+            # Upper portion (<80px from top): auto-scoop onto the title bar ledge!
+            if entity_top < win.top() + 80:
+                return _scoop_to_roof(entity, win, hitbox_bottom_offset, is_dead)
 
-        # Deep inside window: check lateral push to nearest exterior boundary
-        return _eject_laterally(entity, win, hitbox, is_dead)
+            # Deep inside window: check lateral push to nearest exterior boundary
+            return _eject_laterally(entity, win, hitbox, is_dead)
 
     return False, None
 
@@ -303,7 +302,8 @@ def find_candidate_platforms(
     entity: BaseEntity, ground_y: float, current_gravity: float
 ) -> tuple[float, Optional[QRect]]:
     """
-    Finds the highest applicable platform floor beneath or crossed by the entity during this frame.\n
+    Finds the highest applicable platform floor beneath or crossed by any of the entity's
+    compound 'body' hitboxes during this frame.\n
     Returns `(effective_ground_y, matched_platform_rect)`.
     """
     if entity.world is None or not entity.should_use_window_physics:
@@ -313,32 +313,42 @@ def find_candidate_platforms(
     if not window_rects:
         return ground_y, None
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    entity_bottom: float = entity.y() + hitbox.y() + hitbox.height()
-    entity_left: float = entity.x() + hitbox.x()
-    entity_right: float = entity_left + hitbox.width()
+    bounds: QRect = get_compound_body_bounds(entity)
+    compound_bottom_offset: int = bounds.y() + bounds.height()
     fall_step: float = max(8.0, entity.velocity_y + current_gravity + 4.0)
 
     candidate_floors: list[float] = [ground_y]
     floor_to_win: dict[float, QRect] = {}
 
-    for win in window_rects:
-        if entity_right <= win.left() + 4 or entity_left >= win.right() - 4:
-            continue
+    for hitbox in get_body_hitboxes_local(entity):
+        hb_bottom_offset: int = hitbox.y() + hitbox.height()
+        entity_bottom: float = entity.y() + hb_bottom_offset
+        entity_left: float = entity.x() + hitbox.x()
+        entity_right: float = entity_left + hitbox.width()
 
-        win_top: float = float(win.top())
-        if entity_bottom > win_top + fall_step or win_top >= ground_y:
-            continue
+        for win in window_rects:
+            if entity_right <= win.left() + 4 or entity_left >= win.right() - 4:
+                continue
 
-        if win_top >= entity_bottom - 12.0:
-            candidate_floors.append(win_top)
-            floor_to_win[win_top] = win
+            win_top: float = float(win.top())
+            if entity_bottom > win_top + fall_step:
+                continue
+
+            if win_top >= entity_bottom - 12.0:
+                effective_floor: float = win_top + (
+                    compound_bottom_offset - hb_bottom_offset
+                )
+                if effective_floor < ground_y:
+                    candidate_floors.append(effective_floor)
+                    floor_to_win[effective_floor] = win
 
     effective_ground_y: float = min(candidate_floors)
     return effective_ground_y, floor_to_win.get(effective_ground_y, None)
 
 
-def check_window_ceiling_collision(entity: BaseEntity, new_y: float) -> tuple[float, bool]:
+def check_window_ceiling_collision(
+    entity: BaseEntity, new_y: float
+) -> tuple[float, bool]:
     """
     Checks if an upward moving entity hits the bottom of an active desktop window.\n
     Returns `(adjusted_new_y, did_collide)`.
@@ -354,19 +364,25 @@ def check_window_ceiling_collision(entity: BaseEntity, new_y: float) -> tuple[fl
     if not window_rects:
         return new_y, False
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    entity_top: float = entity.y() + hitbox.y()
-    entity_left: float = entity.x() + hitbox.x()
-    entity_right: float = entity_left + hitbox.width()
+    for hitbox in get_body_hitboxes_local(entity):
+        entity_top: float = entity.y() + hitbox.y()
+        entity_left: float = entity.x() + hitbox.x()
+        entity_right: float = entity_left + hitbox.width()
 
-    for win in window_rects:
-        if entity_right <= win.left() + 4 or entity_left >= win.right() - 4:
-            continue
+        for win in window_rects:
+            if (
+                entity_right <= win.left() + 4 or
+                entity_left >= win.right() - 4
+            ):
+                continue
 
-        win_bottom: float = float(win.bottom())
-        if win_bottom - 6 <= entity_top and (entity_top + entity.velocity_y) <= win_bottom:
-            adjusted_new_y: float = win_bottom - hitbox.y()
-            return adjusted_new_y, True
+            win_bottom: float = float(win.bottom())
+            if (
+                win_bottom - 6 <= entity_top and
+                (entity_top + entity.velocity_y) <= win_bottom
+            ):
+                adjusted_new_y: float = win_bottom - hitbox.y()
+                return adjusted_new_y, True
 
     return new_y, False
 
@@ -394,16 +410,7 @@ def resolve_window_vertical_collisions(
     if not window_rects:
         return step_y, False
 
-    hitbox: QRect = get_effective_hitbox(entity)
-    curr_top: float = curr_y + hitbox.y()
-    curr_bottom: float = curr_top + hitbox.height()
     ref_x: float = step_x if step_x is not None else entity.x()
-    left_x: float = ref_x + hitbox.x()
-    right_x: float = left_x + hitbox.width()
-
-    step_top: float = step_y + hitbox.y()
-    step_bottom: float = step_top + hitbox.height()
-
     can_move_win: bool = (
         entity.mod_manager.can_move_windows and
         not getattr(entity, "is_dead", False) and
@@ -411,55 +418,66 @@ def resolve_window_vertical_collisions(
     )
     move_mode: str = entity.mod_manager.window_move_mode
 
-    for win in window_rects:
-        # Ignore window if entity is strictly to the left or right of the window
-        if right_x <= win.left() + 4 or left_x >= win.right() - 4:
-            continue
+    for hitbox in get_body_hitboxes_local(entity):
+        curr_top: float = curr_y + hitbox.y()
+        curr_bottom: float = curr_top + hitbox.height()
+        left_x: float = ref_x + hitbox.x()
+        right_x: float = left_x + hitbox.width()
 
-        # Moving DOWN: entering window top from outside
-        if dy > 0 and curr_bottom <= win.top() + 6:
-            if step_bottom < win.top():
+        step_top: float = step_y + hitbox.y()
+        step_bottom: float = step_top + hitbox.height()
+
+        for win in window_rects:
+            # Ignore window if entity is strictly to the left or right of the window
+            if right_x <= win.left() + 4 or left_x >= win.right() - 4:
                 continue
-            aligned_y = float(win.top() - hitbox.y() - hitbox.height())
-            adjusted_y: float = aligned_y - 1.0
-            push_step: int = max(1, int(round(step_bottom - win.top())))
 
-            if can_move_win and move_mode in ("push", "both"):
-                if entity.world.move_window(win, 0, push_step):
-                    new_aligned_y = float(win.top() - hitbox.y() - hitbox.height())
-                    return new_aligned_y, False
+            # Moving DOWN: entering window top from outside
+            if dy > 0 and curr_bottom <= win.top() + 6:
+                if step_bottom < win.top():
+                    continue
+                aligned_y = float(win.top() - hitbox.y() - hitbox.height())
+                adjusted_y: float = aligned_y - 1.0
+                push_step: int = max(1, int(round(step_bottom - win.top())))
 
-            if can_move_win and move_mode in ("attack", "both"):
-                if _try_trigger_attack(entity, entity.facing_left):
-                    return adjusted_y, True
+                if can_move_win and move_mode in ("push", "both"):
+                    if entity.world.move_window(win, 0, push_step):
+                        new_aligned_y = float(
+                            win.top() - hitbox.y() - hitbox.height()
+                        )
+                        return new_aligned_y, False
 
-            entity.target_pos = None
-            entity.sprite_rotation = 0.0
-            if entity.anim_sys is not None:
-                entity.anim_sys.set_state(EntityState.IDLE)
-            return adjusted_y, True
+                if can_move_win and move_mode in ("attack", "both"):
+                    if _try_trigger_attack(entity, entity.facing_left):
+                        return adjusted_y, True
 
-        # Moving UP: entering window bottom from outside
-        if dy < 0 and curr_top >= win.bottom() - 6:
-            if step_top > win.bottom():
-                continue
-            aligned_y = float(win.bottom() - hitbox.y())
-            adjusted_y: float = aligned_y + 1.0
-            push_step: int = min(-1, int(round(step_top - win.bottom())))
+                entity.target_pos = None
+                entity.sprite_rotation = 0.0
+                if entity.anim_sys is not None:
+                    entity.anim_sys.set_state(EntityState.IDLE)
+                return adjusted_y, True
 
-            if can_move_win and move_mode in ("push", "both"):
-                if entity.world.move_window(win, 0, push_step):
-                    new_aligned_y = float(win.bottom() - hitbox.y())
-                    return new_aligned_y, False
+            # Moving UP: entering window bottom from outside
+            if dy < 0 and curr_top >= win.bottom() - 6:
+                if step_top > win.bottom():
+                    continue
+                aligned_y = float(win.bottom() - hitbox.y())
+                adjusted_y: float = aligned_y + 1.0
+                push_step: int = min(-1, int(round(step_top - win.bottom())))
 
-            if can_move_win and move_mode in ("attack", "both"):
-                if _try_trigger_attack(entity, entity.facing_left):
-                    return adjusted_y, True
+                if can_move_win and move_mode in ("push", "both"):
+                    if entity.world.move_window(win, 0, push_step):
+                        new_aligned_y = float(win.bottom() - hitbox.y())
+                        return new_aligned_y, False
 
-            entity.target_pos = None
-            entity.sprite_rotation = 0.0
-            if entity.anim_sys is not None:
-                entity.anim_sys.set_state(EntityState.IDLE)
-            return adjusted_y, True
+                if can_move_win and move_mode in ("attack", "both"):
+                    if _try_trigger_attack(entity, entity.facing_left):
+                        return adjusted_y, True
+
+                entity.target_pos = None
+                entity.sprite_rotation = 0.0
+                if entity.anim_sys is not None:
+                    entity.anim_sys.set_state(EntityState.IDLE)
+                return adjusted_y, True
 
     return step_y, False

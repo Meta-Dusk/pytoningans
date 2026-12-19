@@ -61,6 +61,7 @@ class CombatTab(BaseSettingsTab):
         self.hide_delay_label.setFixedWidth(140)
         self.hide_delay_spin = QSpinBox()
         self.hide_delay_spin.setRange(1, 15)
+        self.hide_delay_spin.setPrefix(" ")
         self.hide_delay_spin.setSuffix(" sec")
         self.hide_delay_spin.setValue(3)
         self.hide_delay_spin.setToolTip("How long the health bar remains visible after taking damage")

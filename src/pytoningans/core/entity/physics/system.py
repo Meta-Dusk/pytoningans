@@ -4,10 +4,10 @@ from typing import TYPE_CHECKING, Optional, Literal
 
 from ...constants import EntityState
 from .gravity import tick_gravity_and_collisions
-from .helpers import get_effective_hitbox
+from .helpers import get_compound_body_bounds
 from .movement import tick_movement
 from .repulsion import apply_soft_repulsion
-from .solid_collision import get_entity_scene_hitbox
+from .solid_collision import get_entity_scene_hitboxes
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QPointF, QRect
@@ -95,7 +95,7 @@ class PhysicsSystem:
         self.entity.anim_sys.set_state(EntityState.CLIMBING)
         self.entity.anim_sys.refresh_frame()
 
-        hitbox: QRect = get_effective_hitbox(self.entity)
+        hitbox: QRect = get_compound_body_bounds(self.entity)
         if side == "left":
             aligned_x = float(win.left() - hitbox.x() - hitbox.width())
         else:
@@ -130,16 +130,29 @@ class PhysicsSystem:
 
         active_win: Optional[QRect] = None
         if self.climbing_solid is not None:
-            solid = self.climbing_solid
+            solid: BaseEntity = self.climbing_solid
             if (
-                solid.scene() is not None
-                and not solid.is_dragged
-                and not getattr(solid, "is_dead", False)
-                and solid.mod_manager is not None
-                and getattr(solid.mod_manager, "solid_collision", False)
-                and getattr(solid.mod_manager, "allow_wall_climb", True)
+                solid.scene() is not None and
+                not solid.is_dragged and
+                not getattr(solid, "is_dead", False) and
+                solid.mod_manager is not None and
+                solid.mod_manager.solid_collision and
+                solid.mod_manager.allow_wall_climb
             ):
-                active_win = get_entity_scene_hitbox(solid)
+                solid_rects: list[QRect] = get_entity_scene_hitboxes(solid)
+                for sr in solid_rects:
+                    if sr == self.climbing_window or sr.intersects(self.climbing_window):
+                        active_win = sr
+                        break
+                if active_win is None and solid_rects:
+                    prev_center = self.climbing_window.center()
+                    active_win = min(
+                        solid_rects,
+                        key=lambda r: (
+                            (r.center().x() - prev_center.x()) ** 2
+                            + (r.center().y() - prev_center.y()) ** 2
+                        ),
+                    )
         else:
             window_rects: list[QRect] = self.entity.world.active_window_rects
             for win in window_rects:
@@ -156,7 +169,7 @@ class PhysicsSystem:
         climb_step: float = self.move_speed * 1.0 * time_scale
         new_y: float = self.entity.y() - climb_step
 
-        hitbox: QRect = get_effective_hitbox(self.entity)
+        hitbox: QRect = get_compound_body_bounds(self.entity)
 
         if self.climbing_side == "left":
             new_x = float(active_win.left() - hitbox.x() - hitbox.width())
@@ -182,7 +195,7 @@ class PhysicsSystem:
             self.entity.anim_sys.refresh_frame()
             self.entity.target_pos = None
 
-            upright_hitbox: QRect = get_effective_hitbox(self.entity)
+            upright_hitbox: QRect = get_compound_body_bounds(self.entity)
             hitbox_bottom_offset: int = upright_hitbox.y() + upright_hitbox.height()
             roof_y: float = float(active_win.top() - hitbox_bottom_offset)
 

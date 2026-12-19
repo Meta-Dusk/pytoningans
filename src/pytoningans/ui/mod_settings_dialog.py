@@ -66,6 +66,7 @@ class ModSettingsDialog(QWidget):
         header = QHBoxLayout()
         hint = QLabel("Custom settings and actions provided by active mods and modpacks.")
         hint.setObjectName("MutedHintLabel")
+        hint.setWordWrap(True)
         header.addWidget(hint, stretch=1)
 
         self.refresh_btn = QPushButton("Refresh")
@@ -82,6 +83,7 @@ class ModSettingsDialog(QWidget):
         right_scroll = QScrollArea(splitter)
         right_scroll.setWidgetResizable(True)
         right_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        right_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
 
         right_wrapper = QWidget(right_scroll)
         right_vbox = QVBoxLayout(right_wrapper)
@@ -90,6 +92,7 @@ class ModSettingsDialog(QWidget):
 
         self.panel_title_lbl = QLabel("")
         self.panel_title_lbl.setObjectName("SectionHeader")
+        self.panel_title_lbl.setWordWrap(True)
         right_vbox.addWidget(self.panel_title_lbl)
 
         self.content_container = CustomUIContainer(right_wrapper, spacing=8)
@@ -100,6 +103,7 @@ class ModSettingsDialog(QWidget):
         splitter.addWidget(right_scroll)
         splitter.setStretchFactor(0, 1)
         splitter.setStretchFactor(1, 3)
+        splitter.setSizes([180, 440])
         body_layout.addWidget(splitter, stretch=1)
 
         root.addWidget(body, stretch=1)
@@ -146,7 +150,7 @@ class ModSettingsDialog(QWidget):
         if not (0 <= row < len(self._entries)):
             self.panel_title_lbl.setText("No Mod Settings Available")
             self.content_container.add_label(
-                "No active mods or modpacks have registered custom settings panels yet.\n"
+                "No active mods or modpacks have registered custom settings panels yet.\n\n"
                 "Modders can override BaseModPack.build_settings_ui(ui) or call "
                 "world.ui.register_mod_panel(mod_id, title, builder).",
                 color="#94a3b8",

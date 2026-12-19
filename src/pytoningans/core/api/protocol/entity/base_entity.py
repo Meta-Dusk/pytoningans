@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from ...components import IComponent
     from ...modpack import BaseModPack
     from ..core import IWorld, IModInfo
-    from ...types import AnimationName, ColorType, IRect, Pos2D, Rect2D, StateName
+    from ...types import AnimationName, ColorType, EntityType, IRect, Pos2D, Rect2D, StateName
 
 
 @runtime_checkable
@@ -17,8 +17,10 @@ class IBaseEntity(IGraphicsItem, Protocol):
     world: Optional[IWorld]
     pack: Optional[BaseModPack]
     pack_id: Optional[str]
+    entity_type: EntityType
     facing_left: bool
     sprite_rotation: float
+    velocity_x: float
     velocity_y: float
     move_speed: float
     fade_in_on_spawn: bool

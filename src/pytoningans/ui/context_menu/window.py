@@ -255,8 +255,10 @@ class EntityContextMenu(QDialog):
         except Exception as e:
             print(f"Error executing context action: {e}")
 
-        if self.entity is not None:
-            self._refresh_actions()
+        if self.entity is None or self.entity._is_destroyed:
+            self.close()
+            return
+        self._refresh_actions()
 
     def execute_and_close(self, action_fn: Any) -> None:
         """Executes action and closes window (used for entity despawn/destroy)."""

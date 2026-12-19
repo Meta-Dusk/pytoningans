@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QPushButton,
+    QSizePolicy,
     QSlider,
     QVBoxLayout,
     QWidget,
@@ -227,6 +228,8 @@ class CustomUIContainer:
     ) -> CustomUILabel:
         lbl = QLabel(str(text), self._root)
         lbl.setWordWrap(True)
+        lbl.setMinimumWidth(0)
+        lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
         styles: list[str] = []
         if bold:
             styles.append("font-weight: bold;")

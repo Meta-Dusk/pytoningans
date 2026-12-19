@@ -4,8 +4,7 @@ import math
 from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QPointF, QRectF, QRect
-
-from ...api import BaseEntityBehavior
+from ...api import BaseEntityBehavior, Pos2D
 from ...constants import AttackType, BehaviorType, EntityState
 from ..physics.helpers import get_effective_hitbox
 
@@ -112,7 +111,7 @@ def _check_neutral_retaliation(ai: AISystem) -> None:
                 default_combat_logic(ai, my_center, other_center)
     elif ai.entity.anim_sys is not None:
         dest_y: float = target.y() if ai.entity.mod_manager.can_fly else ai.entity.y()
-        ai.entity.target_pos = QPointF(target.x(), dest_y)
+        ai.entity.target_pos = Pos2D(target.x(), dest_y)
         if ai.entity.state != EntityState.MOVING:
             ai.entity.anim_sys.set_state(EntityState.MOVING)
 

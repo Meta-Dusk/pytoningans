@@ -3,7 +3,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from ...constants import EntityState
-from .helpers import get_effective_hitbox, get_world_horizontal_range
+from .helpers import (
+    get_body_hitboxes_local,
+    get_compound_body_bounds,
+    get_world_horizontal_range,
+)
 from .window_collision import (
     resolve_window_depenetration, find_candidate_platforms, check_window_ceiling_collision,
     resolve_window_side_collisions, resolve_window_vertical_collisions,
@@ -109,7 +113,7 @@ def _tick_flying_vertical_momentum(
     is_bouncy: bool = bounciness > 0.0
     curr_y: float = entity.y()
     step_y: float = curr_y + (entity.velocity_y * time_scale)
-    hitbox: QRect = get_effective_hitbox(entity)
+    hitbox: QRect = get_compound_body_bounds(entity)
 
     step_y, collided_win = resolve_window_vertical_collisions(
         entity, curr_y, step_y, entity.velocity_y
@@ -239,21 +243,22 @@ def tick_gravity_and_collisions(
             entity.anim_sys.set_state(EntityState.IDLE)
         return
 
-    hitbox: QRect = get_effective_hitbox(entity)
+    hitbox: QRect = get_compound_body_bounds(entity)
     hitbox_bottom_offset: int = hitbox.y() + hitbox.height()
     entity_bottom: float = entity.y() + hitbox_bottom_offset
-    hb_left: float = entity.x() + hitbox.x()
-    hb_right: float = hb_left + hitbox.width()
 
-    # Raised taskbar floor clamp
+    # Raised taskbar floor clamp across all compound 'body' hitboxes
     if entity.world is not None and entity.world.active_taskbar_rects:
         for bar in entity.world.active_taskbar_rects:
-            if (
-                bar.bottom() >= int(ground_y) - 8 and
-                hb_right > bar.left() and
-                hb_left < bar.right()
-            ):
-                ground_y = min(ground_y, float(bar.top()))
+            if bar.bottom() < int(ground_y) - 8:
+                continue
+            for hb in get_body_hitboxes_local(entity):
+                hb_left: float = entity.x() + hb.x()
+                hb_right: float = hb_left + hb.width()
+                if hb_right > bar.left() and hb_left < bar.right():
+                    hb_bottom_offset: int = hb.y() + hb.height()
+                    bar_floor: float = float(bar.top()) + (hitbox_bottom_offset - hb_bottom_offset)
+                    ground_y = min(ground_y, bar_floor)
 
     # Platform floor calculation (OS windows + solid-collision entities/structures)
     win_ground_y, matched_win = find_candidate_platforms(entity, ground_y, current_gravity)
@@ -334,6 +339,7 @@ def _landing_collision_check(
         if bounciness > 0.0 and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED and not is_dead:
             entity.velocity_y = -abs(entity.velocity_y) * bounciness
             return new_y, False, True
+        
         else:
             entity.velocity_y = 0.0
             if not is_dead:
@@ -344,6 +350,7 @@ def _landing_collision_check(
                 ):
                     entity.anim_sys.set_state(EntityState.IDLE)
             return new_y, True, False
+        
     return new_y, False, False
 
 def _ceiling_collision_check(
@@ -353,7 +360,7 @@ def _ceiling_collision_check(
         is_bouncy: bool = bounciness > 0.0
         if entity.world is not None:
             top_limit: float = float(entity.world.scene.sceneRect().top())
-            hitbox: QRect = get_effective_hitbox(entity)
+            hitbox: QRect = get_compound_body_bounds(entity)
             if new_y + hitbox.y() < top_limit:
                 new_y = top_limit - hitbox.y()
                 if is_bouncy and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED:
@@ -362,6 +369,7 @@ def _ceiling_collision_check(
                 else:
                     entity.velocity_y = 0.0
                 return new_y, False
+            
         adjusted_new_y, did_collide = check_window_ceiling_collision(entity, new_y)
         if not did_collide:
             adjusted_new_y, did_collide = check_solid_ceiling_collision(entity, new_y)
@@ -372,4 +380,5 @@ def _ceiling_collision_check(
                 return new_y, True
             else:
                 entity.velocity_y = 0.0
+                
     return new_y, False

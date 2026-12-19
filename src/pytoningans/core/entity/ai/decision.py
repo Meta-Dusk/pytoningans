@@ -3,7 +3,7 @@ from __future__ import annotations
 import random
 from typing import TYPE_CHECKING, Optional, cast
 
-from PySide6.QtCore import QPointF
+from ...api import Pos2D
 
 from ...api import BaseEntityBehavior
 from ...constants import EntityState
@@ -110,7 +110,7 @@ def default_ai_decision(ai: AISystem) -> None:
         else:
             dest_y = ai.entity.y()
 
-        ai.entity.target_pos = QPointF(dest_x, dest_y)
+        ai.entity.target_pos = Pos2D(dest_x, dest_y)
         ai.entity.anim_sys.set_state(EntityState.MOVING)
     else:
         ai.entity.target_pos = None

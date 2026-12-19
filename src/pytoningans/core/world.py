@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QAppli
 from .api.types import Pos2D
 from .constants import EntityState, RenderLayer
 from .entity.indicators import DamageNumberItem, FloatingTextItem
-from .entity.physics.helpers import get_effective_hitbox
+from .entity.physics.helpers import get_body_hitboxes_local
 from .settings import SettingsManager
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
@@ -222,24 +222,37 @@ class WorldOverlay(QMainWindow):
             ):
                 continue
 
-            hb: QRect = get_effective_hitbox(obj)
-            hb_left: float = obj.x() + hb.x()
-            hb_right: float = hb_left + hb.width()
-            hb_bottom: float = obj.y() + hb.y() + hb.height()
-
-            if horizontal_bounds is not None and (
-                hb_right <= horizontal_bounds[0] or hb_left >= horizontal_bounds[1]
-            ):
+            overlapping_hbs: list[QRect] = []
+            for hb in get_body_hitboxes_local(obj):
+                hb_left: float = obj.x() + hb.x()
+                hb_right: float = hb_left + hb.width()
+                hb_bottom: float = obj.y() + hb.y() + hb.height()
+                if horizontal_bounds is not None and (
+                    hb_right <= horizontal_bounds[0] or
+                    hb_left >= horizontal_bounds[1]
+                ):
+                    continue
+                overlapping_hbs.append(hb)
+            if not overlapping_hbs:
                 continue
 
-            can_fly: bool = obj.mod_manager.can_fly if obj.mod_manager is not None else False
-            if can_fly and hb_bottom <= new_floor_y:
-                continue
+            can_fly: bool = (
+                obj.mod_manager.can_fly if obj.mod_manager is not None else False
+            )
+            min_target_y: Optional[float] = None
+            for hb in overlapping_hbs:
+                hb_bottom = obj.y() + hb.y() + hb.height()
+                if can_fly and hb_bottom <= new_floor_y:
+                    continue
+                if hb_bottom >= new_floor_y - 4.0:
+                    cand_y: float = float(new_floor_y - hb.y() - hb.height())
+                    min_target_y = (
+                        cand_y if min_target_y is None else min(min_target_y, cand_y)
+                    )
 
-            if hb_bottom >= new_floor_y - 4.0:
-                target_y: float = float(new_floor_y - hb.y() - hb.height())
-                if obj.y() > target_y:
-                    obj.setPos(obj.x(), target_y)
+            if min_target_y is not None:
+                if obj.y() > min_target_y:
+                    obj.setPos(obj.x(), min_target_y)
                 obj.velocity_y = min(obj.velocity_y, -kick)
                 obj.target_pos = None
                 if obj.physics_sys is not None:

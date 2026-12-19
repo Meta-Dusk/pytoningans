@@ -21,7 +21,9 @@ but around medium effort required.
 
 ## Planned Features
 
+- [P2] Add ruleset protection for the `stable` branch.
 - [P4] Optional Audio Systems.
+- [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Make some unit tests if possible.
@@ -48,12 +50,17 @@ but around medium effort required.
 
 ## Important Fixes
 
-None for now.
+- [P2] When deleting an entity from its context menu, it does delete, but with an error: `QGraphicsItem::ungrabMouse: cannot ungrab mouse without scene`
+- [P1] Remove the `target_pos` attribute in the base entity class, as only living entities tend to pathfind. Just move this in the `Entity` class instead.
 
 ## Main Features
 
-None for now.
+- [P4] Add feature to add/remove from modpacks (like transferring mods from being standalone to an existing modpack, or remove a mod from the modpack, then convert it to standalone).
+- [P4] Add callback for "when in attack range" as opposed to simply checking `on_collision()`.
+- [P4] Add back an `on_interact()` method for checking social interactions (which are triggered when in attack range).
+- [P4] Add additional seeking behavior options, such as how close to the object the entity must be.
 
 ## Mod Editor Improvements
 
+- [P4] Add feature to handle modpack controller (the script for it), such as adding, removing, or opening it.
 - [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).

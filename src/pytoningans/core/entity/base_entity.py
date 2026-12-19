@@ -3,11 +3,9 @@ from __future__ import annotations
 import inspect
 from typing import TYPE_CHECKING, Callable, Optional, cast, Any
 
-from PySide6.QtWidgets import (
-    QGraphicsPixmapItem, QGraphicsColorizeEffect, QStyleOptionGraphicsItem, QWidget
-)
-from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap, QTransform
+from PySide6.QtWidgets import QGraphicsPixmapItem, QGraphicsColorizeEffect
+from PySide6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QVariantAnimation
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QTransform
 
 from ..constants import EntityState, EntityType, HitboxType, RenderLayer, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
@@ -26,7 +24,11 @@ from ..entity.mixins import (
 from .physics.helpers import get_effective_hitbox
 
 if TYPE_CHECKING:
-    from ..api import BaseBehavior, IBaseEntity, IEntity, IItem, IStructure, BaseModPack
+    from PySide6.QtWidgets import QGraphicsScene, QWidget, QStyleOptionGraphicsItem
+    from PySide6.QtGui import QPixmap
+    from ..api import (
+        BaseBehavior, IBaseEntity, IEntity, IItem, IStructure, BaseModPack
+    )
     from ..mod_manager import ModManager
     from ..world import WorldOverlay
     from ..entity import EntityContextMenu
@@ -69,8 +71,11 @@ class BaseEntity(
         self.is_physics_enabled: bool = True
         self.velocity_x: float = 0.0
         self.velocity_y: float = 0.0
-        self._target_pos: Optional[QPointF] = None
+        self._target_pos: Optional[Pos2D] = None
         self.current_hold_offset: Optional[QPoint] = None
+        self._is_destroyed: bool = False
+        self._in_destroy: bool = False
+        self._on_destroy_called: bool = False
         
         self.current_hitbox: QRect = QRect()
         self.current_attack_hitbox: QRect = QRect()
@@ -182,6 +187,13 @@ class BaseEntity(
         return None
 
     @property
+    def entity_type(self) -> EntityType:
+        """Returns the archetype of this object (entity, item, or structure)."""
+        if self.mod_manager is not None:
+            return EntityType(self.mod_manager.entity_type)
+        return EntityType.ENTITY
+
+    @property
     def pack_id(self) -> Optional[str]:
         """Returns the identifier of the parent modpack, or None if standalone."""
         return self.mod_manager.pack_id if self.mod_manager is not None else None
@@ -243,18 +255,18 @@ class BaseEntity(
             self.anim_sys.unlock_animation()
 
     @property
-    def target_pos(self) -> Optional[QPointF]:
+    def target_pos(self) -> Optional[Pos2D]:
         """Destination point the entity is currently moving towards, or None."""
         return self._target_pos
 
     @target_pos.setter
-    def target_pos(self, pos: Optional[Pos2D | QPointF]) -> None:
+    def target_pos(self, pos: Optional[Pos2D | QPointF | QPoint]) -> None:
         if pos is None:
             self._target_pos = None
-        elif isinstance(pos, QPointF):
-            self._target_pos = pos
         elif isinstance(pos, Pos2D):
-            self._target_pos = QPointF(*pos)
+            self._target_pos = Pos2D(float(pos.x), float(pos.y))
+        elif isinstance(pos, (QPointF, QPoint)):
+            self._target_pos = Pos2D(float(pos.x()), float(pos.y()))
         else:
             self._target_pos = None
 
@@ -282,6 +294,10 @@ class BaseEntity(
         self.target_pos = None
         if not getattr(self, "is_dead", False) and self.anim_sys:
             self.anim_sys.set_state(EntityState.IDLE)
+
+    def set_force_idle(self, enabled: bool) -> None:
+        """Toggles force-idle state where the entity plays idle animations but disables AI and gravity."""
+        self.is_force_idle = bool(enabled)
 
     @property
     def move_speed(self) -> float:
@@ -900,55 +916,106 @@ class BaseEntity(
         self._update_components(dt)
         self._check_collisions()
 
-    def destroy(self) -> None:
+    def _invoke_on_destroy_once(self) -> None:
+        if self._on_destroy_called:
+            return
+        self._on_destroy_called = True
         self._on_destroy()
-        if self.world is not None:
-            ui_mgr = getattr(self.world, "ui", None)
-            if ui_mgr is not None:
-                ui_mgr.close_owned(self)
-        self._animation_trigger_callbacks.clear()
-        self.custom_data.clear()
-        self._suppressed_default_collisions.clear()
-        
-        self.release_cursor()
-        self.follow_cursor(False)
-        self.is_dragged = False
-        self._hide_hover_tooltip()
-        self._destroy_components()
 
-        if self._fade_anim is not None:
-            self._fade_anim.stop()
-            self._fade_anim = None
-        
-        if self.scene():
-            self.scene().removeItem(self)
-        if self.anim_sys is not None:
-            self.anim_sys.entity = None
-            self.anim_sys = None
-        if self.physics_sys is not None:
-            self.physics_sys.entity = None
-            self.physics_sys = None
-        if self._highlight_item is not None:
-            self._highlight_item.setVisible(False)
-            if self.scene() and self._highlight_item.scene():
-                self.scene().removeItem(self._highlight_item)
-            self._highlight_item = None
-        if self._debug_overlay is not None:
-            self._debug_overlay.setVisible(False)
-            if self.scene() and self._debug_overlay.scene():
-                self.scene().removeItem(self._debug_overlay)
-            self._debug_overlay = None
-        if self._active_context_menu is not None:
-            menu = self._active_context_menu
-            self._active_context_menu = None
+    def destroy(self) -> None:
+        if self._is_destroyed:
+            return
+        self._in_destroy = True
+        self._is_destroyed = True
+
+        world_ref: Optional[WorldOverlay] = self.world
+        item_scene = self.scene()
+
+        # Immediately hide and disable interaction so no ghost item can remain interactive
+        self.setVisible(False)
+        self.setEnabled(False)
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setAcceptHoverEvents(False)
+        try:
+            self.ungrabMouse()
+        except RuntimeError:
+            pass
+
+        try:
+            self._invoke_on_destroy_once()
+        finally:
+            if world_ref is not None:
+                ui_mgr = getattr(world_ref, "ui", None)
+                if ui_mgr is not None:
+                    ui_mgr.close_owned(self)
+
+            self._animation_trigger_callbacks.clear()
+            self.custom_data.clear()
+            self._suppressed_default_collisions.clear()
+
             try:
-                menu.close()
-            except RuntimeError:
+                self.release_cursor()
+                self.follow_cursor(False)
+            except Exception:
                 pass
-        self.setGraphicsEffect(cast(Any, None))
-        self.tint_effect = None
-        self.world = None
-        self.mod_manager = None
+            self.is_dragged = False
+            self._hide_hover_tooltip()
+            self._destroy_components()
+
+            if self._fade_anim is not None:
+                self._fade_anim.stop()
+                self._fade_anim = None
+
+            if self._highlight_item is not None:
+                self._highlight_item.setVisible(False)
+                hl_scene = self._highlight_item.scene()
+                if hl_scene is not None:
+                    hl_scene.removeItem(self._highlight_item)
+                self._highlight_item = None
+
+            if self._debug_overlay is not None:
+                self._debug_overlay.setVisible(False)
+                dbg_scene = self._debug_overlay.scene()
+                if dbg_scene is not None:
+                    dbg_scene.removeItem(self._debug_overlay)
+                self._debug_overlay = None
+
+            if self._active_context_menu is not None:
+                menu = self._active_context_menu
+                self._active_context_menu = None
+                try:
+                    menu.close()
+                except RuntimeError:
+                    pass
+
+            current_scene: Optional[QGraphicsScene] = self.scene()
+            if current_scene is not None:
+                current_scene.removeItem(self)
+            elif item_scene is not None and self in item_scene.items():
+                item_scene.removeItem(self)
+
+            if self.anim_sys is not None:
+                self.anim_sys.entity = None
+                self.anim_sys = None
+            if self.physics_sys is not None:
+                self.physics_sys.entity = None
+                self.physics_sys = None
+
+            self.setGraphicsEffect(cast(Any, None))
+            self.tint_effect = None
+
+            if world_ref is not None and world_ref.entity_manager is not None:
+                world_ref.entity_manager.remove_entity(self)
+
+            self.world = None
+            self.mod_manager = None
+
+            if item_scene is not None:
+                item_scene.update()
+            if world_ref is not None and getattr(world_ref, "view", None) is not None:
+                viewport = world_ref.view.viewport()
+                if viewport is not None:
+                    viewport.update()
     
     def _on_destroy(self) -> None:
         if self.mod_manager is None or self.mod_manager.custom_behavior is None:

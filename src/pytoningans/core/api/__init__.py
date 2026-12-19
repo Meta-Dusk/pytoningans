@@ -36,7 +36,11 @@ from .protocol.entity import (
     IBaseEntity,
     IEntity,
     IItem,
-    IStructure
+    IStructure,
+    is_base_entity,
+    is_entity,
+    is_item,
+    is_structure,
 )
 
 from .types import (
@@ -159,11 +163,15 @@ __all__ = [
     "ParticleEmitterConfigDTO",
     "ParticlePresets",
     
-    # Entity Protocols
+    # Entity Protocols & Type Guards
     "IBaseEntity",
     "IEntity",
     "IStructure",
     "IItem",
+    "is_base_entity",
+    "is_entity",
+    "is_structure",
+    "is_item",
     
     # Behavior Base Classes
     "BaseEntityBehavior",

@@ -4,12 +4,13 @@ import math
 from typing import TYPE_CHECKING, Optional
 
 from ...constants import EntityState
-from .helpers import get_effective_hitbox, get_world_horizontal_range
+from .helpers import get_compound_body_bounds, get_world_horizontal_range
 from .window_collision import resolve_window_side_collisions, resolve_window_vertical_collisions
 from .solid_collision import resolve_solid_side_collisions, resolve_solid_vertical_collisions
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QPointF, QRectF, QRect
+    from PySide6.QtCore import QRectF, QRect
+    from ...api import Pos2D
     from ...entity import BaseEntity
 
 
@@ -20,14 +21,14 @@ def tick_movement(entity: BaseEntity, current_move_speed: float) -> None:
     if entity.mod_manager is None or entity.anim_sys is None:
         return
 
-    target_pos: Optional[QPointF] = entity.target_pos
+    target_pos: Optional[Pos2D] = entity.target_pos
     if entity.state != EntityState.MOVING or target_pos is None:
         return
 
     curr_x, curr_y = entity.x(), entity.y()
     target: tuple[float, float] = (
-        float(target_pos.x()),
-        float(target_pos.y()) if entity.mod_manager.can_fly else curr_y
+        float(target_pos.x),
+        float(target_pos.y) if entity.mod_manager.can_fly else curr_y
     )
 
     dx, dy = target[0] - curr_x, target[1] - curr_y
@@ -95,7 +96,7 @@ def _bound_vertically(entity: BaseEntity, step_y: float) -> float:
     if entity.world is None or entity.anim_sys is None:
         return step_y
     scene_rect: QRectF = entity.world.scene.sceneRect()
-    hitbox: QRect = get_effective_hitbox(entity)
+    hitbox: QRect = get_compound_body_bounds(entity)
     min_step_y = float(scene_rect.top() - hitbox.y())
     max_step_y = float(scene_rect.bottom() - hitbox.y() - hitbox.height())
     if step_y <= min_step_y:
