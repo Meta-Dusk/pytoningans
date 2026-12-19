@@ -21,7 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P2] Add ruleset protection for the `stable` branch.
 - [P4] Optional Audio Systems.
 - [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
@@ -50,12 +49,11 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P1] Missing attributes in the behavior category of static structures in the Mod Editor (such as the fade in on spawn). Also organize these properties to be a lot visually cohesive. There might also be other missing attributes in static items.
+(None currently queued.)
 
 ## Main Features
 
-- [P2] Add a visual indicator in the Mod Catalog List widget for what version the mod/pack is built for (and add a warning for using outdated ones, like when selecting them in the spawn menu).
-- [P4] Add feature to add/remove from modpacks (like transferring mods from being standalone to an existing modpack, or remove a mod from the modpack, then convert it to standalone).
+(None currently queued.)
 
 ## Mod Editor Improvements
 

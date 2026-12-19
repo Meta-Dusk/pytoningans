@@ -47,6 +47,10 @@ class ModPack:
         return self.manifest.version
 
     @property
+    def app_version(self) -> str:
+        return self.manifest.app_version
+
+    @property
     def author(self) -> str:
         return self.manifest.author
 
@@ -87,6 +91,7 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
         pack_id: str = data.get("id", pack_dir.name).strip() or pack_dir.name
         pack_name: str = data.get("name", pack_id).strip() or pack_id
         version: str = str(data.get("version", "1.0.0"))
+        app_version: str = str(data.get("app_version") or "").strip()
         author: str = data.get("author", "")
         description: str = data.get("description", "")
         shared_script: str = data.get("shared_script", "pack.py")
@@ -103,6 +108,7 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
             id=pack_id,
             name=pack_name,
             version=version,
+            app_version=app_version,
             author=author,
             description=description,
             shared_script=shared_script,
@@ -236,7 +242,10 @@ class ModPackRegistry:
 
         if manifest.id in cls._active_packs:
             cached: ModPack = cls._active_packs[manifest.id]
-            if cached.manifest.version != manifest.version:
+            if (
+                cached.manifest.version != manifest.version
+                or cached.manifest.app_version != manifest.app_version
+            ):
                 cached.manifest = manifest
             return cached
 

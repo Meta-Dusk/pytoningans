@@ -24,6 +24,7 @@ from ..core.constants import (
     AnimationMeta, EntityState, EntityType, ItemState, StructureState
 )
 from ..core.mod_manager import get_available_packs, sync_pack_manifest
+from ..utils.paths import get_app_version
 from .title_bar import CustomTitleBar
 from .tool_tip import ToolTipLabel
 from .mod_browser.auth import AuthManager
@@ -357,6 +358,7 @@ class ModCreationDialog(QDialog):
                 id=folder_name,
                 name=display_name,
                 version="1.0.0",
+                app_version=get_app_version(),
                 author=author,
                 description=desc,
                 shared_script="pack.py",

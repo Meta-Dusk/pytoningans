@@ -7,6 +7,11 @@ from .constants import (
 
 CURRENT_CONFIG_VERSION = 12
 
+
+def _default_app_version() -> str:
+    from ..utils.paths import get_app_version
+    return get_app_version()
+
 @dataclass(slots=True, kw_only=True)
 class BehaviorConfig:
     type: str = BehaviorType.NEUTRAL
@@ -70,6 +75,7 @@ class ModConfig:
     is_static: bool = False
     tags: list[str] = field(default_factory=list)
     version: int = CURRENT_CONFIG_VERSION
+    app_version: str = field(default_factory=_default_app_version)
     columns: int = 4
     rows: int = len(EntityState)
     scale: float = 1.0

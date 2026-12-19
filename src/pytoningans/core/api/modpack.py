@@ -27,6 +27,7 @@ class ModPackConfig:
     id: str
     name: str
     version: str = "1.0.0"
+    app_version: str = ""
     author: str = ""
     description: str = ""
     shared_script: str = "pack.py"

@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmap
 from ..config_schema import (
     CURRENT_CONFIG_VERSION, BehaviorConfig, DialogueConfig, ModConfig,
 )
+from ...utils.paths import get_app_version
 from ..constants import (
     AnimationMeta, AttackType, BehaviorType, DeathAnimation, EntityType,
 )
@@ -70,6 +71,7 @@ class ModManager:
         self._static_physics_cache: Optional[tuple[QPoint, QRect]] = None
 
         self.config_version: int = CURRENT_CONFIG_VERSION
+        self.app_version: str = ""
         self.can_drag: bool = True
         self.rotate_on_drag: bool = True
         self.drag_rotation_angle: float = 22.0
@@ -221,6 +223,7 @@ class ModManager:
             parsed_scale = 1.0
         parsed_smooth = bool(data.get("smooth_scaling", False))
 
+        parsed_app_version: str = str(data.get("app_version") or "").strip()
         # Instantiate the config to store the entity type
         self.config = ModConfig(
             name=data.get("name", mod_folder_name),
@@ -228,6 +231,7 @@ class ModManager:
             is_static=self.is_static,
             tags=self.tags,
             version=data.get("version", CURRENT_CONFIG_VERSION),
+            app_version=parsed_app_version,
             columns=data.get("columns", 1),
             rows=data.get("rows", 1),
             scale=parsed_scale,
@@ -241,6 +245,7 @@ class ModManager:
         self.scale = parsed_scale
         self.smooth_scaling = parsed_smooth
         self.config_version = data.get("version", 1)
+        self.app_version = parsed_app_version
 
         self.can_drag = behavior_data.get("can_drag", True)
         self.rotate_on_drag = bool(behavior_data.get("rotate_on_drag", True))
@@ -362,12 +367,15 @@ class ModManager:
             sync_static_physics(self.animations)
         self._static_physics_cache = None
 
+        current_app_ver: str = get_app_version()
+        self.app_version = current_app_ver
         config = ModConfig(
             name=name,
             entity_type=self.entity_type,
             is_static=self.is_static,
             tags=self.tags,
             version=CURRENT_CONFIG_VERSION,
+            app_version=current_app_ver,
             columns=self.global_columns,
             rows=self.global_rows,
             scale=self.scale,

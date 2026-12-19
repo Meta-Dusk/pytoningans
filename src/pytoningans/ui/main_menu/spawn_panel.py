@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QPushButton, QLabel, QComboBox, QFrame,
-    QSpinBox, QHBoxLayout, QCheckBox, QDialog
+    QSpinBox, QHBoxLayout, QCheckBox, QDialog, QMessageBox
 )
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QGuiApplication, QScreen, QPixmap
@@ -34,6 +34,7 @@ class SpawnPanel(QWidget):
         self.manager: EntityManager = manager
         self._selected_mod_id: Optional[str] = None
         self._entries_by_id: dict[str, ModEntryInfo] = {}
+        self._acknowledged_outdated_ids: set[str] = set()
         self._setup_ui()
         self._connect_signals()
 
@@ -110,6 +111,15 @@ class SpawnPanel(QWidget):
         selector_layout.addWidget(self.refresh_mods_btn)
 
         layout.addWidget(self.mod_selector_frame)
+
+        self.outdated_warning_lbl = QLabel("")
+        self.outdated_warning_lbl.setWordWrap(True)
+        self.outdated_warning_lbl.setStyleSheet(
+            "color: #fbbf24; background-color: rgba(217, 119, 6, 36); "
+            "border: 1px solid #d97706; border-radius: 4px; padding: 4px 8px;"
+        )
+        self.outdated_warning_lbl.hide()
+        layout.addWidget(self.outdated_warning_lbl)
 
         # Spawning Area Selection Row
         area_layout = QHBoxLayout()
@@ -260,6 +270,7 @@ class SpawnPanel(QWidget):
             self.selected_thumb_lbl.setText("—")
             self.selected_name_lbl.setText("No mods available")
             self.selected_meta_lbl.setText("Install or create a mod")
+            self.outdated_warning_lbl.hide()
             return
 
         pix = load_mod_preview_pixmap(entry, size=32)
@@ -272,7 +283,38 @@ class SpawnPanel(QWidget):
 
         self.selected_name_lbl.setText(entry.display_name)
         pack_label = f"Pack: {entry.pack_name}" if entry.pack_name else "Standalone"
-        self.selected_meta_lbl.setText(f"[{entry.entity_type.capitalize()}] {pack_label}")
+        ver_label = f" • v{entry.app_version}" if entry.app_version else " • Legacy"
+        self.selected_meta_lbl.setText(
+            f"[{entry.entity_type.capitalize()}] {pack_label}{ver_label}"
+        )
+        if entry.is_outdated and entry.outdated_reason:
+            self.outdated_warning_lbl.setText(f"⚠ Outdated: {entry.outdated_reason}")
+            self.outdated_warning_lbl.show()
+        else:
+            self.outdated_warning_lbl.hide()
+        self.size_change_requested.emit()
+
+    def _confirm_outdated_selected(self) -> bool:
+        if not self._selected_mod_id:
+            return False
+        entry: Optional[ModEntryInfo] = self._entries_by_id.get(self._selected_mod_id)
+        if entry is None or not entry.is_outdated:
+            return True
+        if entry.mod_id in self._acknowledged_outdated_ids:
+            return True
+        reply = QMessageBox.warning(
+            self,
+            "Outdated Mod Warning",
+            f"'{entry.display_name}' may not be fully compatible with this version of PyToNingans.\n\n"
+            f"{entry.outdated_reason}\n\n"
+            "Do you want to continue spawning it anyway?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self._acknowledged_outdated_ids.add(entry.mod_id)
+            return True
+        return False
 
     def _on_browse_mods_clicked(self) -> None:
         """Opens the searchable, sortable mod picker popup."""
@@ -285,7 +327,9 @@ class SpawnPanel(QWidget):
         )
         if popup.exec() == QDialog.DialogCode.Accepted and popup.selected_mod_id:
             self._selected_mod_id = popup.selected_mod_id
-            entry = self._entries_by_id.get(self._selected_mod_id)
+            if popup.outdated_confirmed:
+                self._acknowledged_outdated_ids.add(popup.selected_mod_id)
+            entry: Optional[ModEntryInfo] = self._entries_by_id.get(self._selected_mod_id)
             if entry is None:
                 self.refresh_spawn_list()
             else:
@@ -306,6 +350,8 @@ class SpawnPanel(QWidget):
     def _on_place_clicked(self) -> None:
         selected_mod: Optional[str] = self._selected_mod_id
         if not selected_mod: return
+        if not self._confirm_outdated_selected():
+            return
         amount: int = self.amount_spin.value()
         avoid_win: bool = self.avoid_windows_chk.isChecked()
         self.manager.spawning_system.start_placement(selected_mod, amount, avoid_win)
@@ -358,6 +404,8 @@ class SpawnPanel(QWidget):
     def _on_spawn_clicked(self) -> None:
         selected_mod: Optional[str] = self._selected_mod_id
         if not selected_mod or not self.manager.active_worlds:
+            return
+        if not self._confirm_outdated_selected():
             return
 
         selected_target: Optional[str] = (

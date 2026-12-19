@@ -48,6 +48,20 @@ from .security import (
     scan_mod_or_pack,
 )
 
+from .transfer import (
+    ModOperationResult,
+    ModTransferResult,
+    add_mod_to_pack,
+    remove_mod_from_pack,
+    delete_mod_or_pack,
+)
+
+from .versioning import (
+    ModCompatibility,
+    get_mod_compatibility,
+    parse_semver,
+)
+
 __all__ = [
     # Core
     "ModManager",
@@ -86,4 +100,16 @@ __all__ = [
     "SecurityReport",
     "scan_python_file",
     "scan_mod_or_pack",
+
+    # Transfer & Deletion
+    "ModOperationResult",
+    "ModTransferResult",
+    "add_mod_to_pack",
+    "remove_mod_from_pack",
+    "delete_mod_or_pack",
+
+    # Versioning
+    "ModCompatibility",
+    "get_mod_compatibility",
+    "parse_semver",
 ]

@@ -9,6 +9,7 @@ from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QStyledItemDelegate
 
 from .models import (
     COUNT_BADGE_COLOR,
+    OUTDATED_BADGE_COLOR,
     PACK_BADGE_COLOR,
     ROLE_ENTRY,
     ROLE_FOLDER,
@@ -130,10 +131,18 @@ class ModCatalogDelegate(QStyledItemDelegate):
         type_label: str = entry.entity_type.capitalize()
         type_w: int = badge_fm.horizontalAdvance(type_label) + 12
 
+        if entry.is_outdated and entry.app_version:
+            ver_label: str = f"⚠ v{entry.app_version}"
+        elif entry.app_version:
+            ver_label = f"v{entry.app_version}"
+        else:
+            ver_label = f"⚠ cfg v{entry.config_version}"
+        ver_w: int = badge_fm.horizontalAdvance(ver_label) + 12
+
         pack_label: str = entry.pack_name or ""
         pack_w: int = (badge_fm.horizontalAdvance(pack_label) + 12) if pack_label else 0
 
-        pills_total_w: int = type_w + (pack_w + 6 if pack_label else 0) + 8
+        pills_total_w: int = type_w + ver_w + 6 + (pack_w + 6 if pack_label else 0) + 8
         name_max_w: int = max(60, avail_w - pills_total_w)
         elided_name: str = title_fm.elidedText(
             entry.display_name, Qt.TextElideMode.ElideRight, name_max_w
@@ -148,7 +157,7 @@ class ModCatalogDelegate(QStyledItemDelegate):
             elided_name,
         )
 
-        # Draw right-aligned pills (Pack first on right, then Type)
+        # Draw right-aligned pills (Pack first on right, then Type, then Version)
         pill_x: int = text_right
         pill_h: int = 18
         pill_y: int = top_y + (top_h - pill_h) // 2
@@ -172,6 +181,15 @@ class ModCatalogDelegate(QStyledItemDelegate):
         painter.drawRoundedRect(type_rect, 4, 4)
         painter.setPen(QColor("#ffffff"))
         painter.drawText(type_rect, Qt.AlignmentFlag.AlignCenter, type_label)
+
+        pill_x -= 6 + ver_w
+        ver_rect = QRect(pill_x, pill_y, ver_w, pill_h)
+        ver_color: QColor = OUTDATED_BADGE_COLOR if entry.is_outdated else VERSION_BADGE_COLOR
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(ver_color))
+        painter.drawRoundedRect(ver_rect, 4, 4)
+        painter.setPen(QColor("#ffffff"))
+        painter.drawText(ver_rect, Qt.AlignmentFlag.AlignCenter, ver_label)
 
         # Bottom row: mod_id only (tags are displayed in the right-side preview)
         sub_font = QFont(option.font)
@@ -243,10 +261,28 @@ class ModCatalogDelegate(QStyledItemDelegate):
         )
         count_w: int = badge_fm.horizontalAdvance(count_label) + 12
 
+        if not folder.is_standalone:
+            if folder.is_outdated and folder.app_version:
+                app_ver_label: str = f"⚠ App v{folder.app_version}"
+            elif folder.app_version:
+                app_ver_label = f"App v{folder.app_version}"
+            else:
+                app_ver_label = "⚠ Legacy"
+        else:
+            app_ver_label = ""
+        app_ver_w: int = (
+            badge_fm.horizontalAdvance(app_ver_label) + 12 if app_ver_label else 0
+        )
+
         ver_label: str = f"v{folder.version}" if folder.version else ""
         ver_w: int = (badge_fm.horizontalAdvance(ver_label) + 12) if ver_label else 0
 
-        pills_total_w: int = count_w + (ver_w + 6 if ver_label else 0) + 8
+        pills_total_w: int = (
+            count_w
+            + (app_ver_w + 6 if app_ver_label else 0)
+            + (ver_w + 6 if ver_label else 0)
+            + 8
+        )
         name_max_w: int = max(60, avail_w - pills_total_w)
         folder_prefix: str = "📁 " if folder.is_standalone else "📦 "
         elided_name: str = title_fm.elidedText(
@@ -275,10 +311,20 @@ class ModCatalogDelegate(QStyledItemDelegate):
         painter.setPen(QColor("#ffffff"))
         painter.drawText(count_rect, Qt.AlignmentFlag.AlignCenter, count_label)
 
+        if app_ver_label:
+            pill_x -= 6 + app_ver_w
+            app_ver_rect = QRect(pill_x, pill_y, app_ver_w, pill_h)
+            app_ver_color: QColor = (
+                OUTDATED_BADGE_COLOR if folder.is_outdated else VERSION_BADGE_COLOR
+            )
+            painter.setBrush(QBrush(app_ver_color))
+            painter.drawRoundedRect(app_ver_rect, 4, 4)
+            painter.drawText(app_ver_rect, Qt.AlignmentFlag.AlignCenter, app_ver_label)
+
         if ver_label:
             pill_x -= 6 + ver_w
             ver_rect = QRect(pill_x, pill_y, ver_w, pill_h)
-            painter.setBrush(QBrush(VERSION_BADGE_COLOR))
+            painter.setBrush(QBrush(PACK_BADGE_COLOR))
             painter.drawRoundedRect(ver_rect, 4, 4)
             painter.drawText(ver_rect, Qt.AlignmentFlag.AlignCenter, ver_label)
 

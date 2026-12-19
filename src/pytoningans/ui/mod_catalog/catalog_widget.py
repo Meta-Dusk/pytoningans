@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 
 from ...core.constants import EntityType
 from ...core.mod_manager.modpack import ModPackRegistry
+from ...core.mod_manager.versioning import get_mod_compatibility
 from ...core.settings import SettingsManager
 from .delegate import ModCatalogDelegate
 from .models import (
@@ -290,6 +291,17 @@ class ModCatalogTableWidget(QWidget):
             return None
         return item.data(ROLE_FOLDER)
 
+    def get_current_pack_folder(self) -> Optional[CatalogFolderInfo]:
+        """Returns the active modpack folder info when navigated inside one, else None."""
+        if self._view_mode != "folders" or not self._current_folder:
+            return None
+        if self._current_folder == STANDALONE_FOLDER_KEY:
+            return None
+        for folder in self._build_folder_infos():
+            if folder.folder_key == self._current_folder and folder.pack_id is not None:
+                return folder
+        return None
+
     def select_mod_id(self, mod_id: str) -> None:
         """Selects the row matching `mod_id`, navigating into its folder if needed."""
         entry: Optional[ModEntryInfo] = self._entries_by_id.get(mod_id)
@@ -386,15 +398,33 @@ class ModCatalogTableWidget(QWidget):
             if pack_obj is not None:
                 name = pack_obj.name
                 version = pack_obj.version
+                app_version = pack_obj.app_version
+                folder_path = pack_obj.folder_path
                 author = pack_obj.author
                 description = pack_obj.description
                 tags = list(pack_obj.manifest.tags)
+                compat = get_mod_compatibility(app_version)
+                is_outdated = compat.is_outdated
+                outdated_reason = compat.reason
             else:
                 name = (children[0].pack_name if children else None) or pack_id
                 version = ""
+                app_version = ""
+                folder_path = None
                 author = ""
                 description = ""
                 tags = []
+                compat = get_mod_compatibility("")
+                is_outdated = compat.is_outdated
+                outdated_reason = compat.reason
+
+            if not is_outdated:
+                outdated_children = sum(1 for c in children if c.is_outdated)
+                if outdated_children > 0:
+                    is_outdated = True
+                    outdated_reason = (
+                        f"{outdated_children} sub-mod(s) built for an older version."
+                    )
 
             folders.append(
                 CatalogFolderInfo(
@@ -402,11 +432,15 @@ class ModCatalogTableWidget(QWidget):
                     name=name,
                     is_standalone=False,
                     pack_id=pack_id,
+                    folder_path=folder_path,
                     version=version,
+                    app_version=app_version,
                     author=author,
                     description=description,
                     tags=tags,
                     entries=children,
+                    is_outdated=is_outdated,
+                    outdated_reason=outdated_reason,
                 )
             )
 
@@ -478,16 +512,23 @@ class ModCatalogTableWidget(QWidget):
                     name=folder.name,
                     is_standalone=folder.is_standalone,
                     pack_id=folder.pack_id,
+                    folder_path=folder.folder_path,
                     version=folder.version,
+                    app_version=folder.app_version,
                     author=folder.author,
                     description=folder.description,
                     tags=folder.tags,
                     entries=display_entries,
+                    is_outdated=folder.is_outdated,
+                    outdated_reason=folder.outdated_reason,
                 )
                 item = QListWidgetItem(display_folder.name)
                 item.setData(ROLE_KIND, "folder")
                 item.setData(ROLE_FOLDER, display_folder)
-                item.setToolTip(display_folder.description or display_folder.name)
+                tip: str = display_folder.description or display_folder.name
+                if display_folder.is_outdated and display_folder.outdated_reason:
+                    tip = f"{tip}\n⚠ {display_folder.outdated_reason}"
+                item.setToolTip(tip)
                 self.mod_list.addItem(item)
                 shown_folders += 1
 
@@ -537,7 +578,10 @@ class ModCatalogTableWidget(QWidget):
                 item.setData(ROLE_KIND, "mod")
                 item.setData(ROLE_ENTRY, entry)
                 item.setData(ROLE_MOD_ID, entry.mod_id)
-                item.setToolTip(f"{entry.display_name} ({entry.mod_id})")
+                mod_tip: str = f"{entry.display_name} ({entry.mod_id})"
+                if entry.is_outdated and entry.outdated_reason:
+                    mod_tip = f"{mod_tip}\n⚠ {entry.outdated_reason}"
+                item.setToolTip(mod_tip)
                 self.mod_list.addItem(item)
                 shown_count += 1
 

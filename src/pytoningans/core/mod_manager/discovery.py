@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from ..api.modpack import ModPackConfig
 from ..constants import EntityType
 from .modpack import ModPackRegistry, load_pack_manifest
+from .versioning import get_mod_compatibility
 
 if TYPE_CHECKING:
     from .modpack import ModPack
@@ -27,6 +28,16 @@ def invalidate_mod_list_cache(mods_dir: Optional[Path] = None) -> None:
         _MOD_LIST_CACHE.pop(key, None)
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ParsedModMeta:
+    display_name: str
+    entity_type: str
+    tags: list[str]
+    is_static: bool
+    app_version: str
+    config_version: int
+
+
 @dataclass(slots=True, kw_only=True)
 class ModEntryInfo:
     """Rich metadata for a discovered mod or pack-contained sub-entity."""
@@ -38,6 +49,10 @@ class ModEntryInfo:
     pack_id: Optional[str] = None
     pack_name: Optional[str] = None
     tags: list[str] = field(default_factory=list)
+    app_version: str = ""
+    config_version: int = 1
+    is_outdated: bool = False
+    outdated_reason: str = ""
 
 
 def _iter_pack_sub_mod_dirs(pack_dir: Path) -> list[tuple[Path, str, EntityType]]:
@@ -104,18 +119,23 @@ def _scan_sub_entities_in_pack(
 
     for sub_dir, relative_name, default_type in _iter_pack_sub_mod_dirs(pack_dir):
         mod_id: str = f"{pack_id}:{relative_name}"
-        display_name, entity_type, tags, is_static = _parse_mod_meta(sub_dir, default_type)
+        meta = _parse_mod_meta(sub_dir, default_type)
+        compat = get_mod_compatibility(meta.app_version, meta.config_version)
 
         results.append(
             ModEntryInfo(
                 mod_id=mod_id,
-                display_name=display_name,
-                entity_type=entity_type,
-                is_static=is_static,
+                display_name=meta.display_name,
+                entity_type=meta.entity_type,
+                is_static=meta.is_static,
                 folder_path=sub_dir,
                 pack_id=pack_id,
                 pack_name=pack_name,
-                tags=tags,
+                tags=meta.tags,
+                app_version=meta.app_version,
+                config_version=meta.config_version,
+                is_outdated=compat.is_outdated,
+                outdated_reason=compat.reason,
             )
         )
 
@@ -124,12 +144,14 @@ def _scan_sub_entities_in_pack(
 
 def _parse_mod_meta(
     mod_dir: Path, default_type: str = EntityType.ENTITY
-) -> tuple[str, str, list[str], bool]:
-    """Extracts (display_name, entity_type, tags, is_static) from a mod directory."""
+) -> _ParsedModMeta:
+    """Extracts mod metadata fields from a mod directory into a lightweight DTO."""
     display_name: str = mod_dir.name
     entity_type: str = default_type
     tags: list[str] = []
     is_static: bool = False
+    app_version: str = ""
+    config_version: int = 1
 
     config_path: Path = mod_dir / "config.json"
     if config_path.exists():
@@ -140,15 +162,33 @@ def _parse_mod_meta(
                 entity_type = data.get("entity_type", default_type)
                 behavior_data: dict[str, Any] = data.get("behavior", {})
                 raw_tags: list[str] = data.get("tags", behavior_data.get("tags", []))
-                tags = [t.lower().strip() for t in raw_tags if isinstance(t, str) and t.strip()]
+                tags = [
+                    t.lower().strip() for t in raw_tags
+                    if isinstance(t, str) and t.strip()
+                ]
                 is_static = data.get("is_static", False)
-                if not is_static and entity_type in (EntityType.ITEM, EntityType.STRUCTURE):
+                if not is_static and entity_type in (
+                    EntityType.ITEM, EntityType.STRUCTURE
+                ):
                     if data.get("columns", 1) == 1 and data.get("rows", 1) == 1:
                         is_static = True
+                app_version = str(data.get("app_version") or "").strip()
+                raw_ver = data.get("version", 1)
+                try:
+                    config_version = int(raw_ver)
+                except (TypeError, ValueError):
+                    config_version = 1
         except Exception:
             pass
 
-    return display_name, entity_type, tags, is_static
+    return _ParsedModMeta(
+        display_name=display_name,
+        entity_type=entity_type,
+        tags=tags,
+        is_static=is_static,
+        app_version=app_version,
+        config_version=config_version,
+    )
 
 
 def get_available_mods_with_type(
@@ -228,17 +268,22 @@ def get_detailed_mod_list(
 
         # Case 2: Tier 1 Standalone Mod (Contains sprite_sheet.png or config.json)
         if (item / "sprite_sheet.png").exists() or (item / "config.json").exists():
-            display_name, ent_type, tags, is_static = _parse_mod_meta(item, EntityType.ENTITY)
+            meta = _parse_mod_meta(item, EntityType.ENTITY)
+            compat = get_mod_compatibility(meta.app_version, meta.config_version)
             results.append(
                 ModEntryInfo(
                     mod_id=item.name,
-                    display_name=display_name,
-                    entity_type=ent_type,
-                    is_static=is_static,
+                    display_name=meta.display_name,
+                    entity_type=meta.entity_type,
+                    is_static=meta.is_static,
                     folder_path=item,
                     pack_id=None,
                     pack_name=None,
-                    tags=tags,
+                    tags=meta.tags,
+                    app_version=meta.app_version,
+                    config_version=meta.config_version,
+                    is_outdated=compat.is_outdated,
+                    outdated_reason=compat.reason,
                 )
             )
 
