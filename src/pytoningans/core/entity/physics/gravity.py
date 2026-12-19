@@ -282,16 +282,16 @@ def tick_gravity_and_collisions(
             if entity.state == EntityState.JUMPING and entity.velocity_y > 0:
                 entity.anim_sys.set_state(EntityState.FALLING)
             elif (
-                entity.state in (EntityState.IDLE, EntityState.MOVING)
-                and entity_bottom < effective_ground_y - 4
+                entity.state in (EntityState.IDLE, EntityState.MOVING) and
+                entity_bottom < effective_ground_y - 4
             ):
-                entity.target_pos = None
+                entity._clear_target_pos()
                 entity.anim_sys.set_state(EntityState.FALLING)
 
             if (
-                entity.state == EntityState.FALLING
-                or abs(entity.velocity_x) > 0.01
-                or abs(entity.sprite_rotation) > 0.01
+                entity.state == EntityState.FALLING or
+                abs(entity.velocity_x) > 0.01 or
+                abs(entity.sprite_rotation) > 0.01
             ):
                 if abs(entity.velocity_x) > 1.5:
                     target_tilt: float = max(-20.0, min(20.0, entity.velocity_x * 0.85))

@@ -87,7 +87,7 @@ class PhysicsSystem:
         self.is_grounded = False
         self._ground_state_initialized = True
         self.entity.velocity_y = 0.0
-        self.entity.target_pos = None
+        self.entity._clear_target_pos()
 
         self.entity.facing_left = False if side == "left" else True
         self.entity.sprite_rotation = -90.0
@@ -193,7 +193,7 @@ class PhysicsSystem:
             self.entity.sprite_rotation = 0.0
             self.entity.velocity_y = 0.0
             self.entity.anim_sys.refresh_frame()
-            self.entity.target_pos = None
+            self.entity._clear_target_pos()
 
             upright_hitbox: QRect = get_compound_body_bounds(self.entity)
             hitbox_bottom_offset: int = upright_hitbox.y() + upright_hitbox.height()

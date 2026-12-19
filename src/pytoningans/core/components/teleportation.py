@@ -83,4 +83,4 @@ class TeleportationComponent(BaseComponent):
 
         if entity.anim_sys is not None:
             entity.anim_sys.set_state(EntityState.IDLE)
-        entity.target_pos = None
+        entity._clear_target_pos()

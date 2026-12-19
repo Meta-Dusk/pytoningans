@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math, time
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 from PySide6.QtCore import Qt
 
 from .base_mixin import BaseEntityMixin
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from ...constants import SystemLocks
     from ...mod_manager import ModManager
     from ...world import WorldOverlay
-    from ...entity import AnimationSystem, PhysicsSystem, BaseEntity
+    from ...entity import AnimationSystem, PhysicsSystem, BaseEntity, Entity
 
 
 _MAX_DRAG_TILT_DEG: float = 22.0
@@ -65,8 +65,10 @@ class EntityDragMixin(BaseEntityMixin):
                     entity.state = EntityState.CLICKED
                 event.accept()
                 return
-
-            entity.release_cursor()
+            
+            if entity._is_living_entity:
+                living_entity: Entity = cast("Entity", entity)
+                living_entity.release_cursor()
             self.is_dragged = True
             entity.bring_to_front()
             if self.physics_sys is not None and self.physics_sys.is_climbing:
@@ -271,8 +273,11 @@ class EntityDragMixin(BaseEntityMixin):
     def on_moved(self) -> None:
         """Hook for subclasses to update attached items (like speech bubbles) when dragged."""
         entity: BaseEntity = self._entity()
-        if entity.is_cursor_grabbed:
-            entity._sync_grabbed_cursor()
+        if not entity._is_living_entity: return
+        
+        living_entity: Entity = cast("Entity", entity)
+        if living_entity.is_cursor_grabbed:
+            living_entity._sync_grabbed_cursor()
 
     def contextMenuEvent(self, event: QGraphicsSceneContextMenuEvent) -> None:
         from pytoningans.ui.context_menu import EntityContextMenu

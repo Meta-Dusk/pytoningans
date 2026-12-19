@@ -212,7 +212,7 @@ def resolve_solid_side_collisions(
 
             if turn_on_block:
                 entity.facing_left = block_facing_left
-                entity.target_pos = None
+                entity._clear_target_pos()
                 entity.sprite_rotation = 0.0
                 if entity.anim_sys is not None:
                     entity.anim_sys.set_state(EntityState.IDLE)
@@ -300,7 +300,7 @@ def resolve_solid_vertical_collisions(
                     solid_rect.top() - hitbox.y() - hitbox.height()
                 ) - 1.0
                 if stop_on_block:
-                    entity.target_pos = None
+                    entity._clear_target_pos()
                     entity.sprite_rotation = 0.0
                     if entity.anim_sys is not None:
                         entity.anim_sys.set_state(EntityState.IDLE)
@@ -313,7 +313,7 @@ def resolve_solid_vertical_collisions(
             ):
                 adjusted_y = float(solid_rect.bottom() - hitbox.y()) + 1.0
                 if stop_on_block:
-                    entity.target_pos = None
+                    entity._clear_target_pos()
                     entity.sprite_rotation = 0.0
                     if entity.anim_sys is not None:
                         entity.anim_sys.set_state(EntityState.IDLE)
@@ -328,12 +328,15 @@ def resolve_solid_depenetration(entity: BaseEntity) -> bool:
     Returns True if depenetration occurred.
     """
     if (
-        entity.world is None
-        or entity.mod_manager is None
-        or getattr(entity.mod_manager, "solid_collision", False)
-        or (entity.physics_sys is not None and entity.physics_sys.is_climbing)
-        or entity.is_dragged
-        or getattr(entity, "is_dead", False)
+        entity.world is None or
+        entity.mod_manager is None or
+        entity.mod_manager.solid_collision or
+        (
+            entity.physics_sys is not None and
+            entity.physics_sys.is_climbing
+        ) or
+        entity.is_dragged or
+        getattr(entity, "is_dead", False)
     ):
         return False
 

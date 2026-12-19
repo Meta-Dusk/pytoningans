@@ -301,6 +301,11 @@ class EntityManager:
         # Always detach directly from its current scene and repaint
         item_scene: Optional[QGraphicsScene] = entity.scene()
         if item_scene is not None:
+            if item_scene.mouseGrabberItem() is entity:
+                try:
+                    entity.ungrabMouse()
+                except RuntimeError:
+                    pass
             item_scene.removeItem(entity)
             item_scene.update()
 

@@ -254,7 +254,7 @@ class WorldOverlay(QMainWindow):
                 if obj.y() > min_target_y:
                     obj.setPos(obj.x(), min_target_y)
                 obj.velocity_y = min(obj.velocity_y, -kick)
-                obj.target_pos = None
+                obj._clear_target_pos()
                 if obj.physics_sys is not None:
                     if obj.physics_sys.is_climbing:
                         obj.physics_sys.stop_climb()

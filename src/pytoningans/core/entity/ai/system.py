@@ -79,6 +79,8 @@ class AISystem:
                 self._ensure_ground_snap()
             return
 
+        self.entity.update_seeking()
+
         if self.decision_accumulator >= 2500:
             self.decision_accumulator = 0
             if self._check_environment():

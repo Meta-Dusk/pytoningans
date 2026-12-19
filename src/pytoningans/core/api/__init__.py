@@ -46,6 +46,7 @@ from .protocol.entity import (
 from .types import (
     Pos2D,
     Rect2D,
+    SeekTarget,
     IRect,
     Colors,
     IColor,
@@ -59,6 +60,7 @@ from .types import (
     StructureState,
     ItemState,
     BehaviorType,
+    InteractionType,
     HitboxType,
     AttackType,
     DeathAnimation,
@@ -113,6 +115,7 @@ __all__ = [
     # Core Types and Geometry
     "Pos2D",
     "Rect2D",
+    "SeekTarget",
     "IRect",
     
     # Color Types
@@ -132,6 +135,7 @@ __all__ = [
     "StructureState",
     "ItemState",
     "BehaviorType",
+    "InteractionType",
     "HitboxType",
     "AttackType",
     "DeathAnimation",

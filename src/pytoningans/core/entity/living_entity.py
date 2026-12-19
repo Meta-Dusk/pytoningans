@@ -1,17 +1,20 @@
 from __future__ import annotations
 
-import random
+import math, random
 from typing import TYPE_CHECKING, Optional, cast, Callable
 
-from PySide6.QtCore import QEasingCurve, QPointF, QVariantAnimation
+from PySide6.QtCore import QEasingCurve, QPoint, QPointF, QVariantAnimation
 
-from ..api import BaseEntityBehavior
-from ..constants import AnimationMeta, BehaviorType, DeathAnimation, EntityState, EntityType
+from ..api import BaseEntityBehavior, Pos2D
+from ..constants import (
+    AnimationMeta, BehaviorType, DeathAnimation, EntityState, EntityType
+)
 from ..settings import SettingsManager
 
 from ..entity import AISystem, BaseEntity, SpeechBubble
+from ..entity.mixins import LivingCursorMixin
 from ..entity.indicators import HealthBarItem
-from ..entity.physics.helpers import get_effective_hitbox
+from ..entity.physics.helpers import get_compound_body_bounds, get_effective_hitbox
 from ..entity.physics.window_collision import find_candidate_platforms
 
 if TYPE_CHECKING:
@@ -21,10 +24,10 @@ if TYPE_CHECKING:
     from ..entity import BaseItem
     from ..mod_manager import ModManager
     from ..world import WorldOverlay
-    from ..api import BaseBehavior, IEntity, Pos2D
+    from ..api import BaseBehavior, IBaseEntity, IEntity
 
 
-class Entity(BaseEntity):
+class Entity(LivingCursorMixin, BaseEntity):
     """Living entities with AI, health, dialogue, and combat."""
 
     _is_living_entity: bool = True
@@ -33,6 +36,7 @@ class Entity(BaseEntity):
         mod_manager: ModManager, world: WorldOverlay, entity_manager: EntityManager
     ) -> None:
         super().__init__(start_x, start_y, mod_manager, world)
+        self._setup_cursor()
         self.entity_manager = entity_manager
 
         self.is_dead: bool = False
@@ -45,6 +49,12 @@ class Entity(BaseEntity):
         self._rot_anim: Optional[QVariantAnimation] = None
         self._ai_disabled: bool = False
         self._speech_locked_animation: Optional[str] = None
+        self._target_pos: Optional[Pos2D] = None
+        self._seek_target: Optional[BaseEntity | Pos2D] = None
+        self._seek_offset: Pos2D = Pos2D()
+        self._seek_stop_distance: float = 0.0
+        self._seek_follow: bool = True
+        self._seek_on_arrived: Optional[Callable[[], None]] = None
 
         self.ai_sys: Optional[AISystem] = AISystem(self)
         self.bubble: Optional[SpeechBubble] = None
@@ -68,6 +78,224 @@ class Entity(BaseEntity):
     def behavior_type(self, value: BehaviorType) -> None:
         if self.mod_manager is not None:
             self.mod_manager.behavior_type = BehaviorType(value)
+
+    @property
+    def target_pos(self) -> Optional[Pos2D]:
+        """Destination point the entity is currently moving towards, or None."""
+        return self._target_pos
+
+    @target_pos.setter
+    def target_pos(self, pos: Optional[Pos2D | QPointF | QPoint]) -> None:
+        if pos is None:
+            self._target_pos = None
+        elif isinstance(pos, Pos2D):
+            self._target_pos = Pos2D(float(pos.x), float(pos.y))
+        elif isinstance(pos, (QPointF, QPoint)):
+            self._target_pos = Pos2D(float(pos.x()), float(pos.y()))
+        else:
+            self._target_pos = None
+
+    def _clear_target_pos(self) -> None:
+        self._target_pos = None
+        self._seek_target = None
+        self._seek_on_arrived = None
+
+    def _on_movement_arrived(self) -> None:
+        cb: Optional[Callable[[], None]] = self._seek_on_arrived
+        self._target_pos = None
+        self._seek_target = None
+        self._seek_on_arrived = None
+        if cb is not None:
+            try:
+                cb()
+            except Exception as e:
+                print(f"Seek on_arrived Callback Error: {e}")
+
+    @property
+    def is_seeking(self) -> bool:
+        """Returns True if the entity is actively seeking a target."""
+        return self._seek_target is not None
+
+    def seek(
+        self,
+        target: IBaseEntity | BaseEntity | Pos2D,
+        *,
+        offset: Optional[Pos2D] = None,
+        stop_distance: float = 0.0,
+        follow: bool = True,
+        on_arrived: Optional[Callable[[], None]] = None,
+    ) -> None:
+        """Pathfinds toward an entity or world point, aligning effective body hitbox centers."""
+        from .ai.item_seeking import compute_seek_destination
+
+        self._seek_target = cast("BaseEntity | Pos2D", target)
+        self._seek_offset = (
+            Pos2D(float(offset.x), float(offset.y)) if offset is not None else Pos2D()
+        )
+        self._seek_stop_distance = max(0.0, float(stop_distance))
+        self._seek_follow = bool(follow)
+        self._seek_on_arrived = on_arrived
+
+        dest: Pos2D = compute_seek_destination(
+            self, self._seek_target, offset=self._seek_offset
+        )
+        can_fly: bool = self.mod_manager is not None and self.mod_manager.can_fly
+        remaining: float = (
+            math.hypot(dest.x - self.x(), dest.y - self.y())
+            if can_fly
+            else abs(dest.x - self.x())
+        )
+        threshold: float = max(self._seek_stop_distance, 5.0)
+        if remaining <= threshold:
+            self._finish_seek(dest)
+            return
+
+        self._target_pos = dest
+        if (
+            self.anim_sys is not None and
+            not self.is_dead and
+            not self.is_dragged and
+            not self.is_climbing and
+            self.state not in (
+                EntityState.FALLING, EntityState.JUMPING,
+                EntityState.ATTACK, EntityState.DYING
+            )
+        ):
+            self.anim_sys.set_state(EntityState.MOVING)
+
+    def stop_seeking(self) -> None:
+        """Cancels any active seek target and clears `target_pos`."""
+        self._seek_target = None
+        self._seek_on_arrived = None
+        self._target_pos = None
+
+    def _finish_seek(self, dest: Pos2D) -> None:
+        cb: Optional[Callable[[], None]] = self._seek_on_arrived
+        stop_dist: float = self._seek_stop_distance
+        target_ref: Optional[BaseEntity | Pos2D] = self._seek_target
+        self._seek_target = None
+        self._seek_on_arrived = None
+        self._target_pos = None
+
+        if stop_dist <= 0.0:
+            self.setPos(dest.x, dest.y)
+        if target_ref is not None:
+            my_bounds = get_compound_body_bounds(self)
+            my_cx: float = self.x() + my_bounds.x() + my_bounds.width() / 2.0
+            if isinstance(target_ref, Pos2D):
+                goal_cx: float = float(target_ref.x) + self._seek_offset.x
+            else:
+                t_bounds = get_compound_body_bounds(target_ref)
+                goal_cx = (
+                    target_ref.x() + t_bounds.x() +
+                    t_bounds.width() / 2.0 + self._seek_offset.x
+                )
+            if abs(goal_cx - my_cx) > 1.0:
+                self.facing_left = goal_cx < my_cx
+
+        if self.anim_sys is not None and self.state == EntityState.MOVING:
+            self.anim_sys.set_state(EntityState.IDLE)
+
+        if cb is not None:
+            try:
+                cb()
+            except Exception as e:
+                print(f"Seek on_arrived Callback Error: {e}")
+
+    def update_seeking(self) -> None:
+        """
+        Refreshes active seek destination (for moving targets) and handles arrival.
+        """
+        target: Optional[BaseEntity | Pos2D] = self._seek_target
+        if target is None:
+            return
+        if self.is_dead or self.is_dragged or self.is_climbing:
+            return
+
+        if not isinstance(target, Pos2D):
+            if (
+                target._is_destroyed or
+                target.scene() is None or
+                getattr(target, "is_dead", False) or
+                getattr(target, "is_held", False) or
+                target.world is not self.world
+            ):
+                self.stop_seeking()
+                if self.anim_sys is not None and self.state == EntityState.MOVING:
+                    self.anim_sys.set_state(EntityState.IDLE)
+                return
+
+        from .ai.item_seeking import compute_seek_destination
+
+        dest: Pos2D = compute_seek_destination(self, target, offset=self._seek_offset)
+        if self._seek_follow or self._target_pos is None:
+            self._target_pos = dest
+
+        can_fly: bool = self.mod_manager is not None and self.mod_manager.can_fly
+        remaining: float = (
+            math.hypot(dest.x - self.x(), dest.y - self.y())
+            if can_fly
+            else abs(dest.x - self.x())
+        )
+        threshold: float = max(self._seek_stop_distance, 5.0)
+        if remaining <= threshold:
+            self._finish_seek(dest)
+        elif (
+            self.anim_sys is not None and
+            self.state == EntityState.IDLE and
+            self._target_pos is not None
+        ):
+            self.anim_sys.set_state(EntityState.MOVING)
+
+    def get_nearby_entities(
+        self,
+        radius: Optional[float] = None,
+        *,
+        include_items: bool = False,
+        include_structures: bool = False,
+    ) -> list[IBaseEntity]:
+        """
+        Returns active objects within `radius` (defaults to `attack_range`),
+        sorted nearest-first.
+        """
+        if self.world is None:
+            return []
+        max_dist: float = (
+            float(radius)
+            if radius is not None
+            else float(
+                self.mod_manager.attack_range
+                if self.mod_manager is not None else 50.0
+            )
+        )
+        if max_dist <= 0.0:
+            return []
+
+        my_bounds = get_compound_body_bounds(self)
+        my_cx: float = self.x() + my_bounds.x() + my_bounds.width() / 2.0
+        my_cy: float = self.y() + my_bounds.y() + my_bounds.height() / 2.0
+
+        candidates: list[BaseEntity] = list(self.world.active_entities)
+        if include_items:
+            candidates.extend(self.world.active_items)
+        if include_structures:
+            candidates.extend(self.world.active_structures)
+
+        matches: list[tuple[float, IBaseEntity]] = []
+        for other in candidates:
+            if other is self or other._is_destroyed:
+                continue
+            if getattr(other, "is_dead", False) or getattr(other, "is_held", False):
+                continue
+            o_bounds = get_compound_body_bounds(other)
+            o_cx: float = other.x() + o_bounds.x() + o_bounds.width() / 2.0
+            o_cy: float = other.y() + o_bounds.y() + o_bounds.height() / 2.0
+            dist: float = math.hypot(o_cx - my_cx, o_cy - my_cy)
+            if dist <= max_dist:
+                matches.append((dist, cast("IBaseEntity", other)))
+
+        matches.sort(key=lambda pair: pair[0])
+        return [obj for _, obj in matches]
 
     def on_hover_enter(self) -> None:
         super().on_hover_enter()
@@ -131,6 +359,8 @@ class Entity(BaseEntity):
             else:
                 fade_strength: float = 0.7 * (self.damage_tint_time_left / 300.0)
                 self.tint_effect.setStrength(fade_strength)
+
+        self._update_cursor_interaction(dt)
 
         if self.is_dead:
             super().update_systems(dt, centers)
@@ -285,7 +515,7 @@ class Entity(BaseEntity):
             self._speech_locked_animation = None
             self.unlock_animation()
         if self.anim_sys: self.anim_sys.set_state(EntityState.DYING)
-        self.target_pos = None
+        self.stop_seeking()
 
         if self.health_bar is not None:
             self.health_bar.on_die()
@@ -514,6 +744,14 @@ class Entity(BaseEntity):
         finally:
             if self.held_item is not None:
                 self.held_item.drop(self)
+
+            self.stop_seeking()
+            try:
+                self.release_cursor()
+                self.follow_cursor(False)
+            except Exception:
+                pass
+            self.is_dragged = False
 
             if self.health_bar is not None:
                 self.health_bar.detach()

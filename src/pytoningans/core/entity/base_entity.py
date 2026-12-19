@@ -71,7 +71,6 @@ class BaseEntity(
         self.is_physics_enabled: bool = True
         self.velocity_x: float = 0.0
         self.velocity_y: float = 0.0
-        self._target_pos: Optional[Pos2D] = None
         self.current_hold_offset: Optional[QPoint] = None
         self._is_destroyed: bool = False
         self._in_destroy: bool = False
@@ -101,7 +100,6 @@ class BaseEntity(
         self._setup_components()
         self._setup_tooltip()
         self._setup_window_physics()
-        self._setup_cursor()
         self._setup_drag()
         self._verify_mixin_setups()
 
@@ -254,21 +252,13 @@ class BaseEntity(
         if self.anim_sys is not None:
             self.anim_sys.unlock_animation()
 
-    @property
-    def target_pos(self) -> Optional[Pos2D]:
-        """Destination point the entity is currently moving towards, or None."""
-        return self._target_pos
+    def _clear_target_pos(self) -> None:
+        """Clears pathfinding target on living entities (no-op for items/structures)."""
+        pass
 
-    @target_pos.setter
-    def target_pos(self, pos: Optional[Pos2D | QPointF | QPoint]) -> None:
-        if pos is None:
-            self._target_pos = None
-        elif isinstance(pos, Pos2D):
-            self._target_pos = Pos2D(float(pos.x), float(pos.y))
-        elif isinstance(pos, (QPointF, QPoint)):
-            self._target_pos = Pos2D(float(pos.x()), float(pos.y()))
-        else:
-            self._target_pos = None
+    def _on_movement_arrived(self) -> None:
+        """Called by movement physics when reaching target_pos."""
+        pass
 
     @property
     def current_hold_pos(self) -> Optional[QPointF]:
@@ -291,7 +281,7 @@ class BaseEntity(
         self._is_force_idle = value
         if not value: return
         self.velocity_y = 0.0
-        self.target_pos = None
+        self._clear_target_pos()
         if not getattr(self, "is_dead", False) and self.anim_sys:
             self.anim_sys.set_state(EntityState.IDLE)
 
@@ -824,7 +814,7 @@ class BaseEntity(
         self.velocity_y = -up_speed
         if velocity_x is not None:
             self.velocity_x = float(velocity_x)
-        self.target_pos = None
+        self._clear_target_pos()
 
         if (
             self.anim_sys is not None
@@ -898,8 +888,6 @@ class BaseEntity(
         if self.is_paused:
             return
 
-        self._update_cursor_interaction(dt)
-
         if (
             self.locks.physics and
             not self.is_force_idle and
@@ -936,10 +924,11 @@ class BaseEntity(
         self.setEnabled(False)
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setAcceptHoverEvents(False)
-        try:
-            self.ungrabMouse()
-        except RuntimeError:
-            pass
+        if item_scene is not None and item_scene.mouseGrabberItem() is self:
+            try:
+                self.ungrabMouse()
+            except RuntimeError:
+                pass
 
         try:
             self._invoke_on_destroy_once()
@@ -953,11 +942,6 @@ class BaseEntity(
             self.custom_data.clear()
             self._suppressed_default_collisions.clear()
 
-            try:
-                self.release_cursor()
-                self.follow_cursor(False)
-            except Exception:
-                pass
             self.is_dragged = False
             self._hide_hover_tooltip()
             self._destroy_components()

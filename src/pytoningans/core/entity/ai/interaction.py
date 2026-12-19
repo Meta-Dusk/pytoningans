@@ -1,16 +1,40 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QPointF
 
+from ...api import BaseEntityBehavior, InteractionType
 from ...constants import BehaviorType, EntityState
-from ..physics.helpers import get_effective_hitbox
+from ..physics.helpers import get_compound_body_bounds
 from .combat import get_distance
 
 if TYPE_CHECKING:
+    from ...api import BaseBehavior, IEntity
     from ...entity import Entity
     from .system import AISystem
+
+
+def invoke_on_interact(
+    entity: Entity,
+    other: Entity,
+    interaction_type: InteractionType,
+) -> bool:
+    """Invokes `on_interact(entity, other, interaction_type)` if defined on custom behavior."""
+    behavior: Optional[BaseBehavior] = entity.behavior
+    if not isinstance(behavior, BaseEntityBehavior):
+        return False
+    try:
+        return bool(
+            behavior.on_interact(
+                cast("IEntity", entity),
+                cast("IEntity", other),
+                interaction_type,
+            )
+        )
+    except Exception as e:
+        print(f"Custom AI Error (Interact): {e}")
+    return False
 
 
 def check_interactions(
@@ -36,14 +60,15 @@ def check_interactions(
         return
 
     if ai.interaction_cooldown > 0:
-        ai.interaction_cooldown -= 1
         return
 
     if not ai.entity.is_interactable:
         return
 
-    fallback_center: QPointF = (
-        ai.entity.pos() + QPointF(get_effective_hitbox(ai.entity).center())
+    my_bounds = get_compound_body_bounds(ai.entity)
+    fallback_center: QPointF = QPointF(
+        ai.entity.x() + my_bounds.x() + my_bounds.width() / 2.0,
+        ai.entity.y() + my_bounds.y() + my_bounds.height() / 2.0,
     )
     my_center: Optional[QPointF] = centers.get(ai.entity) if centers else fallback_center
 
@@ -61,8 +86,10 @@ def check_interactions(
         ):
             continue
 
-        other_fallback: QPointF = (
-            other_entity.pos() + QPointF(get_effective_hitbox(other_entity).center())
+        other_bounds = get_compound_body_bounds(other_entity)
+        other_fallback: QPointF = QPointF(
+            other_entity.x() + other_bounds.x() + other_bounds.width() / 2.0,
+            other_entity.y() + other_bounds.y() + other_bounds.height() / 2.0,
         )
         other_center: Optional[QPointF] = (
             centers.get(other_entity) if centers else other_fallback
@@ -73,6 +100,17 @@ def check_interactions(
 
         if dist > interact_range:
             continue
+
+        cancel_self: bool = invoke_on_interact(
+            ai.entity, other_entity, InteractionType.SOCIALIZING
+        )
+        cancel_other: bool = invoke_on_interact(
+            other_entity, ai.entity, InteractionType.SOCIALIZING
+        )
+        if cancel_self or cancel_other:
+            if ai.interaction_cooldown <= 0:
+                ai.interaction_cooldown = 1000
+            break
 
         ai.entity.facing_left = other_center.x() < my_center.x()
         other_entity.facing_left = my_center.x() < other_center.x()

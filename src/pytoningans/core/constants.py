@@ -78,6 +78,12 @@ class BehaviorType(StrEnum):
     BERSERK = "berserk"
 
 @unique
+class InteractionType(StrEnum):
+    SOCIALIZING = "socializing"
+    ATTACKING = "attacking"
+    RETALIATING = "retaliating"
+
+@unique
 class HitboxType(StrEnum):
     BODY = "body"
     ATTACK = "attack"

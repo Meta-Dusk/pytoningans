@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
     from .protocol import IBaseEntity, IItem, IEntity, IStructure
-    from .types import Pos2D
+    from .types import InteractionType, Pos2D, SeekTarget
 
 
 type BaseBehavior = Union[BaseEntityBehavior, BaseStructureBehavior, BaseItemBehavior]
@@ -45,10 +45,37 @@ class BaseEntityBehavior:
         """
         return False
 
-    def on_seek_item(self, entity: IEntity, available_items: list[IItem]) -> Optional[IItem] | bool:
+    def on_interact(
+        self,
+        entity: IEntity,
+        other: IEntity,
+        interaction_type: InteractionType,
+    ) -> bool:
+        """
+        Called when the entity's AI decides to interact with another living entity
+        within `attack_range` (e.g. socializing, attacking, or retaliating).
+        Return True to override/cancel the default engine interaction behavior.
+        """
+        return False
+
+    def on_seek(
+        self, entity: IEntity
+    ) -> Optional[IBaseEntity | Pos2D | SeekTarget] | bool:
+        """
+        Called during the AI decision tick before item seeking and wandering.
+        - Return an `IBaseEntity`, `Pos2D`, or `SeekTarget(target, offset=..., stop_distance=...)`
+          to navigate towards it (aligning effective body hitbox centers by default).
+        - Return True to indicate custom seeking was handled (skips default item seeking & wandering).
+        - Return False or None to continue to `on_seek_item` / default AI decisions.
+        """
+        return None
+
+    def on_seek_item(
+        self, entity: IEntity, available_items: list[IItem]
+    ) -> Optional[IItem | SeekTarget] | bool:
         """
         Called when the entity evaluates seeking an item (e.g. survival or scavenging).
-        - Return a specific IItem to actively pathfind towards it.
+        - Return a specific `IItem` or `SeekTarget` to actively pathfind towards it.
         - Return True to indicate custom seeking was handled (skips default search).
         - Return False or None to allow default survival seeking (e.g. seeking healing items when low on HP) to run.
         """

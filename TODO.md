@@ -50,15 +50,13 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] When deleting an entity from its context menu, it does delete, but with an error: `QGraphicsItem::ungrabMouse: cannot ungrab mouse without scene`
-- [P1] Remove the `target_pos` attribute in the base entity class, as only living entities tend to pathfind. Just move this in the `Entity` class instead.
+- [P2] Rotation on entities when dragged doesn't reset their rotation when user stops during dragging.
+- [P2] Make rotation when dragging be tweakable in the Mod Editor (like the angle amount, and a toggle if it should get rotated).
+- [P2] Hitboxes don't rotate as well when the entity is rotated. If performant, try making it reflect the rotation as well.
 
 ## Main Features
 
 - [P4] Add feature to add/remove from modpacks (like transferring mods from being standalone to an existing modpack, or remove a mod from the modpack, then convert it to standalone).
-- [P4] Add callback for "when in attack range" as opposed to simply checking `on_collision()`.
-- [P4] Add back an `on_interact()` method for checking social interactions (which are triggered when in attack range).
-- [P4] Add additional seeking behavior options, such as how close to the object the entity must be.
 
 ## Mod Editor Improvements
 

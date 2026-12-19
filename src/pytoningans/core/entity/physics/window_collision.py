@@ -4,7 +4,9 @@ from typing import TYPE_CHECKING, Optional
 from dataclasses import dataclass
 
 from ...constants import EntityState
-from .helpers import get_body_hitboxes_local, get_compound_body_bounds, get_world_horizontal_range
+from .helpers import (
+    get_body_hitboxes_local, get_compound_body_bounds, get_world_horizontal_range
+)
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
@@ -79,7 +81,7 @@ def _try_trigger_attack(entity: BaseEntity, facing_left: bool) -> bool:
     entity.anim_sys.set_state(EntityState.ATTACK)
     ai_sys.attack_time_left = 800
     ai_sys.attack_cooldown = 1500
-    entity.target_pos = None
+    entity._clear_target_pos()
     return True
 
 
@@ -90,7 +92,7 @@ def _block_and_turn(
     Stops the entity at the window wall, turns it around, and enters IDLE state.
     """
     entity.facing_left = facing_left
-    entity.target_pos = None
+    entity._clear_target_pos()
     entity.sprite_rotation = 0.0
     if entity.anim_sys is not None:
         entity.anim_sys.set_state(EntityState.IDLE)
@@ -114,11 +116,19 @@ def _scoop_to_roof(
 
     entity.setPos(scoop_x, scoop_y)
     entity.velocity_y = 0.0
-    entity.target_pos = None
+    entity._clear_target_pos()
     entity.sprite_rotation = 0.0
-    if entity.state == EntityState.JUMPING and not is_dead and entity.anim_sys is not None:
+    if (
+        entity.state == EntityState.JUMPING and
+        not is_dead and
+        entity.anim_sys is not None
+    ):
         entity.anim_sys.set_state(EntityState.IDLE)
-    elif entity.mod_manager is not None and entity.mod_manager.can_fly and entity.anim_sys is not None:
+    elif (
+        entity.mod_manager is not None and
+        entity.mod_manager.can_fly and
+        entity.anim_sys is not None
+    ):
         entity.anim_sys.set_state(EntityState.IDLE)
     return True, win
 
@@ -140,7 +150,9 @@ def _trigger_squish_death(entity: BaseEntity, is_dead: bool) -> None:
 def _eject_laterally(
     entity: BaseEntity, win: QRect, hitbox: QRect, is_dead: bool
 ) -> tuple[bool, Optional[QRect]]:
-    """Ejects an entity caught deep inside a window to the nearest side exterior boundary."""
+    """
+    Ejects an entity caught deep inside a window to the nearest side exterior boundary.
+    """
     entity_left: float = entity.x() + hitbox.x()
     entity_right: float = entity_left + hitbox.width()
 
@@ -160,12 +172,12 @@ def _eject_laterally(
         if eject_x < min_x or eject_x > max_x:
             clamped_x: float = max(min_x, min(eject_x, max_x))
             entity.setPos(clamped_x, entity.y())
-            entity.target_pos = None
+            entity._clear_target_pos()
             _trigger_squish_death(entity, is_dead)
             return True, None
 
     entity.setPos(eject_x, entity.y())
-    entity.target_pos = None
+    entity._clear_target_pos()
     entity.sprite_rotation = 0.0
     if not is_dead and entity.anim_sys is not None:
         entity.anim_sys.set_state(EntityState.IDLE)
@@ -258,7 +270,9 @@ def resolve_window_side_collisions(
     return step_x, False
 
 
-def resolve_window_depenetration(entity: BaseEntity, is_dead: bool) -> tuple[bool, Optional[QRect]]:
+def resolve_window_depenetration(
+    entity: BaseEntity, is_dead: bool
+) -> tuple[bool, Optional[QRect]]:
     """
     Handles auto-scoop (near top edge) and lateral ejection for entities caught inside a window.
     Triggers squish death if lateral ejection pushes the entity out of the monitor boundaries.\n
@@ -451,7 +465,7 @@ def resolve_window_vertical_collisions(
                     if _try_trigger_attack(entity, entity.facing_left):
                         return adjusted_y, True
 
-                entity.target_pos = None
+                entity._clear_target_pos()
                 entity.sprite_rotation = 0.0
                 if entity.anim_sys is not None:
                     entity.anim_sys.set_state(EntityState.IDLE)
@@ -474,7 +488,7 @@ def resolve_window_vertical_collisions(
                     if _try_trigger_attack(entity, entity.facing_left):
                         return adjusted_y, True
 
-                entity.target_pos = None
+                entity._clear_target_pos()
                 entity.sprite_rotation = 0.0
                 if entity.anim_sys is not None:
                     entity.anim_sys.set_state(EntityState.IDLE)

@@ -298,3 +298,49 @@ class CounterBehavior(BaseEntityBehavior):
             owner=entity,
         )
 ```
+
+
+---
+
+## AI Range Interactions (`on_interact`)
+
+`on_interact()` is hooked directly into the AI's `attack_range` decision checks so you can react
+to or override `InteractionType.SOCIALIZING`, `ATTACKING`, and `RETALIATING` without polling
+every tick:
+
+```python
+from api import BaseEntityBehavior, IEntity, InteractionType
+
+class FriendlyBehavior(BaseEntityBehavior):
+    def on_interact(
+        self, entity: IEntity, other: IEntity, interaction_type: InteractionType
+    ) -> bool:
+        if interaction_type == InteractionType.SOCIALIZING:
+            entity.say(f"Hey {other.display_name}!", duration_ms=1500)
+            return True  # Skip default INTERACT state
+        return False
+```
+
+---
+
+## Generalized Seeking (`seek` & `on_seek`)
+
+Seeking aligns effective compound `"body"` hitbox centers automatically, and supports optional
+`offset`, `stop_distance`, `follow`, and `on_arrived` callbacks for any entity, item, structure,
+or `Pos2D`:
+
+```python
+from api import BaseEntityBehavior, IEntity, Pos2D, SeekTarget
+
+class FetchBehavior(BaseEntityBehavior):
+    def on_seek(self, entity: IEntity):
+        nearby_items = entity.get_nearby_entities(radius=400, include_items=True)
+        for obj in nearby_items:
+            if obj.has_tag("toy"):
+                return SeekTarget(
+                    target=obj,
+                    offset=Pos2D(0, 0),
+                    stop_distance=0.0,  # Align hitbox centers to trigger pickup
+                )
+        return None
+```

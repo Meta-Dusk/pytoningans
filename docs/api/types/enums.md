@@ -20,6 +20,10 @@
     options:
         heading_level: 3
 
+::: pytoningans.core.api.InteractionType
+    options:
+        heading_level: 3
+
 ::: pytoningans.core.api.AttackType
     options:
         heading_level: 3

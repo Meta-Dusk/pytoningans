@@ -7,7 +7,7 @@ from ...api import Pos2D
 
 from ...api import BaseEntityBehavior
 from ...constants import EntityState
-from .item_seeking import check_item_seeking
+from .item_seeking import check_custom_seeking, check_item_seeking
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect, QRectF
@@ -23,7 +23,8 @@ def ai_decision_tick(ai: AISystem) -> None:
     if ai.entity is None:
         return
     if ai.entity.state in (
-        EntityState.DRAG, EntityState.INTERACT, EntityState.CLIMBING, EntityState.FALLING
+        EntityState.DRAG, EntityState.INTERACT,
+        EntityState.CLIMBING, EntityState.FALLING
     ):
         return
     if ai.entity.is_climbing:
@@ -32,7 +33,9 @@ def ai_decision_tick(ai: AISystem) -> None:
         return
     if on_ai_decision_tick(ai):
         return
-    if ai.entity.is_following_cursor:
+    if ai.entity.is_following_cursor or ai.entity.is_seeking:
+        return
+    if check_custom_seeking(ai):
         return
     if check_item_seeking(ai):
         return

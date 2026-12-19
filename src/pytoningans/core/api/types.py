@@ -11,7 +11,7 @@ from typing import (
     overload, Union, Self
 )
 from enum import StrEnum, unique, IntEnum
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 
 if TYPE_CHECKING:
     from .protocol import IParticle, IBaseEntity, IParticleEmitter
@@ -50,6 +50,15 @@ class Rect2D:
     y: float
     width: float
     height: float
+
+
+@dataclass(slots=True)
+class SeekTarget:
+    """Target specification for generalized seeking with optional offset and stop distance."""
+    target: Union[IBaseEntity, Pos2D]
+    offset: Pos2D = field(default_factory=Pos2D)
+    stop_distance: float = 0.0
+    follow: bool = True
 
 
 @runtime_checkable
@@ -240,6 +249,14 @@ class BehaviorType(StrEnum):
     NEUTRAL = "neutral"
     HOSTILE = "hostile"
     BERSERK = "berserk"
+
+
+@unique
+class InteractionType(StrEnum):
+    """AI interaction intent triggered when another entity is within attack_range."""
+    SOCIALIZING = "socializing"
+    ATTACKING = "attacking"
+    RETALIATING = "retaliating"
 
 
 @unique

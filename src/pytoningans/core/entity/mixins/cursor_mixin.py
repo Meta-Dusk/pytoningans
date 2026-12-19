@@ -15,44 +15,13 @@ if TYPE_CHECKING:
     from ...api import BaseBehavior, IEntity
     from ...mod_manager import ModManager
     from ...world import WorldOverlay
-    from ...entity import AnimationSystem, BaseEntity
+    from ...entity import AnimationSystem, Entity
 
 
 class EntityCursorMixin(BaseEntityMixin):
-    """Encapsulates mouse cursor following, grabbing, and struggle breakout mechanics."""
+    """Generic OS mouse cursor coordinate helpers available to all entities."""
 
-    _is_cursor_grabbed: bool
-    _cursor_grab_offset: tuple[int, int]
-    _cursor_grab_duration: Optional[int]
-    _cursor_grab_time_left: int
-    _last_synced_global_cursor: Optional[tuple[int, int]]
-    _is_following_cursor: bool
-    _follow_cursor_min_dist: float
-    mod_manager: Optional[ModManager]
     world: Optional[WorldOverlay]
-    anim_sys: Optional[AnimationSystem]
-    facing_left: bool
-    _init_cursor_done: bool = False
-
-    def _setup_cursor(self) -> None:
-        self._is_cursor_grabbed = False
-        self._cursor_grab_offset = (0, 0)
-        self._cursor_grab_duration = None
-        self._cursor_grab_time_left = 0
-        self._last_synced_global_cursor = None
-        self._is_following_cursor = False
-        self._follow_cursor_min_dist = 30.0
-        self._init_cursor_done = True
-
-    @property
-    def is_cursor_grabbed(self) -> bool:
-        """Returns True if this entity is currently grabbing the OS mouse cursor."""
-        return self._is_cursor_grabbed
-
-    @property
-    def is_following_cursor(self) -> bool:
-        """Returns True if this entity is automatically pathfinding towards the mouse cursor."""
-        return self._is_following_cursor
 
     def get_cursor_pos(self) -> tuple[float, float]:
         """Returns the current OS mouse cursor coordinates mapped into this entity's world scene space."""
@@ -77,6 +46,45 @@ class EntityCursorMixin(BaseEntityMixin):
         else:
             QCursor.setPos(QPoint(int(round(scene_x)), int(round(scene_y))))
 
+
+class LivingCursorMixin(EntityCursorMixin):
+    """Living-entity mouse cursor following, grabbing, and struggle breakout mechanics."""
+
+    _is_cursor_grabbed: bool
+    _cursor_grab_offset: tuple[int, int]
+    _cursor_grab_duration: Optional[int]
+    _cursor_grab_time_left: int
+    _last_synced_global_cursor: Optional[tuple[int, int]]
+    _is_following_cursor: bool
+    _follow_cursor_min_dist: float
+    mod_manager: Optional[ModManager]
+    anim_sys: Optional[AnimationSystem]
+    facing_left: bool
+    _init_cursor_done: bool = False
+
+    def _living_entity(self) -> Entity:
+        return cast("Entity", self)
+
+    def _setup_cursor(self) -> None:
+        self._is_cursor_grabbed = False
+        self._cursor_grab_offset = (0, 0)
+        self._cursor_grab_duration = None
+        self._cursor_grab_time_left = 0
+        self._last_synced_global_cursor = None
+        self._is_following_cursor = False
+        self._follow_cursor_min_dist = 30.0
+        self._init_cursor_done = True
+
+    @property
+    def is_cursor_grabbed(self) -> bool:
+        """Returns True if this entity is currently grabbing the OS mouse cursor."""
+        return self._is_cursor_grabbed
+
+    @property
+    def is_following_cursor(self) -> bool:
+        """Returns True if this entity is automatically pathfinding towards the mouse cursor."""
+        return self._is_following_cursor
+
     def grab_cursor(
         self,
         offset_x: Optional[int] = None,
@@ -92,8 +100,8 @@ class EntityCursorMixin(BaseEntityMixin):
             duration_ms: Optional duration in milliseconds before automatically releasing the cursor.
                          If None, stays grabbed until release_cursor() is called or the user breaks free.
         """
-        entity: BaseEntity = self._entity()
-        if getattr(entity, "is_dead", False) or entity.is_dragged:
+        entity: Entity = self._living_entity()
+        if entity.is_dead or entity.is_dragged:
             return
         cx, cy = self.get_cursor_pos()
         ox = int(round(cx - entity.x())) if offset_x is None else offset_x
@@ -122,7 +130,7 @@ class EntityCursorMixin(BaseEntityMixin):
         self._cursor_grab_time_left = 0
         self._last_synced_global_cursor = None
 
-        behavior: Optional[BaseBehavior] = self._entity().behavior
+        behavior: Optional[BaseBehavior] = self._living_entity().behavior
         if isinstance(behavior, BaseEntityBehavior):
             try:
                 behavior.on_cursor_released(cast("IEntity", self))
@@ -133,15 +141,17 @@ class EntityCursorMixin(BaseEntityMixin):
         """Configures the entity to automatically follow / pathfind towards the mouse cursor."""
         self._is_following_cursor = enabled
         self._follow_cursor_min_dist = max(5.0, min_distance)
-        if enabled: return
-        self._entity().target_pos = None
-        if self._entity().state == EntityState.MOVING and self.anim_sys is not None:
+        if enabled:
+            return
+        entity: Entity = self._living_entity()
+        entity._clear_target_pos()
+        if entity.state == EntityState.MOVING and self.anim_sys is not None:
             self.anim_sys.set_state(EntityState.IDLE)
 
     def _sync_grabbed_cursor(self) -> None:
         """Positions the OS mouse cursor at the entity's grab anchor point."""
-        entity: BaseEntity = self._entity()
-        if not self._is_cursor_grabbed or getattr(entity, "is_dead", False):
+        entity: Entity = self._living_entity()
+        if not self._is_cursor_grabbed or entity.is_dead:
             return
 
         # Physical struggle / breakout check: if the user jerks their mouse away (> 120px) from where
@@ -161,19 +171,19 @@ class EntityCursorMixin(BaseEntityMixin):
 
     def _update_cursor_interaction(self, dt: int) -> None:
         """Ticks cursor-following pathfinding and synchronizes grabbed cursor with duration timeout."""
-        entity: BaseEntity = self._entity()
+        entity: Entity = self._living_entity()
         # Cursor following pathfinding logic
         if (
             self._is_following_cursor and
             not self._is_cursor_grabbed and
-            not getattr(entity, "is_dead", False) and
+            not entity.is_dead and
             not entity.is_dragged and
             not entity.is_force_idle
         ):
             cx, cy = self.get_cursor_pos()
-            
-            from ...entity.physics.helpers import get_effective_hitbox
-            hitbox: QRect = get_effective_hitbox(entity)
+
+            from ...entity.physics.helpers import get_compound_body_bounds
+            hitbox: QRect = get_compound_body_bounds(entity)
             hitbox_center_x: float = hitbox.x() + hitbox.width() / 2.0
             hitbox_center_y: float = hitbox.y() + hitbox.height() / 2.0
             entity_center_x: float = entity.x() + hitbox_center_x
@@ -186,7 +196,7 @@ class EntityCursorMixin(BaseEntityMixin):
 
             stop_dist: float = max(10.0, self._follow_cursor_min_dist)
             start_dist: float = stop_dist + max(12.0, stop_dist * 0.35)
-            
+
             should_move: bool = dist > start_dist
             if entity.state == EntityState.MOVING:
                 should_move = dist > stop_dist
@@ -199,7 +209,8 @@ class EntityCursorMixin(BaseEntityMixin):
                 if (
                     self.anim_sys is not None and
                     entity.state not in (
-                        EntityState.DRAG, EntityState.DYING, EntityState.CLIMBING, EntityState.ATTACK
+                        EntityState.DRAG, EntityState.DYING,
+                        EntityState.CLIMBING, EntityState.ATTACK
                     ) and
                     not entity.is_climbing and
                     entity.state != EntityState.MOVING
@@ -209,13 +220,13 @@ class EntityCursorMixin(BaseEntityMixin):
                 if abs(cx - entity_center_x) > 1:
                     self.facing_left = (cx < entity_center_x)
                 if entity.state == EntityState.MOVING and entity.target_pos is not None:
-                    entity.target_pos = None
+                    entity._clear_target_pos()
                     if self.anim_sys is not None:
                         self.anim_sys.set_state(EntityState.IDLE)
 
         # Sync grabbed cursor with entity position and check timeout / breakout
         if self._is_cursor_grabbed:
-            if getattr(entity, "is_dead", False) or entity.is_dragged:
+            if entity.is_dead or entity.is_dragged:
                 self.release_cursor()
             elif self._cursor_grab_time_left > 0:
                 self._cursor_grab_time_left -= dt
