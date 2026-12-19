@@ -7,6 +7,7 @@ including directory normalization, zip-slip security guards, and manifest detect
 from __future__ import annotations
 
 import json, os, shutil, zipfile, re, stat, tempfile
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Any, Callable
 
@@ -20,6 +21,15 @@ IGNORED_ARCHIVE_PATTERNS: set[str] = {
 }
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ArchiveResult:
+    """Lightweight DTO describing the outcome of exporting or extracting a .zip archive."""
+
+    success: bool
+    message: str
+    path: Optional[Path] = None
+
+
 def is_ignored_file(path: Path) -> bool:
     """Returns True if the file or any parent directory matches ignored archive patterns."""
     for part in path.parts:
@@ -30,17 +40,19 @@ def is_ignored_file(path: Path) -> bool:
 
 def export_mod_or_pack_to_zip(
     source_dir: Path, output_zip_path: Path
-) -> tuple[bool, str, Optional[Path]]:
+) -> ArchiveResult:
     """
     Compresses a standalone mod folder or modpack directory into a clean .zip package.
     Excludes cached files, bytecode, and IDE folders.
-    Returns (success, message, output_zip_path).
     """
     try:
         source_dir = source_dir.resolve()
         output_zip_path = output_zip_path.resolve()
         if not source_dir.exists():
-            return False, f"Source directory does not exist: {source_dir}", None
+            return ArchiveResult(
+                success=False,
+                message=f"Source directory does not exist: {source_dir}",
+            )
 
         output_zip_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -56,9 +68,16 @@ def export_mod_or_pack_to_zip(
                     if not is_ignored_file(rel_path):
                         zf.write(file_path, arcname=str(rel_path).replace("\\", "/"))
 
-        return True, f"Successfully exported to {output_zip_path.name}", output_zip_path
+        return ArchiveResult(
+            success=True,
+            message=f"Successfully exported to {output_zip_path.name}",
+            path=output_zip_path,
+        )
     except Exception as e:
-        return False, f"Failed to export archive: {str(e)}", None
+        return ArchiveResult(
+            success=False,
+            message=f"Failed to export archive: {str(e)}",
+        )
 
 
 def extract_mod_or_pack_from_zip(
@@ -67,34 +86,37 @@ def extract_mod_or_pack_from_zip(
     *,
     overwrite: bool = False,
     dest_folder_name: Optional[str] = None,
-) -> tuple[bool, str, Optional[Path]]:
+) -> ArchiveResult:
     """
     Safely extracts a mod or modpack .zip archive into target_mods_dir.
     Performs zip-slip path validation, manifest ID detection, and duplicate avoidance.
     Supports atomic extraction and overwriting existing installations in-place.
-    Returns (success, message, extracted_folder_path).
     """
     zip_path = zip_path.resolve()
     target_mods_dir = target_mods_dir.resolve()
 
     if not zip_path.exists():
-        return False, f"File not found: {zip_path}", None
+        return ArchiveResult(success=False, message=f"File not found: {zip_path}")
 
     if not zipfile.is_zipfile(zip_path):
-        return False, "Selected file is not a valid ZIP archive.", None
+        return ArchiveResult(
+            success=False, message="Selected file is not a valid ZIP archive."
+        )
 
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             namelist: list[str] = zf.namelist()
             if not namelist:
-                return False, "Archive is empty.", None
+                return ArchiveResult(success=False, message="Archive is empty.")
 
             # Zip-slip security validation
             for name in namelist:
                 dest: Path = (target_mods_dir / name).resolve()
                 if str(dest).startswith(str(target_mods_dir)): continue
-                err_msg: str = f"Security violation: path traversal detected in '{name}'."
-                return False, err_msg, None
+                return ArchiveResult(
+                    success=False,
+                    message=f"Security violation: path traversal detected in '{name}'.",
+                )
 
             # Check for single top-level directory wrapper.
             #? A true wrapper means ALL non-empty items in the archive reside
@@ -119,7 +141,7 @@ def extract_mod_or_pack_from_zip(
 
                 # Check root level
                 for candidate in manifest_candidates:
-                    if not candidate in namelist: continue
+                    if candidate not in namelist: continue
                     target_manifest = candidate
                     break
 
@@ -128,7 +150,7 @@ def extract_mod_or_pack_from_zip(
                     wrapper_prefix: str = next(iter(root_items))
                     for candidate in manifest_candidates:
                         wrapper_candidate: str = f"{wrapper_prefix}/{candidate}"
-                        if not wrapper_candidate in namelist: continue
+                        if wrapper_candidate not in namelist: continue
                         target_manifest = wrapper_candidate
                         break
 
@@ -178,7 +200,7 @@ def extract_mod_or_pack_from_zip(
                         relative_name: str = "/".join(relative_parts)
                         target_path: Path = (stage_dir / relative_name).resolve()
                     else:
-                        target_path: Path = (stage_dir / member.filename).resolve()
+                        target_path = (stage_dir / member.filename).resolve()
 
                     # Verify target_path remains inside stage_dir
                     if not str(target_path).startswith(str(stage_dir)):
@@ -213,10 +235,15 @@ def extract_mod_or_pack_from_zip(
                 else:
                     dest_dir.mkdir(parents=True, exist_ok=True)
                     shutil.copytree(stage_dir, dest_dir, dirs_exist_ok=True)
-            
-            err_msg: str = f"Successfully imported into '{dest_dir.name}'."
-            return True, err_msg, dest_dir
+
+            return ArchiveResult(
+                success=True,
+                message=f"Successfully imported into '{dest_dir.name}'.",
+                path=dest_dir,
+            )
 
     except Exception as e:
-        err_msg: str = f"Failed to extract archive: {e}"
-        return False, err_msg, None
+        return ArchiveResult(
+            success=False,
+            message=f"Failed to extract archive: {e}",
+        )

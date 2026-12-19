@@ -496,9 +496,8 @@ class ModManagerHub(QWidget):
             if selected_id is None:
                 return
 
-            resolved_path, pack_id, _ = resolve_mod_path(
-                self.mod_manager.mods_dir, selected_id
-            )
+            resolved = resolve_mod_path(self.mod_manager.mods_dir, selected_id)
+            resolved_path, pack_id = resolved.mod_dir, resolved.pack_id
             if resolved_path is None or not resolved_path.exists():
                 QMessageBox.warning(
                     self, "Mod Not Found", f"Could not find folder for '{selected_id}'."
@@ -596,16 +595,16 @@ class ModManagerHub(QWidget):
         if not file_path:
             return
 
-        success, message, _ = extract_mod_or_pack_from_zip(
+        ext_res = extract_mod_or_pack_from_zip(
             Path(file_path), self.mod_manager.mods_dir
         )
-        if success:
-            QMessageBox.information(self, "Import Successful", message)
+        if ext_res.success:
+            QMessageBox.information(self, "Import Successful", ext_res.message)
             clear_mod_preview_cache()
             self._refresh_list(force_refresh=True)
             self.mods_updated.emit()
         else:
-            QMessageBox.critical(self, "Import Failed", message)
+            QMessageBox.critical(self, "Import Failed", ext_res.message)
 
     def _on_export_clicked(self) -> None:
         folder: Optional[CatalogFolderInfo] = self.catalog_table.get_selected_folder()
@@ -619,9 +618,8 @@ class ModManagerHub(QWidget):
             if selected_id is None:
                 return
 
-            resolved_path, pack_id, _ = resolve_mod_path(
-                self.mod_manager.mods_dir, selected_id
-            )
+            resolved = resolve_mod_path(self.mod_manager.mods_dir, selected_id)
+            resolved_path, pack_id = resolved.mod_dir, resolved.pack_id
             if resolved_path is None or not resolved_path.exists():
                 QMessageBox.warning(
                     self, "Mod Not Found", f"Could not find folder for '{selected_id}'."
@@ -667,13 +665,13 @@ class ModManagerHub(QWidget):
         if not save_path:
             return
 
-        success, message, _ = export_mod_or_pack_to_zip(
+        exp_res = export_mod_or_pack_to_zip(
             target_dir_to_export, Path(save_path)
         )
-        if success:
-            QMessageBox.information(self, "Export Successful", message)
+        if exp_res.success:
+            QMessageBox.information(self, "Export Successful", exp_res.message)
         else:
-            QMessageBox.critical(self, "Export Failed", message)
+            QMessageBox.critical(self, "Export Failed", exp_res.message)
 
     def _reload_after_mod_transfer(
         self, old_mod_id: str, new_mod_id: Optional[str]
@@ -795,9 +793,8 @@ class ModManagerHub(QWidget):
         if selected_id is None:
             return
 
-        resolved_path, pack_id, _ = resolve_mod_path(
-            self.mod_manager.mods_dir, selected_id
-        )
+        resolved = resolve_mod_path(self.mod_manager.mods_dir, selected_id)
+        resolved_path, pack_id = resolved.mod_dir, resolved.pack_id
         if resolved_path is None or not resolved_path.exists():
             QMessageBox.warning(
                 self, "Mod Not Found",
@@ -898,7 +895,9 @@ class ModManagerHub(QWidget):
             selected_folder: Optional[str] = self._get_selected_folder()
             if selected_folder is None: return
             
-            resolved_path, _, _ = resolve_mod_path(self.mod_manager.mods_dir, selected_folder)
+            resolved_path = resolve_mod_path(
+                self.mod_manager.mods_dir, selected_folder
+            ).mod_dir
             target_dir = (
                 resolved_path if resolved_path is not None else
                 (self.mod_manager.mods_dir / selected_folder)

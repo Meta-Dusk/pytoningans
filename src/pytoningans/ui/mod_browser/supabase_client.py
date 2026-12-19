@@ -8,6 +8,7 @@ Designed with timeouts and graceful error handling for robust offline/online res
 from __future__ import annotations
 
 import json, time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 from pprint import pprint
@@ -24,6 +25,16 @@ if TYPE_CHECKING:
     from .auth import AuthSession, UserProfile
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CloudResult[T]:
+    """Lightweight generic DTO returned by Supabase cloud operations."""
+
+    success: bool
+    message: str
+    data: T
+
+
+# TODO: Refactor SupabaseClient to use mixins or just separate into different modules
 class SupabaseClient:
     """Client for querying and updating Supabase database tables and storage."""
 
@@ -92,10 +103,12 @@ class SupabaseClient:
             pass
         return []
 
-    def fetch_catalog(self) -> tuple[bool, str, list[dict[str, Any]]]:
+    def fetch_catalog(self) -> CloudResult[list[dict[str, Any]]]:
         """Queries the public.mods table including joined mod_releases and mod_ratings."""
         if not self.is_configured:
-            return False, "Supabase cloud is not configured.", []
+            return CloudResult(
+                success=False, message="Supabase cloud is not configured.", data=[]
+            )
 
         # Refresh creator roles in background
         try:
@@ -179,13 +192,23 @@ class SupabaseClient:
                         ],
                     })
 
-                return True, f"Loaded {len(formatted_items)} mods from cloud.", formatted_items
+                return CloudResult(
+                    success=True,
+                    message=f"Loaded {len(formatted_items)} mods from cloud.",
+                    data=formatted_items,
+                )
         except urllib.error.HTTPError as e:
-            return False, f"Cloud query failed: HTTP {e.code}", []
+            return CloudResult(
+                success=False, message=f"Cloud query failed: HTTP {e.code}", data=[]
+            )
         except Exception as e:
-            return False, f"Network error connecting to cloud: {e}", []
+            return CloudResult(
+                success=False,
+                message=f"Network error connecting to cloud: {e}",
+                data=[],
+            )
 
-    def upload_package(self, zip_path: Path, filename: str) -> tuple[bool, str, Optional[str]]:
+    def upload_package(self, zip_path: Path, filename: str) -> CloudResult[Optional[str]]:
         """
         Uploads a package zip archive to the 'mods' storage bucket and returns its public URL.
         """
@@ -196,7 +219,9 @@ class SupabaseClient:
                 " msg=\"Cloud storage not configured.\"\n"
                 " url=None"
             )
-            return False, "Cloud storage not configured.", None
+            return CloudResult(
+                success=False, message="Cloud storage not configured.", data=None
+            )
 
         if not zip_path.exists():
             print(
@@ -205,7 +230,11 @@ class SupabaseClient:
                 f" msg=\"Zip file does not exist: {zip_path}\"\n"
                 " url=None"
             )
-            return False, f"Zip file does not exist: {zip_path}", None
+            return CloudResult(
+                success=False,
+                message=f"Zip file does not exist: {zip_path}",
+                data=None,
+            )
         
         print(f"Zip file created at: {zip_path}")
 
@@ -228,7 +257,11 @@ class SupabaseClient:
                     " msg=\"Uploaded package to cloud storage.\"\n"
                     f" url={public_url}"
                 )
-                return True, "Uploaded package to cloud storage.", public_url
+                return CloudResult(
+                    success=True,
+                    message="Uploaded package to cloud storage.",
+                    data=public_url,
+                )
         except urllib.error.HTTPError as e:
             try:
                 err_text = e.read().decode("utf-8")
@@ -240,7 +273,11 @@ class SupabaseClient:
                 f" msg=\"Storage upload failed (HTTP {e.code}): {err_text}\"\n"
                 " url=None"
             )
-            return False, f"Storage upload failed (HTTP {e.code}): {err_text}", None
+            return CloudResult(
+                success=False,
+                message=f"Storage upload failed (HTTP {e.code}): {err_text}",
+                data=None,
+            )
         except Exception as e:
             print(
                 "[upload_package] Upload status...\n"
@@ -248,7 +285,9 @@ class SupabaseClient:
                 f" msg=\"Failed to upload package: {e}\"\n"
                 " url=None"
             )
-            return False, f"Failed to upload package: {e}", None
+            return CloudResult(
+                success=False, message=f"Failed to upload package: {e}", data=None
+            )
 
     def publish_new_mod(self, mod_data: dict[str, Any], release_data: dict[str, Any]) -> tuple[bool, str]:
         """Inserts a new mod and its initial release into public.mods and public.mod_releases."""
@@ -398,15 +437,12 @@ class SupabaseClient:
             pprint(f"[is_admin] Failed to check [2/2]:\n{e}")
             return False
 
-    def fetch_pending_mods(self) -> tuple[bool, str, list[dict[str, Any]]]:
-        """
-        Fetches all mods with `verification_status = 'pending'` for admin review.
-
-        Returns:
-            tuple[bool, str, list[dict[str, Any]]]: (success, msg, data)
-        """
+    def fetch_pending_mods(self) -> CloudResult[list[dict[str, Any]]]:
+        """Fetches all mods with `verification_status = 'pending'` for admin review."""
         if not self.is_configured:
-            return False, "Supabase cloud is not configured.", []
+            return CloudResult(
+                success=False, message="Supabase cloud is not configured.", data=[]
+            )
 
         endpoint: str = (
             f"{self.base_url}/rest/v1/mods?select=*,"
@@ -418,11 +454,21 @@ class SupabaseClient:
         try:
             with urllib.request.urlopen(req, timeout=8) as resp:
                 data: list[dict[str, Any]] = json.loads(resp.read().decode("utf-8"))
-                return True, f"Loaded {len(data)} pending mods.", data
+                return CloudResult(
+                    success=True,
+                    message=f"Loaded {len(data)} pending mods.",
+                    data=data,
+                )
         except urllib.error.HTTPError as e:
-            return False, f"Cloud query failed: HTTP {e.code}", []
+            return CloudResult(
+                success=False, message=f"Cloud query failed: HTTP {e.code}", data=[]
+            )
         except Exception as e:
-            return False, f"Network error connecting to cloud: {e}", []
+            return CloudResult(
+                success=False,
+                message=f"Network error connecting to cloud: {e}",
+                data=[],
+            )
 
     def verify_mod(
         self, mod_id: str, status: str, verified_by: str,
@@ -562,10 +608,12 @@ class SupabaseClient:
 
     def list_bucket_files(
         self, prefix: str = "", limit: int = 1000
-    ) -> tuple[bool, str, list[dict[str, Any]]]:
+    ) -> CloudResult[list[dict[str, Any]]]:
         """Lists all object entries in the 'mods' Supabase Storage bucket."""
         if not self.is_configured:
-            return False, "Cloud storage not configured.", []
+            return CloudResult(
+                success=False, message="Cloud storage not configured.", data=[]
+            )
 
         endpoint: str = f"{self.base_url}/storage/v1/object/list/mods"
         headers: dict[str, str] = self._headers(requires_auth=True)
@@ -592,12 +640,24 @@ class SupabaseClient:
                 if len(batch) < limit:
                     break
                 offset += limit
-            return True, f"Listed {len(all_items)} files.", all_items
+            return CloudResult(
+                success=True,
+                message=f"Listed {len(all_items)} files.",
+                data=all_items,
+            )
         except urllib.error.HTTPError as e:
             err_body: str = e.read().decode("utf-8", errors="replace")
-            return False, f"Storage list failed (HTTP {e.code}): {err_body}", []
+            return CloudResult(
+                success=False,
+                message=f"Storage list failed (HTTP {e.code}): {err_body}",
+                data=[],
+            )
         except Exception as e:
-            return False, f"Failed to list storage bucket: {e}", []
+            return CloudResult(
+                success=False,
+                message=f"Failed to list storage bucket: {e}",
+                data=[],
+            )
 
     def cleanup_old_packages(
         self,
@@ -646,11 +706,11 @@ class SupabaseClient:
             pass
 
         try:
-            list_ok, _, bucket_files = self.list_bucket_files()
-            if list_ok:
+            list_res = self.list_bucket_files()
+            if list_res.success:
                 mod_prefix: str = f"{mod_id}_v"
                 norm_prefix: str = f"{mod_id.replace(' ', '_')}_v"
-                for entry in bucket_files:
+                for entry in list_res.data:
                     fname = str(entry.get("name", ""))
                     if (
                         (fname.startswith(mod_prefix) or fname.startswith(norm_prefix))
@@ -675,16 +735,22 @@ class SupabaseClient:
 
         return deleted_count, errors
 
-    def purge_all_old_packages(self) -> tuple[bool, str, dict[str, int]]:
+    def purge_all_old_packages(self) -> CloudResult[dict[str, int]]:
         """
         Admin-only cleanup: deletes all superseded or orphaned `.zip` archives
         from the 'mods' storage bucket while keeping the latest version of every mod.
         """
         if not self.is_configured:
-            return False, "Supabase cloud is not configured.", {}
+            return CloudResult(
+                success=False, message="Supabase cloud is not configured.", data={}
+            )
 
         if not self.is_admin():
-            return False, "Access denied: Admin privileges are required to purge cloud storage.", {}
+            return CloudResult(
+                success=False,
+                message="Access denied: Admin privileges are required to purge cloud storage.",
+                data={},
+            )
 
         headers: dict[str, str] = self._headers(requires_auth=True)
         endpoint: str = (
@@ -699,9 +765,15 @@ class SupabaseClient:
                 mod_rows: list[dict[str, Any]] = json.loads(raw) if raw else []
         except urllib.error.HTTPError as e:
             err_body: str = e.read().decode("utf-8", errors="replace")
-            return False, f"Failed to fetch mods metadata (HTTP {e.code}): {err_body}", {}
+            return CloudResult(
+                success=False,
+                message=f"Failed to fetch mods metadata (HTTP {e.code}): {err_body}",
+                data={},
+            )
         except Exception as e:
-            return False, f"Failed to fetch mods metadata: {e}", {}
+            return CloudResult(
+                success=False, message=f"Failed to fetch mods metadata: {e}", data={}
+            )
 
         active_filenames: set[str] = set()
         release_filenames: set[str] = set()
@@ -728,11 +800,11 @@ class SupabaseClient:
                 if rf := self._extract_storage_filename(rel.get("download_url")):
                     release_filenames.add(rf)
 
-        list_ok, _, bucket_files = self.list_bucket_files()
+        list_res = self.list_bucket_files()
         size_map: dict[str, int] = {}
         bucket_zips: set[str] = set()
-        if list_ok:
-            for entry in bucket_files:
+        if list_res.success:
+            for entry in list_res.data:
                 fname: str = str(entry.get("name", ""))
                 meta: dict[str, Any] = entry.get("metadata") or {}
                 raw_size = meta.get("size", 0)
@@ -774,9 +846,13 @@ class SupabaseClient:
             if failed > 0:
                 summary += f" ({failed} deletion(s) failed.)"
 
-        return True, summary, {
-            "deleted": deleted,
-            "failed": failed,
-            "kept": kept,
-            "freed_bytes": freed_bytes,
-        }
+        return CloudResult(
+            success=True,
+            message=summary,
+            data={
+                "deleted": deleted,
+                "failed": failed,
+                "kept": kept,
+                "freed_bytes": freed_bytes,
+            },
+        )

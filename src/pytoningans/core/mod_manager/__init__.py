@@ -19,11 +19,13 @@ from .discovery import (
     get_available_packs,
     invalidate_mod_list_cache,
     resolve_mod_path,
+    ResolvedModPath,
     scan_pack_sub_mods,
     ModEntryInfo,
 )
 
 from .modpack import (
+    LoadedPackScript,
     ModPack,
     ModPackRegistry,
     load_pack_manifest,
@@ -36,6 +38,7 @@ from .api_sync import (
 )
 
 from .archive import (
+    ArchiveResult,
     export_mod_or_pack_to_zip,
     extract_mod_or_pack_from_zip,
 )
@@ -76,6 +79,7 @@ __all__ = [
     "get_available_packs",
     "invalidate_mod_list_cache",
     "resolve_mod_path",
+    "ResolvedModPath",
     "scan_pack_sub_mods",
     "ModEntryInfo",
     "generate_mods_enum",
@@ -83,6 +87,7 @@ __all__ = [
     "resolve_animation_name",
     
     # Modpacks
+    "LoadedPackScript",
     "ModPack",
     "ModPackRegistry",
     "load_pack_manifest",
@@ -91,6 +96,7 @@ __all__ = [
     "get_local_api_version",
     
     # Archive
+    "ArchiveResult",
     "export_mod_or_pack_to_zip",
     "extract_mod_or_pack_from_zip",
     

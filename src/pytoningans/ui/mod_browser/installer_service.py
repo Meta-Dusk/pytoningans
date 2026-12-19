@@ -125,13 +125,13 @@ def install_catalog_item(
             dl_ok, dl_msg = cloud.download_package(item.package_url, temp_zip)
             print(f"[install_catalog_item] Download Message: {dl_msg}")
             if dl_ok:
-                ext_ok, ext_msg, extracted_dir = extract_mod_or_pack_from_zip(
+                ext_res = extract_mod_or_pack_from_zip(
                     temp_zip, mods_dir, dest_folder_name=item.id
                 )
-                print(f"[install_catalog_item] Extract Message:\n{ext_msg}")
-                if ext_ok:
+                print(f"[install_catalog_item] Extract Message:\n{ext_res.message}")
+                if ext_res.success:
                     effective_dir: Path = (
-                        extracted_dir if (extracted_dir and extracted_dir.exists()) else target_dir
+                        ext_res.path if (ext_res.path and ext_res.path.exists()) else target_dir
                     )
                     _stamp_installed_manifest(effective_dir, item)
                     item.is_installed = True
@@ -238,9 +238,9 @@ def update_installed_mod(
     """
     target_dir: Path = mods_dir / item.id
     if not target_dir.exists():
-        resolved, pack_id, _ = resolve_mod_path(mods_dir, item.id)
-        if resolved is not None and resolved.exists():
-            target_dir = mods_dir / pack_id if pack_id else resolved
+        resolved = resolve_mod_path(mods_dir, item.id)
+        if resolved.mod_dir is not None and resolved.mod_dir.exists():
+            target_dir = mods_dir / resolved.pack_id if resolved.pack_id else resolved.mod_dir
         else:
             return False, f"Local installation for '{item.name}' not found."
 
@@ -253,16 +253,16 @@ def update_installed_mod(
                 print(f"[update_installed_mod] Failed to download package: {dl_msg}")
                 return False, f"Failed to download update for '{item.name}': {dl_msg}"
 
-            ext_ok, ext_msg, extracted_dir = extract_mod_or_pack_from_zip(
+            ext_res = extract_mod_or_pack_from_zip(
                 temp_zip,
                 mods_dir,
                 overwrite=True,
                 dest_folder_name=target_dir.name,
             )
-            print(f"[update_installed_mod] Extract Message:\n{ext_msg}")
-            if ext_ok:
+            print(f"[update_installed_mod] Extract Message:\n{ext_res.message}")
+            if ext_res.success:
                 effective_dir: Path = (
-                    extracted_dir if (extracted_dir and extracted_dir.exists()) else target_dir
+                    ext_res.path if (ext_res.path and ext_res.path.exists()) else target_dir
                 )
                 _stamp_installed_manifest(effective_dir, item)
                 item.installed_version = item.version
@@ -271,7 +271,7 @@ def update_installed_mod(
                 print(f"[update_installed_mod] Successfully upgraded '{item.name}' to v{item.version}")
                 return True, f"Successfully upgraded '{item.name}' to v{item.version}!"
             else:
-                return False, f"Failed to extract update for '{item.name}': {ext_msg}"
+                return False, f"Failed to extract update for '{item.name}': {ext_res.message}"
 
     # Offline/fallback update: directly stamp manifest on disk
     try:
@@ -291,9 +291,9 @@ def uninstall_installed_mod(
     """Safely removes an installed mod or modpack from mods_dir."""
     target_dir: Path = mods_dir / item.id
     if not target_dir.exists():
-        resolved, pack_id, _ = resolve_mod_path(mods_dir, item.id)
-        if resolved is not None and resolved.exists():
-            target_dir = mods_dir / pack_id if pack_id else resolved
+        resolved = resolve_mod_path(mods_dir, item.id)
+        if resolved.mod_dir is not None and resolved.mod_dir.exists():
+            target_dir = mods_dir / resolved.pack_id if resolved.pack_id else resolved.mod_dir
         else:
             return False, f"Could not find installed folder for '{item.id}'."
 

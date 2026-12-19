@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json, time
 import urllib.error, urllib.request
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
 from pytoningans.core.settings import SettingsManager
@@ -16,6 +17,15 @@ from .models import AuthSession, UserProfile, is_known_developer
 
 if TYPE_CHECKING:
     from .manager import AuthManager
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class AuthResult:
+    """Lightweight DTO describing the outcome of an authentication operation."""
+
+    success: bool
+    message: str
+    profile: Optional[UserProfile] = None
 
 
 def _parse_http_error(e: urllib.error.HTTPError) -> str:
@@ -55,11 +65,11 @@ class AuthSignInMixin(BaseAuthMixin):
 
     def sign_in_with_password(
         self, email: str, password: str, *, remember_me: bool = False
-    ) -> tuple[bool, str, Optional[UserProfile]]:
+    ) -> AuthResult:
         """Signs in with email and password via Supabase Auth REST, or local offline account."""
         email = email.strip()
         if not email or not password:
-            return False, "Email and password are required.", None
+            return AuthResult(success=False, message="Email and password are required.")
         
         manager: AuthManager = self._auth_manager()
         if not manager.is_cloud_configured:
@@ -71,7 +81,11 @@ class AuthSignInMixin(BaseAuthMixin):
                 provider="local",
             )
             self._create_local_session(user, expires_offset=86400 * 30)
-            return True, f"Signed in locally as {username} (Offline Mode).", user
+            return AuthResult(
+                success=True,
+                message=f"Signed in locally as {username} (Offline Mode).",
+                profile=user,
+            )
 
         endpoint: str = manager._config.auth_endpoint("/auth/v1/token?grant_type=password")
         payload: bytes = json.dumps({"email": email, "password": password}).encode("utf-8")
@@ -115,22 +129,30 @@ class AuthSignInMixin(BaseAuthMixin):
                     expires_in=int(response_data.get("expires_in", 3600)),
                     remember_me=remember_me,
                 )
-                return True, f"Welcome back, {username}!", user
+                return AuthResult(
+                    success=True, message=f"Welcome back, {username}!", profile=user
+                )
         except urllib.error.HTTPError as e:
-            return False, f"Sign in failed: {_parse_http_error(e)}", None
+            return AuthResult(
+                success=False, message=f"Sign in failed: {_parse_http_error(e)}"
+            )
         except Exception as e:
-            return False, f"Connection error: {e}", None
+            return AuthResult(success=False, message=f"Connection error: {e}")
 
     def sign_up(
         self, email: str, password: str, username: str, *, remember_me: bool = False
-    ) -> tuple[bool, str, Optional[UserProfile]]:
+    ) -> AuthResult:
         """Registers a new creator account with email, password, and chosen username."""
         email = email.strip()
         username = username.strip().replace(" ", "_")
         if not email or not password or not username:
-            return False, "Username, email, and password are required.", None
+            return AuthResult(
+                success=False, message="Username, email, and password are required."
+            )
         if len(password) < 6:
-            return False, "Password must be at least 6 characters long.", None
+            return AuthResult(
+                success=False, message="Password must be at least 6 characters long."
+            )
         
         manager = self._auth_manager()
         if not manager.is_cloud_configured:
@@ -141,7 +163,11 @@ class AuthSignInMixin(BaseAuthMixin):
                 provider="local",
             )
             self._create_local_session(user, expires_offset=86400 * 30)
-            return True, f"Account '{username}' created in Offline Mode!", user
+            return AuthResult(
+                success=True,
+                message=f"Account '{username}' created in Offline Mode!",
+                profile=user,
+            )
 
         endpoint: str = manager._config.auth_endpoint("/auth/v1/signup")
         payload: bytes = json.dumps(
@@ -192,13 +218,23 @@ class AuthSignInMixin(BaseAuthMixin):
                         expires_in=int(response_data.get("expires_in", 3600)),
                         remember_me=remember_me,
                     )
-                    return True, f"Account '{confirmed_username}' registered and signed in!", user
+                    return AuthResult(
+                        success=True,
+                        message=f"Account '{confirmed_username}' registered and signed in!",
+                        profile=user,
+                    )
                 else:
-                    return True, "Registration successful! Please check your email for confirmation.", user
+                    return AuthResult(
+                        success=True,
+                        message="Registration successful! Please check your email for confirmation.",
+                        profile=user,
+                    )
         except urllib.error.HTTPError as e:
-            return False, f"Registration failed: {_parse_http_error(e)}", None
+            return AuthResult(
+                success=False, message=f"Registration failed: {_parse_http_error(e)}"
+            )
         except Exception as e:
-            return False, f"Connection error: {e}", None
+            return AuthResult(success=False, message=f"Connection error: {e}")
 
     # ------------------------------------------------------------------
     # Shared local session builder

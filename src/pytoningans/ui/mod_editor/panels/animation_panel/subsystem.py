@@ -157,7 +157,8 @@ class AnimationSubsystem(BasePanel):
 
     # --- Handlers ---
     def _refresh_dynamic_info(self) -> None:
-        sw, sh, base_w, base_h = self.controller.get_sheet_info()
+        info = self.controller.get_sheet_info()
+        sw, sh, base_w, base_h = info.width, info.height, info.tile_width, info.tile_height
         self.info_label.setText(f"Sheet: {sw} x {sh} px | Base Tile: {base_w} x {base_h} px")
         self._refresh_crop_special_texts(base_w, base_h)
         self._refresh_scale_readout(base_w, base_h)
@@ -166,7 +167,8 @@ class AnimationSubsystem(BasePanel):
         self, base_w: Optional[int] = None, base_h: Optional[int] = None
     ) -> None:
         if base_w is None or base_h is None:
-            _, _, base_w, base_h = self.controller.get_sheet_info()
+            info = self.controller.get_sheet_info()
+            base_w, base_h = info.tile_width, info.tile_height
         cell_w: int = self.cell_width_spin.value()
         cell_h: int = self.cell_height_spin.value()
         stride_w: int = cell_w if cell_w > 0 else base_w
@@ -180,7 +182,8 @@ class AnimationSubsystem(BasePanel):
         self, base_w: Optional[int] = None, base_h: Optional[int] = None
     ) -> None:
         if base_w is None or base_h is None:
-            _, _, base_w, base_h = self.controller.get_sheet_info()
+            info = self.controller.get_sheet_info()
+            base_w, base_h = info.tile_width, info.tile_height
         scale = self.controller.get_scale()
         out_w = int(round(base_w * scale))
         out_h = int(round(base_h * scale))
@@ -499,12 +502,13 @@ class AnimationSubsystem(BasePanel):
                 if self.preview_label.is_dragging_crop
                 else None
             )
-            frame, crop_rect, origin_offset, cell_rect = self.controller.get_raw_preview(
+            preview = self.controller.get_raw_preview(
                 state, frame_idx, fixed_padding=fixed_pad
             )
-            self.preview_label.crop_rect = crop_rect
-            self.preview_label.crop_origin_offset = origin_offset
-            self.preview_label.crop_cell_rect = cell_rect
+            frame = preview.canvas
+            self.preview_label.crop_rect = preview.crop_rect
+            self.preview_label.crop_origin_offset = preview.origin_offset
+            self.preview_label.crop_cell_rect = preview.cell_rect
         else:
             self.preview_label.crop_origin_offset = QPoint(0, 0)
             self.preview_label.crop_cell_rect = QRect()

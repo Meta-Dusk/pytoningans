@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Optional
 
 from PySide6.QtWidgets import (
@@ -16,6 +17,16 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResizeSheetParams:
+    """Lightweight DTO carrying user-confirmed sprite sheet resize settings."""
+
+    width: int
+    height: int
+    smooth: bool
+    scale_metadata: bool
 
 
 class ResizeSpriteDialog(QDialog):
@@ -173,11 +184,11 @@ class ResizeSpriteDialog(QDialog):
                 msg += "  (Warning: not evenly divisible by grid)"
         self.preview_info_label.setText(msg)
 
-    def get_values(self) -> tuple[int, int, bool, bool]:
-        """Returns (new_width, new_height, smooth, scale_metadata)."""
-        return (
-            self.width_spin.value(),
-            self.height_spin.value(),
-            bool(self.resample_combo.currentData()),
-            self.scale_metadata_check.isChecked(),
+    def get_values(self) -> ResizeSheetParams:
+        """Returns the confirmed resize parameters."""
+        return ResizeSheetParams(
+            width=self.width_spin.value(),
+            height=self.height_spin.value(),
+            smooth=bool(self.resample_combo.currentData()),
+            scale_metadata=self.scale_metadata_check.isChecked(),
         )

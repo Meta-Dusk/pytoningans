@@ -3,20 +3,18 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Any
 from PySide6.QtCore import QPoint, QRect
 
-from ..constants import EntityType, ItemState
+from ..constants import ItemState
 from .config_io import normalize_extra_hitboxes, resolve_animation_meta
 
 if TYPE_CHECKING:
     from ..constants import AnimationMeta
 
 
-# TODO: Remove entity_type parameter if can't be used in any way
 def get_frame_physics(
     animations: dict[str, AnimationMeta],
     state: str,
     tick_index: int,
     is_static: bool = False,
-    entity_type: str = EntityType.ENTITY,
     *,
     state_animations: Optional[dict[str, str]] = None,
     anim_override: Optional[str] = None,
@@ -67,9 +65,9 @@ def get_frame_physics(
 
     idle_name: Optional[str] = state_animations.get("idle") if state_animations else None
     idle_meta: Optional[AnimationMeta] = (
-        (animations.get(idle_name) if idle_name else None)
-        or animations.get("idle")
-        or animations.get("default")
+        (animations.get(idle_name) if idle_name else None) or
+        animations.get("idle") or
+        animations.get("default")
     )
 
     # If baseline anchor or hitbox is unset (0, 0), fallback to frame 0 override or idle state
@@ -130,7 +128,6 @@ def get_frame_hold_point(
     state: str,
     tick_index: int,
     is_static: bool = False,
-    entity_type: str = EntityType.ENTITY,
     *,
     state_animations: Optional[dict[str, str]] = None,
     anim_override: Optional[str] = None,
@@ -148,10 +145,10 @@ def get_frame_hold_point(
     if is_static:
         if anim_meta is None:
             anim_meta = (
-                animations.get(ItemState.IDLE)
-                or animations.get("idle")
-                or animations.get("default")
-                or next(iter(animations.values()), None)
+                animations.get(ItemState.IDLE) or
+                animations.get("idle") or
+                animations.get("default") or
+                next(iter(animations.values()), None)
             )
         if anim_meta is None or not anim_meta.has_hold_point:
             return None
@@ -186,13 +183,11 @@ def get_frame_hold_point(
     return QPoint(hx, hy)
 
 
-# TODO: Remove entity_type parameter if can't be used in any way
 def get_frame_extra_hitboxes(
     animations: dict[str, AnimationMeta],
     state: str,
     tick_index: int,
     is_static: bool = False,
-    entity_type: str = EntityType.ENTITY,
     *,
     state_animations: Optional[dict[str, str]] = None,
     anim_override: Optional[str] = None,

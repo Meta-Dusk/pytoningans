@@ -412,10 +412,11 @@ class WorldOverlay(QMainWindow):
             return False
 
         tw, lr = target_entry
-        success, actual_dx, actual_dy = self.entity_manager.window_tracker.move_window(
+        move_res = self.entity_manager.window_tracker.move_window(
             tw.hwnd, dx, dy
         )
-        if success and (actual_dx != 0 or actual_dy != 0):
+        if move_res.success and (move_res.dx != 0 or move_res.dy != 0):
+            actual_dx, actual_dy = move_res.dx, move_res.dy
             win_rect_updated: bool = False
             for entry_tw, entry_lr in self.active_windows:
                 if entry_tw.hwnd == tw.hwnd:

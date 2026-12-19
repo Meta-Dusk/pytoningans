@@ -486,7 +486,7 @@ class ModEditorWindow(QWidget):
         mod_folder: Optional[str] = self._current_loaded_mod
         if mod_folder is None: return
         
-        resolved_path, _, _ = resolve_mod_path(self.controller.manager.mods_dir, mod_folder)
+        resolved_path = resolve_mod_path(self.controller.manager.mods_dir, mod_folder).mod_dir
         target_dir: Path = (
             resolved_path if resolved_path is not None else
             (self.controller.manager.mods_dir / mod_folder)
@@ -526,7 +526,8 @@ class ModEditorWindow(QWidget):
         mod_folder: Optional[str] = self._current_loaded_mod
         if mod_folder is None:
             return
-        sw, sh, _, _ = self.controller.get_sheet_info()
+        info = self.controller.get_sheet_info()
+        sw, sh = info.width, info.height
         if sw <= 0 or sh <= 0:
             QMessageBox.warning(self, "No Sprite Sheet", "No sprite sheet image is currently loaded.")
             return
@@ -535,17 +536,20 @@ class ModEditorWindow(QWidget):
         dlg = ResizeSpriteDialog(sw, sh, cols, rows, is_static, self)
         if dlg.exec() != ResizeSpriteDialog.DialogCode.Accepted:
             return
-        new_w, new_h, smooth, scale_metadata = dlg.get_values()
-        if (new_w, new_h) == (sw, sh):
+        params = dlg.get_values()
+        if (params.width, params.height) == (sw, sh):
             return
         if self.controller.resize_sprite_sheet(
-            new_w, new_h, smooth=smooth, scale_metadata=scale_metadata
+            params.width,
+            params.height,
+            smooth=params.smooth,
+            scale_metadata=params.scale_metadata,
         ):
             self._current_loaded_mod = None
             self._on_mod_changed(mod_folder)
             self.mods_updated.emit()
             QMessageBox.information(
-                self, "Success", f"Resized sprite sheet to {new_w} × {new_h} px!"
+                self, "Success", f"Resized sprite sheet to {params.width} × {params.height} px!"
             )
         else:
             QMessageBox.warning(self, "Error", "Failed to resize sprite sheet.")

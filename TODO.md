@@ -49,11 +49,11 @@ but around medium effort required.
 
 ## Important Fixes
 
-(None currently queued.)
+None for now.
 
 ## Main Features
 
-(None currently queued.)
+- [P4] Add circular hitboxes if possible. Make them optimized for "ball" behaviors. Also include a new "rolling" state (only if the circular hitbox is used for "ball" entities).
 
 ## Mod Editor Improvements
 

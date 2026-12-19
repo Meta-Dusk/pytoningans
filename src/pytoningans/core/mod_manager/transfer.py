@@ -82,7 +82,8 @@ def add_mod_to_pack(
     Moves a standalone mod (or sub-mod from another pack) into `target_pack_id`
     under `entities/`, `items/`, or `structures/` based on its `entity_type`.
     """
-    src_dir, src_pack_id, _ = resolve_mod_path(mods_dir, mod_id)
+    resolved = resolve_mod_path(mods_dir, mod_id)
+    src_dir, src_pack_id = resolved.mod_dir, resolved.pack_id
     if src_dir is None or not src_dir.is_dir():
         return ModTransferResult(
             success=False,
@@ -113,8 +114,10 @@ def add_mod_to_pack(
     if dest_dir.exists():
         return ModTransferResult(
             success=False,
-            message=f"A mod folder named '{src_dir.name}' already exists in ",
-            new_mod_id=f"'{target_pack_id}/{category}'.",
+            message=(
+                f"A mod folder named '{src_dir.name}' already exists in "
+                f"'{target_pack_id}/{category}'."
+            ),
         )
 
     try:
@@ -145,7 +148,8 @@ def remove_mod_from_pack(
     """
     Moves a sub-mod out of its modpack into the root `mods_dir` as a standalone mod.
     """
-    src_dir, src_pack_id, _ = resolve_mod_path(mods_dir, mod_id)
+    resolved = resolve_mod_path(mods_dir, mod_id)
+    src_dir, src_pack_id = resolved.mod_dir, resolved.pack_id
     if src_dir is None or not src_dir.is_dir():
         return ModTransferResult(
             success=False,
@@ -210,8 +214,9 @@ def delete_mod_or_pack(
     except OSError as e:
         return ModOperationResult(False, f"Could not resolve directory path: {e}")
 
-    if resolved_target == (
-        resolved_mods or resolved_mods not in resolved_target.parents
+    if (
+        resolved_target == resolved_mods
+        or resolved_mods not in resolved_target.parents
     ):
         return ModOperationResult(
             False, "Refusing to delete a path outside the mods directory."

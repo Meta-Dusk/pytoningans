@@ -19,6 +19,7 @@ from .loader import (
     list_available_themes,
     load_palette_from_json,
     repolish,
+    ResolvedTheme,
     resolve_theme,
 )
 from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
@@ -34,8 +35,7 @@ def get_theme(name: str = "dark") -> str:
         return LIGHT_THEME
     if lower == "dark":
         return DARK_THEME
-    _, qss, _ = resolve_theme(name)
-    return qss
+    return resolve_theme(name).qss
 
 
 __all__ = [
@@ -51,6 +51,7 @@ __all__ = [
     "get_active_palette",
     "list_available_themes",
     "load_palette_from_json",
+    "ResolvedTheme",
     "resolve_theme",
     "apply_theme",
     "repolish",

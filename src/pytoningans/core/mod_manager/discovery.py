@@ -243,9 +243,9 @@ def get_detailed_mod_list(
 
     for item in sorted(mods_dir.iterdir(), key=lambda p: p.name.lower()):
         if (
-            not item.is_dir()
-            or item.name.startswith(("_", "."))
-            or item.name.lower() in ignored_folders
+            not item.is_dir() or
+            item.name.startswith(("_", ".")) or
+            item.name.lower() in ignored_folders
         ):
             continue
 
@@ -306,9 +306,9 @@ def get_available_packs(
 
     for item in mods_dir.iterdir():
         if (
-            not item.is_dir()
-            or item.name.startswith(("_", "."))
-            or item.name.lower() in ignored_folders
+            not item.is_dir() or
+            item.name.startswith(("_", ".")) or
+            item.name.lower() in ignored_folders
         ):
             continue
 
@@ -320,13 +320,21 @@ def get_available_packs(
     return packs
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ResolvedModPath:
+    """Lightweight DTO returned when resolving a mod or modpack ID on disk."""
+
+    mod_dir: Optional[Path] = None
+    pack_id: Optional[str] = None
+    sub_id: Optional[str] = None
+
+
 def resolve_mod_path(
     mods_dir: Path, mod_id: str, debug: bool = False
-) -> tuple[Optional[Path], Optional[str], Optional[str]]:
+) -> ResolvedModPath:
     """
     Resolves any mod_id (standalone folder name, 'pack:sub_id', or relative path)
-    to (mod_dir_path, pack_id, sub_id).
-    Returns (None, None, None) if not found.
+    to a ResolvedModPath DTO. Returns empty fields if not found.
     """
     if debug:
         print(
@@ -334,16 +342,16 @@ def resolve_mod_path(
             f" -> mods_dir: {mods_dir}\n"
             f" -> mod_id: {mod_id}"
         )
-    
+
     if not mods_dir.exists():
         if debug:
-            print(f"[resolve_mod_path] mods_dir doesn't exist!")
-        return None, None, None
+            print("[resolve_mod_path] mods_dir doesn't exist!")
+        return ResolvedModPath()
 
     # Handle namespaced modpack ID: "pack_id:sub_path"
     if ":" in mod_id:
         pack_id, sub_path = mod_id.split(":", 1)
-        sub_path: str = sub_path.strip().replace("\\", "/")
+        sub_path = sub_path.strip().replace("\\", "/")
 
         # Search for folder in mods_dir / pack_id
         pack_dir: Path = mods_dir / pack_id
@@ -353,7 +361,7 @@ def resolve_mod_path(
                 if not item.is_dir() or not (item / "pack.json").exists():
                     continue
                 manifest: Optional[ModPackConfig] = load_pack_manifest(item)
-                
+
                 if manifest is None or manifest.id != pack_id:
                     continue
                 pack_dir = item
@@ -371,7 +379,7 @@ def resolve_mod_path(
             ):
                 if debug:
                     print(f"=> Returning: {cand}, {pack_id}, {sub_path}")
-                return cand, pack_id, sub_path
+                return ResolvedModPath(mod_dir=cand, pack_id=pack_id, sub_id=sub_path)
 
         # If sub_path was e.g. "entities/hero", also try basename "hero"
         base_name: str = Path(sub_path).name
@@ -387,11 +395,11 @@ def resolve_mod_path(
             ):
                 if debug:
                     print(f"=> Returning: {cand}, {pack_id}, {sub_path}")
-                return cand, pack_id, sub_path
-        
+                return ResolvedModPath(mod_dir=cand, pack_id=pack_id, sub_id=sub_path)
+
         if debug:
             print(f"=> Returning: None, {pack_id}, {sub_path}")
-        return None, pack_id, sub_path
+        return ResolvedModPath(mod_dir=None, pack_id=pack_id, sub_id=sub_path)
 
     # Handle direct standalone mod
     direct_path: Path = mods_dir / mod_id
@@ -400,22 +408,22 @@ def resolve_mod_path(
     ):
         if debug:
             print(f"=> Returning: {direct_path}, None, None")
-        return direct_path, None, None
-    
+        return ResolvedModPath(mod_dir=direct_path)
+
     # Check if modpack
     if direct_path.is_dir() and (
         (direct_path / "pack.json").exists() or (direct_path / "pack.py").exists()
     ):
         if debug:
             print(f"=> Returning: {direct_path}, None, None")
-        return direct_path, None, None
+        return ResolvedModPath(mod_dir=direct_path)
 
     # Fallback: check if mod_id matches a sub-entity inside any modpack
     for item in mods_dir.iterdir():
         if not item.is_dir() or not (item / "pack.json").exists(): continue
         cand_pack: Path = item
-        manifest: Optional[ModPackConfig] = load_pack_manifest(cand_pack)
-        pack_id: str = manifest.id if manifest else cand_pack.name
+        manifest = load_pack_manifest(cand_pack)
+        pack_id = manifest.id if manifest else cand_pack.name
         for cand in [
             cand_pack / "entities" / mod_id,
             cand_pack / "items" / mod_id,
@@ -427,11 +435,11 @@ def resolve_mod_path(
             ):
                 if debug:
                     print(f"=> Returning: {cand}, {pack_id}, {mod_id}")
-                return cand, pack_id, mod_id
-            
+                return ResolvedModPath(mod_dir=cand, pack_id=pack_id, sub_id=mod_id)
+
     if debug:
-        print(f"=> Failed...")
-    return None, None, None
+        print("=> Failed...")
+    return ResolvedModPath()
 
 
 def is_mod_static(mod_path: Path) -> bool:

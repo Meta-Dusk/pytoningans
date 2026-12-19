@@ -173,7 +173,8 @@ class ModManager:
         self.current_mod_folder = mod_folder_name
 
         # Resolve path using discovery helper (handles both standalone and modpack IDs)
-        resolved_path, pack_id, sub_id = resolve_mod_path(self.mods_dir, mod_folder_name)
+        resolved = resolve_mod_path(self.mods_dir, mod_folder_name)
+        resolved_path, pack_id, sub_id = resolved.mod_dir, resolved.pack_id, resolved.sub_id
         mod_path: Path
         if resolved_path is not None and resolved_path.exists():
             mod_path = resolved_path
@@ -359,7 +360,7 @@ class ModManager:
         if self._resolved_mod_path is not None:
             mod_path = self._resolved_mod_path
         else:
-            resolved, _, _ = resolve_mod_path(self.mods_dir, mod_folder_name)
+            resolved: Optional[Path] = resolve_mod_path(self.mods_dir, mod_folder_name).mod_dir
             mod_path = resolved if resolved is not None else (self.mods_dir / mod_folder_name)
         config_path: Path = mod_path / "config.json"
 
@@ -476,7 +477,7 @@ class ModManager:
 
     def bake_sprite_sheet(self) -> bool:
         """Permanently bakes all crop/stride settings into a new uniform sprite sheet file."""
-        success, new_sheet, out_cols, out_rows = bake_sprite_sheet(
+        baked = bake_sprite_sheet(
             self.mods_dir,
             self.current_mod_folder,
             self._global_sheet,
@@ -484,10 +485,10 @@ class ModManager:
             self.global_rows,
             self.animations,
         )
-        if success and new_sheet is not None:
-            self._global_sheet = new_sheet
-            self.global_columns = out_cols
-            self.global_rows = out_rows
+        if baked.success and baked.sheet is not None:
+            self._global_sheet = baked.sheet
+            self.global_columns = baked.columns
+            self.global_rows = baked.rows
             self._static_physics_cache = None
             self._resolve_dimensions()
             self.save_mod_config(self.current_mod_folder, self.current_mod_name)
@@ -548,7 +549,6 @@ class ModManager:
                 state,
                 tick_index,
                 self.is_static,
-                self.entity_type,
                 state_animations=self.state_animations,
                 anim_override=anim_override,
             )
@@ -561,7 +561,6 @@ class ModManager:
             state,
             tick_index,
             self.is_static,
-            self.entity_type,
             state_animations=self.state_animations,
             anim_override=anim_override,
         )
@@ -581,7 +580,6 @@ class ModManager:
             state,
             tick_index,
             self.is_static,
-            self.entity_type,
             state_animations=self.state_animations,
             anim_override=anim_override,
         )
@@ -599,7 +597,6 @@ class ModManager:
             state,
             tick_index,
             self.is_static,
-            self.entity_type,
             state_animations=self.state_animations,
             anim_override=anim_override,
         )

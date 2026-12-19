@@ -48,8 +48,8 @@ class VerificationWorker(QThread):
     
     def run(self) -> None:
         if self.action == "fetch":
-            ok, msg, data = self.client.cloud.fetch_pending_mods()
-            self.finished.emit(ok, msg, data)
+            res = self.client.cloud.fetch_pending_mods()
+            self.finished.emit(res.success, res.message, res.data)
         elif self.action == "verify":
             user: Optional[UserProfile] = AuthManager.get().current_user
             verified_by: str = user.id if user else "unknown"

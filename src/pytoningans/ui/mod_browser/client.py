@@ -9,16 +9,17 @@ Delegates disk installation, scaffolding, and uninstallation to installer_servic
 from __future__ import annotations
 
 import json, time
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
-from pytoningans.core.constants import EntityType
-from pytoningans.core.mod_manager import (
+from ...core.config_schema import CURRENT_CONFIG_VERSION
+from ...core.constants import EntityType
+from ...core.mod_manager import (
     get_available_mods_with_type, get_available_packs,
 )
-from pytoningans.core.settings import SettingsManager
-from pytoningans.core.mod_manager import resolve_mod_path
+from ...core.settings import SettingsManager
+from ...core.mod_manager import resolve_mod_path
 
 from ...utils import get_app_version, get_settings_path
 from .catalog_seed import DEFAULT_CATALOG_DATA
@@ -31,11 +32,20 @@ from .supabase_client import SupabaseClient
 from .auth import AuthManager
 
 if TYPE_CHECKING:
-    from pytoningans.core.mod_manager.modpack import ModPack
-    from pytoningans.core.settings import AppSettings
+    from ...core.mod_manager.modpack import ModPack
+    from ...core.settings import AppSettings
     from .auth import UserProfile
 
 __all__ = ["ModBrowserClient", "DEFAULT_CATALOG_DATA"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PublishResult:
+    """Lightweight DTO describing the outcome of publishing or updating a catalog item."""
+
+    success: bool
+    message: str
+    item: CommunityModItem
 
 
 class ModBrowserClient:
@@ -131,10 +141,12 @@ class ModBrowserClient:
         if not self.cloud.is_configured:
             return False, "Cloud sync is not configured (Running in Offline Mode)."
 
-        success, msg, cloud_items = self.cloud.fetch_catalog()
-        if not success:
+        fetch_res = self.cloud.fetch_catalog()
+        if not fetch_res.success:
             self.is_online = False
-            return False, msg
+            return False, fetch_res.message
+
+        cloud_items = fetch_res.data
 
         self.is_online = True
         existing_map: dict[str, CommunityModItem] = {item.id: item for item in self._catalog_items}
@@ -393,9 +405,12 @@ class ModBrowserClient:
             folder: Path = self.mods_dir / item.id
             if item.is_pack:
                 if not folder.exists():
-                    res_p, p_id, _ = resolve_mod_path(self.mods_dir, item.id)
-                    if res_p is not None and res_p.exists():
-                        folder = (self.mods_dir / p_id) if p_id else res_p
+                    resolved = resolve_mod_path(self.mods_dir, item.id)
+                    if resolved.mod_dir is not None and resolved.mod_dir.exists():
+                        folder = (
+                            (self.mods_dir / resolved.pack_id)
+                            if resolved.pack_id else resolved.mod_dir
+                        )
 
                 pack_obj = installed_packs.get(item.id)
                 if pack_obj is not None:
@@ -415,9 +430,9 @@ class ModBrowserClient:
                     item.installed_version = None
             else:
                 if not folder.exists():
-                    res_p, p_id, _ = resolve_mod_path(self.mods_dir, item.id)
-                    if res_p is not None and res_p.exists():
-                        folder = res_p
+                    resolved = resolve_mod_path(self.mods_dir, item.id)
+                    if resolved.mod_dir is not None and resolved.mod_dir.exists():
+                        folder = resolved.mod_dir
 
                 if item.id in installed_standalone or folder.exists():
                     item.is_installed = True
@@ -499,7 +514,7 @@ class ModBrowserClient:
         contained_entities: Optional[list[str]] = None,
         size_bytes: int = 0,
         zip_path: Optional[Path] = None,
-    ) -> tuple[bool, str, CommunityModItem]:
+    ) -> PublishResult:
         """
         Publishes a new mod or updates an existing publication.
         Uploads package to Supabase Storage and records metadata in database if cloud is connected.
@@ -513,7 +528,7 @@ class ModBrowserClient:
                 f"New release version (v{version}) must be higher than current "
                 f"catalog version (v{existing_item.version})."
             )
-            return False, msg, existing_item
+            return PublishResult(success=False, message=msg, item=existing_item)
 
         previous_urls: list[Optional[str]] = []
         if existing_item is not None:
@@ -523,10 +538,10 @@ class ModBrowserClient:
         new_filename: str = f"{mod_id}_v{version}.zip"
         package_url: Optional[str] = None
         if zip_path is not None and zip_path.exists() and self.cloud.is_configured:
-            up_ok, up_msg, uploaded_url = self.cloud.upload_package(zip_path, new_filename)
-            print(f"[publish_or_update] Upload Message:\n{up_msg}")
-            if up_ok:
-                package_url = uploaded_url
+            up_res = self.cloud.upload_package(zip_path, new_filename)
+            print(f"[publish_or_update] Upload Message:\n{up_res.message}")
+            if up_res.success:
+                package_url = up_res.data
 
         if existing_item is not None:
             new_release = ModRelease(
@@ -585,7 +600,11 @@ class ModBrowserClient:
                         )
 
             self._save_cache()
-            return True, f"Successfully published release v{version} for '{existing_item.name}'!", existing_item
+            return PublishResult(
+                success=True,
+                message=f"Successfully published release v{version} for '{existing_item.name}'!",
+                item=existing_item,
+            )
 
         # Create brand-new mod entry
         current_user: Optional[UserProfile] = AuthManager.get().current_user
@@ -644,7 +663,11 @@ class ModBrowserClient:
             self.cloud.publish_new_mod(mod_data, release_data)
 
         self._save_cache()
-        return True, f"Successfully published '{name}' (v{version}) to Community Mod Browser!", new_item
+        return PublishResult(
+            success=True,
+            message=f"Successfully published '{name}' (v{version}) to Community Mod Browser!",
+            item=new_item,
+        )
 
     def rate_mod(self, mod_id: str, score: float) -> tuple[bool, str]:
         """Submits a rating (1.0 to 10.0) for a given mod and synchronizes with cloud if connected."""

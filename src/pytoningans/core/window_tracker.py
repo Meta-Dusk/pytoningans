@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import ctypes, os
 from ctypes import Array, wintypes
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, cast, Union
 
 from PySide6.QtCore import QObject, QRect
@@ -12,6 +13,15 @@ from .settings import SettingsManager, WindowCollisionMode
 if TYPE_CHECKING:
     from collections.abc import Iterable
     from .api import Pos2D
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WindowMoveResult:
+    """Lightweight DTO describing the result of moving an OS desktop window."""
+
+    success: bool
+    dx: int = 0
+    dy: int = 0
 
 
 user32: ctypes.WinDLL = ctypes.windll.user32
@@ -322,8 +332,12 @@ class WindowTracker(QObject):
         self.active_global_windows = query_interactive_windows(collision_mode=mode)
         return self.active_global_windows
 
-    def get_local_windows_for_screen(self, screen_geom: QRect) -> list[tuple[TrackedWindow, QRect]]:
-        """Maps global window bounds into a specific screen's local scene coordinates."""
+    def get_local_windows_for_screen(
+        self, screen_geom: QRect
+    ) -> list[tuple[TrackedWindow, QRect]]:
+        """
+        Maps global window bounds into a specific screen's local scene coordinates.
+        """
         local_entries: list[tuple[TrackedWindow, QRect]] = []
         screen_bounds = QRect(0, 0, screen_geom.width(), screen_geom.height())
 
@@ -331,7 +345,10 @@ class WindowTracker(QObject):
             global_rect: QRect = tracked_win.rect
             local_x: int = global_rect.x() - screen_geom.x()
             local_y: int = global_rect.y() - screen_geom.y()
-            local_rect = QRect(local_x, local_y, global_rect.width(), global_rect.height())
+            local_rect = QRect(
+                local_x, local_y,
+                global_rect.width(), global_rect.height()
+            )
 
             if local_rect.intersects(screen_bounds):
                 local_entries.append((tracked_win, local_rect))
@@ -339,22 +356,26 @@ class WindowTracker(QObject):
         return local_entries
 
     def get_local_window_rects_for_screen(self, screen_geom: QRect) -> list[QRect]:
-        """Maps global window bounds into a specific screen's local scene coordinates."""
-        return [lr for _, lr in self.get_local_windows_for_screen(screen_geom)]
+        """
+        Maps global window bounds into a specific screen's local scene coordinates.
+        """
+        return [
+            lr for _, lr in self.get_local_windows_for_screen(screen_geom)
+        ]
 
-    def move_window(self, hwnd: int, dx: int, dy: int) -> tuple[bool, int, int]:
+    def move_window(self, hwnd: int, dx: int, dy: int) -> WindowMoveResult:
         """
         Moves the desktop window associated with `hwnd` by (dx, dy) pixels.
         Clamps the new window position to the monitor's work area.
-        Returns (succeeded, actual_dx, actual_dy).
         """
         if not user32.IsWindow(hwnd):
-            return False, 0, 0
+            return WindowMoveResult(success=False)
 
         # Retrieve current visual frame bounds
         rect = wintypes.RECT()
         hr = dwmapi.DwmGetWindowAttribute(
-            hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ctypes.byref(rect), ctypes.sizeof(rect)
+            hwnd, DWMWA_EXTENDED_FRAME_BOUNDS,
+            ctypes.byref(rect), ctypes.sizeof(rect)
         )
         if hr != 0:
             user32.GetWindowRect(hwnd, ctypes.byref(rect))
@@ -391,7 +412,7 @@ class WindowTracker(QObject):
         actual_dy = clamped_y - curr_y
 
         if actual_dx == 0 and actual_dy == 0:
-            return False, 0, 0
+            return WindowMoveResult(success=False)
 
         flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_ASYNCWINDOWPOS
         success = bool(user32.SetWindowPos(hwnd, 0, clamped_x, clamped_y, 0, 0, flags))
@@ -400,7 +421,7 @@ class WindowTracker(QObject):
                 if tw.hwnd != hwnd:
                     continue
                 tw.rect.translate(actual_dx, actual_dy)
-        return success, actual_dx, actual_dy
+        return WindowMoveResult(success=success, dx=actual_dx, dy=actual_dy)
     
     def check_point_collision(
         self, point: Pos2D, screen_geom: Optional[QRect] = None

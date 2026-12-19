@@ -231,7 +231,7 @@ def main() -> None:
 
     msg: str = "both versions" if target == "both" else f"{target} version"
     print("\n")
-    Log.success(f"{Style.BOLD}[OK] Successfully built and packaged {msg}!")
+    Log.success(f"{Style.BOLD}Successfully built and packaged {msg}!")
 
 
 if __name__ == "__main__":
