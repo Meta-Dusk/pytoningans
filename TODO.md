@@ -50,12 +50,11 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] Rotation on entities when dragged doesn't reset their rotation when user stops during dragging.
-- [P2] Make rotation when dragging be tweakable in the Mod Editor (like the angle amount, and a toggle if it should get rotated).
-- [P2] Hitboxes don't rotate as well when the entity is rotated. If performant, try making it reflect the rotation as well.
+- [P1] Missing attributes in the behavior category of static structures in the Mod Editor (such as the fade in on spawn). Also organize these properties to be a lot visually cohesive. There might also be other missing attributes in static items.
 
 ## Main Features
 
+- [P2] Add a visual indicator in the Mod Catalog List widget for what version the mod/pack is built for (and add a warning for using outdated ones, like when selecting them in the spawn menu).
 - [P4] Add feature to add/remove from modpacks (like transferring mods from being standalone to an existing modpack, or remove a mod from the modpack, then convert it to standalone).
 
 ## Mod Editor Improvements

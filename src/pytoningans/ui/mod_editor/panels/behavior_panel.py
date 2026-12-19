@@ -30,9 +30,23 @@ class BehaviorStatsPanel(BasePanel):
         
         self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
         self.can_drag_check.setChecked(True)
+        self.rotate_on_drag_check = QCheckBox("Rotate While Dragging (Tilt With Cursor Motion)")
+        self.rotate_on_drag_check.setChecked(True)
+        self.drag_rotation_angle_spin = create_double_spinbox(0.0, 90.0, step=1.0, decimals=1)
+        self.drag_rotation_angle_spin.setValue(22.0)
         self.bounciness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
         self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.can_fly_check = QCheckBox("Enable Flight (Ignores Gravity)")
+        self.rotate_hitboxes_check = QCheckBox("Rotate Hitboxes With Sprite (Accurate OBB Collisions)")
+        self.rotate_hitboxes_check.setToolTip(
+            "When enabled, hitboxes tilt with sprite rotation using oriented bounding box "
+            "(OBB) collision checks and rotated debug outlines."
+        )
+        self.rotate_flying_hitboxes_check = QCheckBox("Rotate Hitboxes While Flying (Pitch Tilt)")
+        self.rotate_flying_hitboxes_check.setToolTip(
+            "When both Flight and Rotate Hitboxes are enabled, flying pitch rotation also "
+            "rotates the entity's hitboxes around its center."
+        )
         self.ignore_window_physics_check = QCheckBox("Ignore Window Physics (Ghost Through Windows)")
         self.can_climb_walls_check = QCheckBox("Allow Wall Climbing (Runs up Window Sides)")
         self.can_move_windows_check = QCheckBox("Allow Moving Windows (Pushes / Attacks Windows)")
@@ -68,12 +82,22 @@ class BehaviorStatsPanel(BasePanel):
             self.behavior_type_combo
         )
         form.addRow("", self.can_drag_check)
+        form.addRow("", self.rotate_on_drag_check)
+        form.addRow(
+            create_info_label(
+                "Max Drag Rotation (°):",
+                "Maximum tilt angle in degrees while dragging (0-90°)."
+            ),
+            self.drag_rotation_angle_spin
+        )
         form.addRow(
             create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
             self.bounciness_spin
         )
         form.addRow("", self.solid_collision_check)
         form.addRow("", self.can_fly_check)
+        form.addRow("", self.rotate_hitboxes_check)
+        form.addRow("", self.rotate_flying_hitboxes_check)
         form.addRow("", self.ignore_window_physics_check)
         form.addRow("", self.can_climb_walls_check)
         form.addRow("", self.can_move_windows_check)
@@ -122,9 +146,13 @@ class BehaviorStatsPanel(BasePanel):
     def _connect_signals(self) -> None:
         self.behavior_type_combo.currentIndexChanged.connect(self._on_edited)
         self.can_drag_check.stateChanged.connect(self._on_can_drag_toggled)
+        self.rotate_on_drag_check.stateChanged.connect(self._on_rotate_on_drag_toggled)
+        self.drag_rotation_angle_spin.valueChanged.connect(self._on_edited)
         self.bounciness_spin.valueChanged.connect(self._on_edited)
         self.solid_collision_check.stateChanged.connect(self._on_edited)
-        self.can_fly_check.stateChanged.connect(self._on_edited)
+        self.can_fly_check.stateChanged.connect(self._on_can_fly_toggled)
+        self.rotate_hitboxes_check.stateChanged.connect(self._on_rotate_hitboxes_toggled)
+        self.rotate_flying_hitboxes_check.stateChanged.connect(self._on_edited)
         self.ignore_window_physics_check.stateChanged.connect(self._on_ignore_window_physics_toggled)
         self.can_climb_walls_check.stateChanged.connect(self._on_edited)
         self.can_move_windows_check.stateChanged.connect(self._on_can_move_windows_toggled)
@@ -146,7 +174,29 @@ class BehaviorStatsPanel(BasePanel):
         self.window_move_mode_combo.setEnabled(self.can_move_windows_check.isChecked())
         self._on_edited()
 
+    def _sync_rotation_controls_enabled(self) -> None:
+        can_drag: bool = self.can_drag_check.isChecked()
+        rotate_drag: bool = self.rotate_on_drag_check.isChecked()
+        self.rotate_on_drag_check.setEnabled(can_drag)
+        self.drag_rotation_angle_spin.setEnabled(can_drag and rotate_drag)
+        self.rotate_flying_hitboxes_check.setEnabled(
+            self.can_fly_check.isChecked() and self.rotate_hitboxes_check.isChecked()
+        )
+
+    def _on_can_fly_toggled(self, *_) -> None:
+        self._sync_rotation_controls_enabled()
+        self._on_edited()
+
+    def _on_rotate_on_drag_toggled(self, *_) -> None:
+        self._sync_rotation_controls_enabled()
+        self._on_edited()
+
+    def _on_rotate_hitboxes_toggled(self, *_) -> None:
+        self._sync_rotation_controls_enabled()
+        self._on_edited()
+
     def _on_can_drag_toggled(self, *_) -> None:
+        self._sync_rotation_controls_enabled()
         self._on_edited()
         if not self._is_updating_ui:
             self.can_drag_changed.emit(self.can_drag_check.isChecked())
@@ -156,6 +206,10 @@ class BehaviorStatsPanel(BasePanel):
         stats: dict[str, Any] = {
             "type": self.behavior_type_combo.currentData(),
             "can_drag": self.can_drag_check.isChecked(),
+            "rotate_on_drag": self.rotate_on_drag_check.isChecked(),
+            "drag_rotation_angle": self.drag_rotation_angle_spin.value(),
+            "rotate_hitboxes": self.rotate_hitboxes_check.isChecked(),
+            "rotate_flying_hitboxes": self.rotate_flying_hitboxes_check.isChecked(),
             "bounciness": self.bounciness_spin.value(),
             "solid_collision": self.solid_collision_check.isChecked(),
             "can_fly": self.can_fly_check.isChecked(),
@@ -178,9 +232,14 @@ class BehaviorStatsPanel(BasePanel):
         self._is_updating_ui = True
         stats: dict[str, Any] = self.controller.get_behavior_stats()
         self.can_drag_check.setChecked(stats.get("can_drag", True))
+        self.rotate_on_drag_check.setChecked(bool(stats.get("rotate_on_drag", True)))
+        self.drag_rotation_angle_spin.setValue(float(stats.get("drag_rotation_angle", 22.0)))
+        self.rotate_hitboxes_check.setChecked(bool(stats.get("rotate_hitboxes", False)))
+        self.rotate_flying_hitboxes_check.setChecked(bool(stats.get("rotate_flying_hitboxes", False)))
         self.bounciness_spin.setValue(float(stats.get("bounciness", 0.0)))
         self.solid_collision_check.setChecked(bool(stats.get("solid_collision", False)))
         self.can_fly_check.setChecked(stats.get("can_fly", False))
+        self._sync_rotation_controls_enabled()
         self.ignore_window_physics_check.setChecked(stats.get("ignore_window_physics", False))
         self.can_climb_walls_check.setChecked(stats.get("can_climb_walls", False))
         self.can_move_windows_check.setChecked(stats.get("can_move_windows", False))
@@ -314,28 +373,69 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
             )
         )
         self._is_updating_ui: bool = False
+        struct_form = QFormLayout()
         self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.allow_wall_climb_check = QCheckBox("Allow Wall Climbing on Sides")
         self.allow_wall_climb_check.setChecked(True)
+        self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
+        self.can_drag_check.setChecked(True)
+        self.rotate_on_drag_check = QCheckBox("Rotate While Dragging (Tilt With Cursor Motion)")
+        self.rotate_on_drag_check.setChecked(True)
+        self.drag_rotation_angle_spin = create_double_spinbox(0.0, 90.0, step=1.0, decimals=1)
+        self.drag_rotation_angle_spin.setValue(22.0)
+        self.rotate_hitboxes_check = QCheckBox("Rotate Hitboxes With Sprite (Accurate OBB Collisions)")
+        self.rotate_hitboxes_check.setToolTip(
+            "When enabled, hitboxes tilt with sprite rotation using oriented bounding box "
+            "(OBB) collision checks and rotated debug outlines."
+        )
         self.solid_collision_check.stateChanged.connect(self._on_structure_physics_changed)
         self.allow_wall_climb_check.stateChanged.connect(self._on_structure_physics_changed)
-        self.section.content_layout.addWidget(self.solid_collision_check)
-        self.section.content_layout.addWidget(self.allow_wall_climb_check)
+        self.can_drag_check.stateChanged.connect(self._on_structure_physics_changed)
+        self.rotate_on_drag_check.stateChanged.connect(self._on_structure_physics_changed)
+        self.drag_rotation_angle_spin.valueChanged.connect(self._on_structure_physics_changed)
+        self.rotate_hitboxes_check.stateChanged.connect(self._on_structure_physics_changed)
+        struct_form.addRow("", self.solid_collision_check)
+        struct_form.addRow("", self.allow_wall_climb_check)
+        struct_form.addRow("", self.can_drag_check)
+        struct_form.addRow("", self.rotate_on_drag_check)
+        struct_form.addRow(
+            create_info_label(
+                "Max Drag Rotation (°):",
+                "Maximum tilt angle in degrees while dragging (0-90°)."
+            ),
+            self.drag_rotation_angle_spin
+        )
+        struct_form.addRow("", self.rotate_hitboxes_check)
+        self.section.content_layout.addLayout(struct_form)
+
+    def _sync_structure_controls_enabled(self) -> None:
+        is_solid: bool = self.solid_collision_check.isChecked()
+        can_drag: bool = self.can_drag_check.isChecked()
+        rotate_drag: bool = self.rotate_on_drag_check.isChecked()
+        self.allow_wall_climb_check.setEnabled(is_solid)
+        self.rotate_on_drag_check.setEnabled(can_drag)
+        self.drag_rotation_angle_spin.setEnabled(can_drag and rotate_drag)
 
     def _on_structure_physics_changed(self, *_) -> None:
-        is_solid: bool = self.solid_collision_check.isChecked()
-        self.allow_wall_climb_check.setEnabled(is_solid)
+        self._sync_structure_controls_enabled()
         if self._is_updating_ui: return
-        self.controller.manager.solid_collision = is_solid
+        self.controller.manager.solid_collision = self.solid_collision_check.isChecked()
         self.controller.manager.allow_wall_climb = self.allow_wall_climb_check.isChecked()
+        self.controller.manager.can_drag = self.can_drag_check.isChecked()
+        self.controller.manager.rotate_on_drag = self.rotate_on_drag_check.isChecked()
+        self.controller.manager.drag_rotation_angle = self.drag_rotation_angle_spin.value()
+        self.controller.manager.rotate_hitboxes = self.rotate_hitboxes_check.isChecked()
 
     def load_data(self) -> None:
         super().load_data()
         self._is_updating_ui = True
-        is_solid: bool = bool(self.controller.manager.solid_collision)
-        self.solid_collision_check.setChecked(is_solid)
+        self.solid_collision_check.setChecked(bool(self.controller.manager.solid_collision))
         self.allow_wall_climb_check.setChecked(bool(self.controller.manager.allow_wall_climb))
-        self.allow_wall_climb_check.setEnabled(is_solid)
+        self.can_drag_check.setChecked(bool(self.controller.manager.can_drag))
+        self.rotate_on_drag_check.setChecked(bool(self.controller.manager.rotate_on_drag))
+        self.drag_rotation_angle_spin.setValue(float(self.controller.manager.drag_rotation_angle))
+        self.rotate_hitboxes_check.setChecked(bool(self.controller.manager.rotate_hitboxes))
+        self._sync_structure_controls_enabled()
         self._is_updating_ui = False
 
 
@@ -379,19 +479,55 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
             "once its Used animation finishes."
         )
         self.repeatable_use_check.stateChanged.connect(self._on_item_physics_changed)
+        self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
+        self.can_drag_check.setChecked(True)
+        self.can_drag_check.stateChanged.connect(self._on_item_physics_changed)
+        self.rotate_on_drag_check = QCheckBox("Rotate While Dragging (Tilt With Cursor Motion)")
+        self.rotate_on_drag_check.setChecked(True)
+        self.rotate_on_drag_check.stateChanged.connect(self._on_item_physics_changed)
+        self.drag_rotation_angle_spin = create_double_spinbox(0.0, 90.0, step=1.0, decimals=1)
+        self.drag_rotation_angle_spin.setValue(22.0)
+        self.drag_rotation_angle_spin.valueChanged.connect(self._on_item_physics_changed)
+        self.rotate_hitboxes_check = QCheckBox("Rotate Hitboxes With Sprite (Accurate OBB Collisions)")
+        self.rotate_hitboxes_check.setToolTip(
+            "When enabled, hitboxes tilt with sprite rotation using oriented bounding box "
+            "(OBB) collision checks and rotated debug outlines."
+        )
+        self.rotate_hitboxes_check.stateChanged.connect(self._on_item_physics_changed)
         item_form.addRow(
             create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
             self.bounciness_spin
         )
         item_form.addRow("", self.solid_collision_check)
         item_form.addRow("", self.repeatable_use_check)
+        item_form.addRow("", self.can_drag_check)
+        item_form.addRow("", self.rotate_on_drag_check)
+        item_form.addRow(
+            create_info_label(
+                "Max Drag Rotation (°):",
+                "Maximum tilt angle in degrees while dragging (0-90°)."
+            ),
+            self.drag_rotation_angle_spin
+        )
+        item_form.addRow("", self.rotate_hitboxes_check)
         self.section.content_layout.addLayout(item_form)
 
+    def _sync_item_controls_enabled(self) -> None:
+        can_drag: bool = self.can_drag_check.isChecked()
+        rotate_drag: bool = self.rotate_on_drag_check.isChecked()
+        self.rotate_on_drag_check.setEnabled(can_drag)
+        self.drag_rotation_angle_spin.setEnabled(can_drag and rotate_drag)
+
     def _on_item_physics_changed(self, *_) -> None:
+        self._sync_item_controls_enabled()
         if self._is_updating_ui: return
         self.controller.manager.bounciness = self.bounciness_spin.value()
         self.controller.manager.solid_collision = self.solid_collision_check.isChecked()
         self.controller.manager.repeatable_use = self.repeatable_use_check.isChecked()
+        self.controller.manager.can_drag = self.can_drag_check.isChecked()
+        self.controller.manager.rotate_on_drag = self.rotate_on_drag_check.isChecked()
+        self.controller.manager.drag_rotation_angle = self.drag_rotation_angle_spin.value()
+        self.controller.manager.rotate_hitboxes = self.rotate_hitboxes_check.isChecked()
 
     def load_data(self) -> None:
         super().load_data()
@@ -399,4 +535,9 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         self.bounciness_spin.setValue(float(self.controller.manager.bounciness))
         self.solid_collision_check.setChecked(bool(self.controller.manager.solid_collision))
         self.repeatable_use_check.setChecked(bool(self.controller.manager.repeatable_use))
+        self.can_drag_check.setChecked(bool(self.controller.manager.can_drag))
+        self.rotate_on_drag_check.setChecked(bool(self.controller.manager.rotate_on_drag))
+        self.drag_rotation_angle_spin.setValue(float(self.controller.manager.drag_rotation_angle))
+        self.rotate_hitboxes_check.setChecked(bool(self.controller.manager.rotate_hitboxes))
+        self._sync_item_controls_enabled()
         self._is_updating_ui = False

@@ -71,6 +71,10 @@ class ModManager:
 
         self.config_version: int = CURRENT_CONFIG_VERSION
         self.can_drag: bool = True
+        self.rotate_on_drag: bool = True
+        self.drag_rotation_angle: float = 22.0
+        self.rotate_hitboxes: bool = False
+        self.rotate_flying_hitboxes: bool = False
         self.bounciness: float = 0.0
         self.solid_collision: bool = False
         self.allow_wall_climb: bool = True
@@ -239,6 +243,14 @@ class ModManager:
         self.config_version = data.get("version", 1)
 
         self.can_drag = behavior_data.get("can_drag", True)
+        self.rotate_on_drag = bool(behavior_data.get("rotate_on_drag", True))
+        raw_drag_angle = behavior_data.get("drag_rotation_angle", 22.0)
+        try:
+            self.drag_rotation_angle = max(0.0, min(90.0, float(raw_drag_angle)))
+        except (TypeError, ValueError):
+            self.drag_rotation_angle = 22.0
+        self.rotate_hitboxes = bool(behavior_data.get("rotate_hitboxes", False))
+        self.rotate_flying_hitboxes = bool(behavior_data.get("rotate_flying_hitboxes", False))
         if "bounciness" in behavior_data:
             try:
                 self.bounciness = max(0.0, min(1.0, float(behavior_data["bounciness"])))
@@ -363,6 +375,10 @@ class ModManager:
             behavior=BehaviorConfig(
                 type=self.behavior_type,
                 can_drag=self.can_drag,
+                rotate_on_drag=self.rotate_on_drag,
+                drag_rotation_angle=self.drag_rotation_angle,
+                rotate_hitboxes=self.rotate_hitboxes,
+                rotate_flying_hitboxes=self.rotate_flying_hitboxes,
                 bounciness=self.bounciness,
                 solid_collision=self.solid_collision,
                 allow_wall_climb=self.allow_wall_climb,

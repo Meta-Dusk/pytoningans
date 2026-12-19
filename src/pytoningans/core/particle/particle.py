@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from .types import ParticleConfig
 from ..api import Pos2D
+from ..entity.physics.hitbox_geometry import hitbox_shape_intersects_rect
 from ..constants import RenderLayer
 from ..settings import SettingsManager
 
@@ -225,8 +226,8 @@ class Particle(QGraphicsPixmapItem):
                 if entity is self.parentItem():
                     continue
                 if not any(
-                    r.intersects(hitbox) for r in
-                    entity.get_body_hitboxes(world=True)
+                    hitbox_shape_intersects_rect(shape, hitbox)
+                    for shape in entity.get_body_hitbox_shapes(world=True)
                 ):
                     continue
                 impact_point = Pos2D(*hitbox.center().toTuple())

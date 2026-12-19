@@ -137,6 +137,10 @@ class ModEditorController:
         return {
             "type": self.manager.behavior_type,
             "can_drag": self.manager.can_drag,
+            "rotate_on_drag": self.manager.rotate_on_drag,
+            "drag_rotation_angle": self.manager.drag_rotation_angle,
+            "rotate_hitboxes": self.manager.rotate_hitboxes,
+            "rotate_flying_hitboxes": self.manager.rotate_flying_hitboxes,
             "bounciness": self.manager.bounciness,
             "solid_collision": self.manager.solid_collision,
             "allow_wall_climb": self.manager.allow_wall_climb,
@@ -159,6 +163,19 @@ class ModEditorController:
     def update_behavior_stats(self, stats: dict[str, Any]) -> None:
         self.manager.behavior_type = stats.get("type", self.manager.behavior_type)
         self.manager.can_drag = bool(stats.get("can_drag", self.manager.can_drag))
+        self.manager.rotate_on_drag = bool(
+            stats.get("rotate_on_drag", self.manager.rotate_on_drag)
+        )
+        if "drag_rotation_angle" in stats:
+            self.manager.drag_rotation_angle = max(
+                0.0, min(90.0, float(stats["drag_rotation_angle"]))
+            )
+        self.manager.rotate_hitboxes = bool(
+            stats.get("rotate_hitboxes", self.manager.rotate_hitboxes)
+        )
+        self.manager.rotate_flying_hitboxes = bool(
+            stats.get("rotate_flying_hitboxes", self.manager.rotate_flying_hitboxes)
+        )
         if "bounciness" in stats:
             self.manager.bounciness = max(0.0, min(1.0, float(stats["bounciness"])))
         elif "is_bouncy" in stats:

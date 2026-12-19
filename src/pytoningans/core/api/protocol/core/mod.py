@@ -12,6 +12,11 @@ class IModInfo(Protocol):
     current_mod_name: str
     current_mod_folder: str
     entity_type: str
+    can_drag: bool
+    rotate_on_drag: bool
+    drag_rotation_angle: float
+    rotate_hitboxes: bool
+    rotate_flying_hitboxes: bool
     max_health: int
     attack_damage: int
     attack_range: int

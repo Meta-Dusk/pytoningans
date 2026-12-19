@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Callable, Optional, cast, Any
 
 from PySide6.QtWidgets import QGraphicsPixmapItem, QGraphicsColorizeEffect
 from PySide6.QtCore import Qt, QPoint, QPointF, QRect, QRectF, QVariantAnimation
-from PySide6.QtGui import QColor, QPainter, QPainterPath, QTransform
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPolygonF, QTransform
 
 from ..constants import EntityState, EntityType, HitboxType, RenderLayer, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
@@ -22,6 +22,7 @@ from ..entity.mixins import (
     EntityComponentMixin,
 )
 from .physics.helpers import get_effective_hitbox
+from .physics.hitbox_geometry import HitboxShape, hitbox_shapes_intersect
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QGraphicsScene, QWidget, QStyleOptionGraphicsItem
@@ -77,16 +78,17 @@ class BaseEntity(
         self._on_destroy_called: bool = False
         
         self.current_hitbox: QRect = QRect()
+        self.current_hitbox_poly: Optional[QPolygonF] = None
         self.current_attack_hitbox: QRect = QRect()
+        self.current_attack_hitbox_poly: Optional[QPolygonF] = None
         self.current_extra_hitboxes: list[tuple[str, QRect]] = []
+        self.current_extra_hitbox_polys: list[Optional[QPolygonF]] = []
         self.custom_data: dict[str, Any] = {}
         self._suppressed_default_collisions: set[int] = set()
         
         self.locks: SystemLocks = SystemLocks()
         self._animation_trigger_callbacks: dict[str, list[Callable[..., Any]]] = {}
-        self.anim_sys: Optional[AnimationSystem] = AnimationSystem(self)
-        self.physics_sys: Optional[PhysicsSystem] = PhysicsSystem(self)
-        
+
         self.fade_in_on_spawn: bool = (
             mod_manager.fade_in_on_spawn if mod_manager is not None else False
         )
@@ -95,13 +97,16 @@ class BaseEntity(
         self._debug_overlay: Optional[DebugHitboxOverlayItem] = None
         self._active_context_menu: Optional[EntityContextMenu] = None
 
-        # Initialize modular mixins
+        # Initialize modular mixins before constructing systems that inspect entity state
         self._setup_tags()
         self._setup_components()
         self._setup_tooltip()
         self._setup_window_physics()
         self._setup_drag()
         self._verify_mixin_setups()
+
+        self.anim_sys: Optional[AnimationSystem] = AnimationSystem(self)
+        self.physics_sys: Optional[PhysicsSystem] = PhysicsSystem(self)
 
         self._setup_ui(start_x, start_y)
 
@@ -364,6 +369,104 @@ class BaseEntity(
             return [r.translated(pos) for r in rects]
         return rects
 
+    def _translate_shape(
+        self, rect: QRectF, poly: Optional[QPolygonF], pos: QPointF, world: bool
+    ) -> HitboxShape:
+        if not world:
+            return (rect, poly)
+        return (
+            rect.translated(pos), poly.translated(pos)
+            if poly is not None else None
+        )
+
+    def _get_extra_poly(self, index: int) -> Optional[QPolygonF]:
+        polys: list[Optional[QPolygonF]] = self.current_extra_hitbox_polys
+        return polys[index] if index < len(polys) else None
+
+    def get_body_hitbox_shapes(self, *, world: bool = True) -> list[HitboxShape]:
+        """
+        Returns compound 'body' hitbox shapes
+        (AABB + optional rotated OBB polygon).
+        """
+        pos: QPointF = self.pos()
+        shapes: list[HitboxShape] = [
+            self._translate_shape(
+                QRectF(get_effective_hitbox(self)),
+                self.current_hitbox_poly, pos, world
+            )
+        ]
+        for idx, (tag, rect) in enumerate(self.current_extra_hitboxes):
+            if tag == HitboxType.BODY and rect.width() > 0 and rect.height() > 0:
+                shapes.append(
+                    self._translate_shape(QRectF(rect), self._get_extra_poly(idx), pos, world)
+                )
+        return shapes
+
+    def get_attack_hitbox_shapes(self, *, world: bool = True) -> list[HitboxShape]:
+        """
+        Returns compound 'attack' hitbox shapes
+        (AABB + optional rotated OBB polygon).
+        """
+        pos: QPointF = self.pos()
+        shapes: list[HitboxShape] = []
+        if (
+            self.current_attack_hitbox.width() > 0 and
+            self.current_attack_hitbox.height() > 0
+        ):
+            shapes.append(
+                self._translate_shape(
+                    QRectF(self.current_attack_hitbox),
+                    self.current_attack_hitbox_poly, pos, world
+                )
+            )
+        for idx, (tag, rect) in enumerate(self.current_extra_hitboxes):
+            if (
+                tag == HitboxType.ATTACK and
+                rect.width() > 0 and rect.height() > 0
+            ):
+                shapes.append(
+                    self._translate_shape(
+                        QRectF(rect), self._get_extra_poly(idx), pos, world
+                    )
+                )
+        return shapes
+
+    def _get_hitbox_shapes(
+        self, tag: Optional[str] = None, *, world: bool = True
+    ) -> list[HitboxShape]:
+        if tag is None:
+            pos: QPointF = self.pos()
+            shapes: list[HitboxShape] = self.get_body_hitbox_shapes(world=world)
+            shapes.extend(self.get_attack_hitbox_shapes(world=world))
+            for idx, (hb_tag, rect) in enumerate(self.current_extra_hitboxes):
+                if (
+                    hb_tag not in (
+                        HitboxType.BODY, HitboxType.ATTACK
+                    ) and
+                    rect.width() > 0 and
+                    rect.height() > 0
+                ):
+                    shapes.append(
+                        self._translate_shape(
+                            QRectF(rect), self._get_extra_poly(idx),
+                            pos, world
+                        )
+                    )
+            return shapes
+
+        norm_tag: str = str(tag).strip().lower()
+        if norm_tag == HitboxType.BODY:
+            return self.get_body_hitbox_shapes(world=world)
+        if norm_tag == HitboxType.ATTACK:
+            return self.get_attack_hitbox_shapes(world=world)
+
+        pos = self.pos()
+        return [
+            self._translate_shape(QRectF(rect), self._get_extra_poly(idx), pos, world)
+            for idx, (hb_tag, rect) in enumerate(self.current_extra_hitboxes)
+            if hb_tag == norm_tag and rect.width() > 0 and rect.height() > 0
+        ]
+
     def _get_hitbox_qrects(
         self, tag: Optional[str] = None, *, world: bool = True
     ) -> list[QRectF]:
@@ -424,11 +527,11 @@ class BaseEntity(
         other_tag: Optional[str] = HitboxType.BODY,
     ) -> bool:
         """Checks whether any hitbox of `my_tag` overlaps any hitbox of `other_tag` on `other`."""
-        my_rects: list[QRectF] = self._get_hitbox_qrects(my_tag, world=True)
-        other_rects: list[QRectF] = other._get_hitbox_qrects(other_tag, world=True)
-        if not my_rects or not other_rects:
+        my_shapes: list[HitboxShape] = self._get_hitbox_shapes(my_tag, world=True)
+        other_shapes: list[HitboxShape] = other._get_hitbox_shapes(other_tag, world=True)
+        if not my_shapes or not other_shapes:
             return False
-        return any(r1.intersects(r2) for r1 in my_rects for r2 in other_rects)
+        return hitbox_shapes_intersect(my_shapes, other_shapes)
 
     def get_colliding_hitbox_tags(self, other: BaseEntity) -> list[tuple[str, str]]:
         """Returns deduplicated `(my_tag, other_tag)` pairs that currently overlap."""
@@ -436,14 +539,12 @@ class BaseEntity(
         other_tags: set[str] = other.get_hitbox_tags()
         pairs: list[tuple[str, str]] = []
         for my_t in sorted(my_tags):
-            my_rects: list[QRectF] = self._get_hitbox_qrects(my_t, world=True)
-            if not my_rects:
+            my_shapes: list[HitboxShape] = self._get_hitbox_shapes(my_t, world=True)
+            if not my_shapes:
                 continue
             for other_t in sorted(other_tags):
-                other_rects: list[QRectF] = other._get_hitbox_qrects(other_t, world=True)
-                if other_rects and any(
-                    r1.intersects(r2) for r1 in my_rects for r2 in other_rects
-                ):
+                other_shapes: list[HitboxShape] = other._get_hitbox_shapes(other_t, world=True)
+                if other_shapes and hitbox_shapes_intersect(my_shapes, other_shapes):
                     pairs.append((my_t, other_t))
         return pairs
 
@@ -484,7 +585,7 @@ class BaseEntity(
         self._suppressed_default_collisions.clear()
         if self.world is None or not self._can_collide():
             return
-        my_rects: list[QRectF] = self.get_body_hitboxes(world=True)
+        my_shapes: list[HitboxShape] = self.get_body_hitbox_shapes(world=True)
         candidates: list[BaseEntity] = [
             *self.world.active_entities,
             *self.world.active_items,
@@ -493,8 +594,8 @@ class BaseEntity(
         for other in candidates:
             if not self._should_collide_with(other):
                 continue
-            other_rects: list[QRectF] = other.get_body_hitboxes(world=True)
-            if not any(r1.intersects(r2) for r1 in my_rects for r2 in other_rects):
+            other_shapes: list[HitboxShape] = other.get_body_hitbox_shapes(world=True)
+            if not hitbox_shapes_intersect(my_shapes, other_shapes):
                 continue
             handled: bool = self._on_collision(other)
             if self.world is None:
@@ -615,6 +716,9 @@ class BaseEntity(
             dx, self.current_hitbox.y(),
             self.current_hitbox.width(), self.current_hitbox.height()
         )
+        self.current_hitbox_poly = None
+        self.current_attack_hitbox_poly = None
+        self.current_extra_hitbox_polys = []
         if self.current_extra_hitboxes:
             self.current_extra_hitboxes = [
                 (
@@ -894,6 +998,8 @@ class BaseEntity(
             self.physics_sys is not None
         ):
             self.physics_sys.update(dt, centers)
+
+        self._update_drag_rotation(dt)
 
         if (
             self.locks.animation and

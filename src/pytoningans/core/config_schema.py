@@ -5,12 +5,16 @@ from .constants import (
     EntityState, BehaviorType, AnimationMeta, AttackType, DeathAnimation, EntityType
 )
 
-CURRENT_CONFIG_VERSION = 11
+CURRENT_CONFIG_VERSION = 12
 
 @dataclass(slots=True, kw_only=True)
 class BehaviorConfig:
     type: str = BehaviorType.NEUTRAL
     can_drag: bool = True
+    rotate_on_drag: bool = True
+    drag_rotation_angle: float = 22.0
+    rotate_hitboxes: bool = False
+    rotate_flying_hitboxes: bool = False
     bounciness: float = 0.0
     solid_collision: bool = False
     allow_wall_climb: bool = True
