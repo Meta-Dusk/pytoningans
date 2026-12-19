@@ -21,11 +21,10 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P2] Figure out a way to accurately have authenticated sessions expire after a certain amount of time. As of now, it immediately refreshes when accessing auth required windows (such as the Mod Browser). This could be delegated to Supabase for better accuracy?
+- [P2] Make the FPS display a window instead, or make it be able to be dragged into different monitors.
 - [P3] Transfer most of the UI styling and icons to `theme/` so that it can be optionally changed (by mod devs) easier.
 - [P4] Optional Audio Systems.
 - [P4] Extend API to support creating custom UI.
-- [P4] Improve dialogue boxes to support rendering text that must be grouped always.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Make some unit tests if possible.
@@ -60,5 +59,4 @@ None for now.
 
 ## Mod Editor Improvements
 
-- [P4] Add feature for supporting multiple hitboxes (custom types, where it can be used for checking collision in the API, and also support for having multiples of the same type, as a form of shape extension).
 - [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).

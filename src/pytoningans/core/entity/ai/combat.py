@@ -167,13 +167,13 @@ def process_combat(ai: AISystem) -> None:
     ):
         return
 
-    atk_hitbox: QRect = ai.entity.current_attack_hitbox
-    if atk_hitbox.isEmpty():
+    attack_rects: list[QRectF] = ai.entity.get_attack_hitboxes(world=True)
+    if not attack_rects:
         base_hitbox: QRect = get_effective_hitbox(ai.entity)
         if not base_hitbox.isEmpty():
             range_px: int = ai.entity.mod_manager.attack_range
             if ai.entity.facing_left:
-                atk_hitbox = QRect(
+                atk_hitbox: QRect = QRect(
                     base_hitbox.x() - range_px, base_hitbox.y(),
                     range_px, base_hitbox.height()
                 )
@@ -182,11 +182,9 @@ def process_combat(ai: AISystem) -> None:
                     base_hitbox.x() + base_hitbox.width(),
                     base_hitbox.y(), range_px, base_hitbox.height()
                 )
+            attack_rects = [QRectF(atk_hitbox).translated(ai.entity.pos())]
         else:
             return
-
-    # Translate using QRectF for floating-point precision
-    global_attack_rect: QRectF = QRectF(atk_hitbox).translated(ai.entity.pos())
 
     # Check desktop window hits if entity is configured to move windows
     if (
@@ -198,12 +196,18 @@ def process_combat(ai: AISystem) -> None:
         knock_dir: int = -knockback if ai.entity.facing_left else knockback
 
         for win in list(ai.entity.world.active_window_rects):
-            if not global_attack_rect.intersects(QRectF(win)): continue
-            if not ai.entity.world.move_window(win, knock_dir, 0): continue
+            win_rect = QRectF(win)
+            hit_rect: Optional[QRectF] = next(
+                (r for r in attack_rects if r.intersects(win_rect)), None
+            )
+            if hit_rect is None:
+                continue
+            if not ai.entity.world.move_window(win, knock_dir, 0):
+                continue
             
             damage: int = ai.entity.mod_manager.attack_damage or 10
-            hit_x: float = global_attack_rect.center().x()
-            hit_y: float = max(float(win.top()), min(global_attack_rect.center().y(), float(win.bottom())))
+            hit_x: float = hit_rect.center().x()
+            hit_y: float = max(float(win.top()), min(hit_rect.center().y(), float(win.bottom())))
             ai.entity.world.spawn_damage_number(damage, QPointF(hit_x, hit_y))
 
     targets: list[tuple[float, Entity]] = []
@@ -212,13 +216,20 @@ def process_combat(ai: AISystem) -> None:
         if other_entity is ai.entity or other_entity.is_dead:
             continue
             
-        other_global_hitbox: QRectF = QRectF(get_effective_hitbox(other_entity)).translated(other_entity.pos())
-        
-        if global_attack_rect.intersects(other_global_hitbox):
-            my_center: QPointF = global_attack_rect.center()
-            other_center: QPointF = other_global_hitbox.center()
-            dist: float = math.hypot(my_center.x() - other_center.x(), my_center.y() - other_center.y())
-            targets.append((dist, other_entity))
+        other_rects: list[QRectF] = other_entity.get_body_hitboxes(world=True)
+        min_dist: Optional[float] = None
+        for a_rect in attack_rects:
+            a_center: QPointF = a_rect.center()
+            for o_rect in other_rects:
+                if not a_rect.intersects(o_rect): continue
+                o_center: QPointF = o_rect.center()
+                dist: float = math.hypot(
+                    a_center.x() - o_center.x(), a_center.y() - o_center.y()
+                )
+                if min_dist is None or dist < min_dist:
+                    min_dist = dist
+        if min_dist is not None:
+            targets.append((min_dist, other_entity))
 
     if not targets:
         return

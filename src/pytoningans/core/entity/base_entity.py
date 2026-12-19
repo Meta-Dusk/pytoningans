@@ -9,11 +9,11 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap, QTransform
 
-from ..constants import EntityState, EntityType, RenderLayer, SystemLocks
+from ..constants import EntityState, EntityType, HitboxType, RenderLayer, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
 from ..entity.indicators import HighlightOutlineItem, DebugHitboxOverlayItem
 from ..api import (
-    BaseEntityBehavior, BaseStructureBehavior, BaseItemBehavior, Pos2D
+    BaseEntityBehavior, BaseStructureBehavior, BaseItemBehavior, Pos2D, Rect2D
 )
 from ..entity.mixins import (
     EntityCursorMixin,
@@ -73,6 +73,7 @@ class BaseEntity(
         
         self.current_hitbox: QRect = QRect()
         self.current_attack_hitbox: QRect = QRect()
+        self.current_extra_hitboxes: list[tuple[str, QRect]] = []
         self.custom_data: dict[str, Any] = {}
         self._suppressed_default_collisions: set[int] = set()
         
@@ -329,8 +330,115 @@ class BaseEntity(
         self._dispatch_behavior_hook("on_settle")
 
     def get_world_hitbox(self) -> QRectF:
-        """Returns the entity's effective physics hitbox translated to world scene coordinates."""
+        """Returns the entity's primary effective physics hitbox in world scene coordinates."""
         return QRectF(get_effective_hitbox(self)).translated(self.pos())
+
+    def get_body_hitboxes(self, *, world: bool = True) -> list[QRectF]:
+        """Returns the primary hitbox plus any extra 'body' hitboxes as a compound shape."""
+        pos: QPointF = self.pos()
+        rects: list[QRectF] = [QRectF(get_effective_hitbox(self))]
+        for tag, rect in self.current_extra_hitboxes:
+            if tag == HitboxType.BODY and rect.width() > 0 and rect.height() > 0:
+                rects.append(QRectF(rect))
+        if world:
+            return [r.translated(pos) for r in rects]
+        return rects
+
+    def get_attack_hitboxes(self, *, world: bool = True) -> list[QRectF]:
+        """Returns the primary attack hitbox plus any extra 'attack' hitboxes."""
+        pos: QPointF = self.pos()
+        rects: list[QRectF] = []
+        if self.current_attack_hitbox.width() > 0 and self.current_attack_hitbox.height() > 0:
+            rects.append(QRectF(self.current_attack_hitbox))
+        for tag, rect in self.current_extra_hitboxes:
+            if tag == HitboxType.ATTACK and rect.width() > 0 and rect.height() > 0:
+                rects.append(QRectF(rect))
+        if world:
+            return [r.translated(pos) for r in rects]
+        return rects
+
+    def _get_hitbox_qrects(
+        self, tag: Optional[str] = None, *, world: bool = True
+    ) -> list[QRectF]:
+        if tag is None:
+            pos: QPointF = self.pos()
+            rects: list[QRectF] = self.get_body_hitboxes(world=False)
+            rects.extend(self.get_attack_hitboxes(world=False))
+            for hb_tag, rect in self.current_extra_hitboxes:
+                if (
+                    hb_tag not in (HitboxType.BODY, HitboxType.ATTACK)
+                    and rect.width() > 0
+                    and rect.height() > 0
+                ):
+                    rects.append(QRectF(rect))
+            return [r.translated(pos) for r in rects] if world else rects
+
+        norm_tag: str = str(tag).strip().lower()
+        if norm_tag == HitboxType.BODY:
+            return self.get_body_hitboxes(world=world)
+        if norm_tag == HitboxType.ATTACK:
+            return self.get_attack_hitboxes(world=world)
+
+        pos: QPointF = self.pos()
+        matched: list[QRectF] = [
+            QRectF(rect)
+            for hb_tag, rect in self.current_extra_hitboxes
+            if hb_tag == norm_tag and rect.width() > 0 and rect.height() > 0
+        ]
+        return [r.translated(pos) for r in matched] if world else matched
+
+    def get_hitboxes(
+        self, tag: Optional[str] = None, *, world: bool = True
+    ) -> list[Rect2D]:
+        """
+        Returns hitboxes matching `tag` ('body', 'attack', or any custom tag),
+        or all hitboxes when `tag` is None.
+        """
+        return [
+            Rect2D(r.x(), r.y(), r.width(), r.height())
+            for r in self._get_hitbox_qrects(tag, world=world)
+        ]
+
+    def get_hitbox_tags(self) -> set[str]:
+        """Returns all active hitbox tags on this entity."""
+        tags: set[str] = {HitboxType.BODY.value}
+        if self.current_attack_hitbox.width() > 0 and self.current_attack_hitbox.height() > 0:
+            tags.add(HitboxType.ATTACK.value)
+        for hb_tag, rect in self.current_extra_hitboxes:
+            if rect.width() > 0 and rect.height() > 0:
+                tags.add(hb_tag)
+        return tags
+
+    def check_hitbox_collision(
+        self,
+        other: BaseEntity,
+        *,
+        my_tag: Optional[str] = HitboxType.BODY,
+        other_tag: Optional[str] = HitboxType.BODY,
+    ) -> bool:
+        """Checks whether any hitbox of `my_tag` overlaps any hitbox of `other_tag` on `other`."""
+        my_rects: list[QRectF] = self._get_hitbox_qrects(my_tag, world=True)
+        other_rects: list[QRectF] = other._get_hitbox_qrects(other_tag, world=True)
+        if not my_rects or not other_rects:
+            return False
+        return any(r1.intersects(r2) for r1 in my_rects for r2 in other_rects)
+
+    def get_colliding_hitbox_tags(self, other: BaseEntity) -> list[tuple[str, str]]:
+        """Returns deduplicated `(my_tag, other_tag)` pairs that currently overlap."""
+        my_tags: set[str] = self.get_hitbox_tags()
+        other_tags: set[str] = other.get_hitbox_tags()
+        pairs: list[tuple[str, str]] = []
+        for my_t in sorted(my_tags):
+            my_rects: list[QRectF] = self._get_hitbox_qrects(my_t, world=True)
+            if not my_rects:
+                continue
+            for other_t in sorted(other_tags):
+                other_rects: list[QRectF] = other._get_hitbox_qrects(other_t, world=True)
+                if other_rects and any(
+                    r1.intersects(r2) for r1 in my_rects for r2 in other_rects
+                ):
+                    pairs.append((my_t, other_t))
+        return pairs
 
     def _can_collide(self) -> bool:
         return not self.is_paused and not self.is_dragged
@@ -369,7 +477,7 @@ class BaseEntity(
         self._suppressed_default_collisions.clear()
         if self.world is None or not self._can_collide():
             return
-        my_rect: QRectF = self.get_world_hitbox()
+        my_rects: list[QRectF] = self.get_body_hitboxes(world=True)
         candidates: list[BaseEntity] = [
             *self.world.active_entities,
             *self.world.active_items,
@@ -378,7 +486,8 @@ class BaseEntity(
         for other in candidates:
             if not self._should_collide_with(other):
                 continue
-            if not my_rect.intersects(other.get_world_hitbox()):
+            other_rects: list[QRectF] = other.get_body_hitboxes(world=True)
+            if not any(r1.intersects(r2) for r1 in my_rects for r2 in other_rects):
                 continue
             handled: bool = self._on_collision(other)
             if self.world is None:
@@ -499,6 +608,19 @@ class BaseEntity(
             dx, self.current_hitbox.y(),
             self.current_hitbox.width(), self.current_hitbox.height()
         )
+        if self.current_extra_hitboxes:
+            self.current_extra_hitboxes = [
+                (
+                    tag,
+                    QRect(
+                        w - (r.x() + r.width()),
+                        r.y(),
+                        r.width(),
+                        r.height(),
+                    ),
+                )
+                for tag, r in self.current_extra_hitboxes
+            ]
 
     def _setup_ui(self, x: float, y: float) -> None:
         self.setPos(x, y)

@@ -26,7 +26,7 @@ from .discovery import (
     get_available_packs, invalidate_mod_list_cache, resolve_mod_path,
 )
 from .modpack import ModPackRegistry
-from .physics import get_frame_physics, get_frame_hold_point
+from .physics import get_frame_extra_hitboxes, get_frame_hold_point, get_frame_physics
 from .sprites import bake_sprite_sheet, get_frame, resize_sprite_sheet, resolve_dimensions
 
 if TYPE_CHECKING:
@@ -562,3 +562,20 @@ class ModManager:
             anim_override=anim_override,
         )
 
+    def get_frame_extra_hitboxes(
+        self,
+        state: str,
+        tick_index: int,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> list[tuple[str, QRect]]:
+        """Returns normalized (tag, QRect) additional/tagged hitboxes for the current frame."""
+        return get_frame_extra_hitboxes(
+            self.animations,
+            state,
+            tick_index,
+            self.is_static,
+            self.entity_type,
+            state_animations=self.state_animations,
+            anim_override=anim_override,
+        )

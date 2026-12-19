@@ -243,6 +243,13 @@ class BehaviorType(StrEnum):
 
 
 @unique
+class HitboxType(StrEnum):
+    """Built-in hitbox type tags (custom string tags are also supported)."""
+    BODY = "body"
+    ATTACK = "attack"
+
+
+@unique
 class AttackType(StrEnum):
     """Determines target count and splash calculations for combat."""
     SINGLE = "single"

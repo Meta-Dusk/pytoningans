@@ -1,15 +1,19 @@
 from __future__ import annotations
 
+from copy import deepcopy
 from typing import Optional, TYPE_CHECKING, Any
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QGridLayout, QGroupBox, QComboBox,
-    QSpinBox, QLabel, QPushButton, QMessageBox, QCheckBox, QLineEdit
+    QSpinBox, QLabel, QPushButton, QMessageBox, QCheckBox, QLineEdit, QListWidget
 )
 from PySide6.QtGui import QPixmap
 from PySide6.QtCore import QPoint, QRect, Signal
 
-from pytoningans.core.constants import AnimationMeta, EntityType
+from pytoningans.core.constants import AnimationMeta, EntityType, HitboxType
 from pytoningans.core.mod_manager import normalize_frame_triggers
+from pytoningans.core.mod_manager.config_io import (
+    normalize_extra_hitboxes, normalize_hitbox_tag,
+)
 from ...components import CollapsibleSection, PreviewLabel, create_info_label
 from ..base_panel import BasePanel
 
@@ -17,6 +21,7 @@ if TYPE_CHECKING:
     from ...controller import ModEditorController
 
 
+# TODO: Refactor PhysicsPanel into more separate modules
 class PhysicsPanel(BasePanel):
     animation_selected = Signal(str)
     frame_selected = Signal(int)
@@ -30,6 +35,7 @@ class PhysicsPanel(BasePanel):
         self.preview_label: Optional[PreviewLabel] = preview_label
         self._is_loading: bool = False
         self._copied_physics: dict[str, Any] = {}
+        self._extra_hitboxes: list[dict[str, Any]] = []
         self._setup_ui()
         self._connect_signals()
 
@@ -75,12 +81,15 @@ class PhysicsPanel(BasePanel):
         self.overlay_attack_check.setChecked(True)
         self.overlay_hold_check = QCheckBox("Hold Point")
         self.overlay_hold_check.setChecked(True)
+        self.overlay_extra_check = QCheckBox("Extra Boxes")
+        self.overlay_extra_check.setChecked(True)
 
         row_2.addWidget(QLabel("Overlays:"))
         row_2.addWidget(self.overlay_hitbox_check)
         row_2.addWidget(self.overlay_anchor_check)
         row_2.addWidget(self.overlay_attack_check)
         row_2.addWidget(self.overlay_hold_check)
+        row_2.addWidget(self.overlay_extra_check)
         row_2.addStretch()
 
         top_controls_layout.addLayout(row_1)
@@ -136,6 +145,84 @@ class PhysicsPanel(BasePanel):
         hitbox_grid.setColumnStretch(1, 1)
         hitbox_grid.setColumnStretch(3, 1)
         self.section.content_layout.addWidget(self.hitbox_group)
+
+        # --- Group 2b: Additional & Tagged Hitboxes ---
+        self.extra_hitboxes_group = QGroupBox("Additional and Tagged Hitboxes")
+        self.extra_hitboxes_group.setToolTip(
+            "Add extra 'body' / 'attack' rectangles to form compound shapes, "
+            "or custom tags (e.g. head, shield, hurtbox) for API collision queries."
+        )
+        extra_vbox = QVBoxLayout(self.extra_hitboxes_group)
+        extra_vbox.setContentsMargins(10, 10, 10, 10)
+        extra_vbox.setSpacing(6)
+
+        self.extra_hitboxes_list = QListWidget()
+        self.extra_hitboxes_list.setMaximumHeight(88)
+        extra_vbox.addWidget(self.extra_hitboxes_list)
+
+        extra_btns = QHBoxLayout()
+        self.add_extra_hb_btn = QPushButton("[+] Add")
+        self.dup_extra_hb_btn = QPushButton("Duplicate")
+        self.del_extra_hb_btn = QPushButton("[-] Remove")
+        extra_btns.addWidget(self.add_extra_hb_btn)
+        extra_btns.addWidget(self.dup_extra_hb_btn)
+        extra_btns.addWidget(self.del_extra_hb_btn)
+        extra_btns.addStretch()
+        extra_vbox.addLayout(extra_btns)
+
+        self.extra_hb_editor_widget = QWidget()
+        extra_ed_vbox = QVBoxLayout(self.extra_hb_editor_widget)
+        extra_ed_vbox.setContentsMargins(0, 2, 0, 0)
+        extra_ed_vbox.setSpacing(6)
+
+        tag_row = QHBoxLayout()
+        tag_row.addWidget(
+            create_info_label(
+                "Tag:",
+                "Use 'body' or 'attack' to extend engine shapes, or any custom tag for API checks."
+            )
+        )
+        self.extra_tag_combo = QComboBox()
+        self.extra_tag_combo.setEditable(True)
+        for preset in (
+            HitboxType.BODY.value,
+            HitboxType.ATTACK.value,
+            "head",
+            "hurtbox",
+            "shield",
+            "sensor",
+        ):
+            self.extra_tag_combo.addItem(preset)
+        tag_row.addWidget(self.extra_tag_combo, stretch=1)
+        extra_ed_vbox.addLayout(tag_row)
+
+        extra_grid = QGridLayout()
+        extra_grid.setContentsMargins(0, 0, 0, 0)
+        extra_grid.setHorizontalSpacing(10)
+        extra_grid.setVerticalSpacing(6)
+        self.extra_hx_spin = QSpinBox()
+        self.extra_hx_spin.setRange(-999, 999)
+        self.extra_hy_spin = QSpinBox()
+        self.extra_hy_spin.setRange(-999, 999)
+        self.extra_hw_spin = QSpinBox()
+        self.extra_hw_spin.setRange(1, 999)
+        self.extra_hh_spin = QSpinBox()
+        self.extra_hh_spin.setRange(1, 999)
+        extra_grid.addWidget(QLabel("X:"), 0, 0)
+        extra_grid.addWidget(self.extra_hx_spin, 0, 1)
+        extra_grid.addWidget(QLabel("Y:"), 0, 2)
+        extra_grid.addWidget(self.extra_hy_spin, 0, 3)
+        extra_grid.addWidget(QLabel("Width:"), 1, 0)
+        extra_grid.addWidget(self.extra_hw_spin, 1, 1)
+        extra_grid.addWidget(QLabel("Height:"), 1, 2)
+        extra_grid.addWidget(self.extra_hh_spin, 1, 3)
+        extra_grid.setColumnStretch(1, 1)
+        extra_grid.setColumnStretch(3, 1)
+        extra_ed_vbox.addLayout(extra_grid)
+
+        self.extra_hb_editor_widget.setEnabled(False)
+        extra_vbox.addWidget(self.extra_hb_editor_widget)
+        self.section.content_layout.addWidget(self.extra_hitboxes_group)
 
         # --- Group 3: Item Hold Anchor (living entities only) ---
         self.hold_group = QGroupBox("Item Hold Anchor")
@@ -260,12 +347,14 @@ class PhysicsPanel(BasePanel):
         self.overlay_anchor_check.stateChanged.connect(self._on_overlay_toggles_changed)
         self.overlay_attack_check.stateChanged.connect(self._on_overlay_toggles_changed)
         self.overlay_hold_check.stateChanged.connect(self._on_overlay_toggles_changed)
+        self.overlay_extra_check.stateChanged.connect(self._on_overlay_toggles_changed)
 
         self.copy_btn.clicked.connect(self._on_copy)
         self.paste_btn.clicked.connect(self._on_paste)
         
         if self.preview_label is not None:
             self.preview_label.physics_changed.connect(self._on_canvas_dragged)
+            self.preview_label.extra_hitbox_changed.connect(self._on_extra_canvas_dragged)
         self.apply_base_btn.clicked.connect(self._apply_to_base)
         self.hold_check.stateChanged.connect(self._on_hold_check_toggled)
         self.hold_x_spin.valueChanged.connect(self._on_spinbox_changed)
@@ -274,6 +363,16 @@ class PhysicsPanel(BasePanel):
         self.show_range_check.stateChanged.connect(self._on_show_range_toggled)
         self.triggers_input.textChanged.connect(self._on_triggers_changed)
         self.magic_btn.clicked.connect(self._on_magic_propagate)
+
+        self.extra_hitboxes_list.currentRowChanged.connect(self._on_extra_hb_selected)
+        self.add_extra_hb_btn.clicked.connect(self._on_add_extra_hb)
+        self.dup_extra_hb_btn.clicked.connect(self._on_dup_extra_hb)
+        self.del_extra_hb_btn.clicked.connect(self._on_del_extra_hb)
+        self.extra_tag_combo.currentTextChanged.connect(self._on_extra_hb_edited)
+        for spin in (
+            self.extra_hx_spin, self.extra_hy_spin, self.extra_hw_spin, self.extra_hh_spin
+        ):
+            spin.valueChanged.connect(self._on_extra_hb_edited)
         
         for spin in [
             self.ax_spin, self.ay_spin, self.hx_spin, self.hy_spin,
@@ -360,6 +459,7 @@ class PhysicsPanel(BasePanel):
         self.preview_label.show_anchor_overlay = self.overlay_anchor_check.isChecked()
         self.preview_label.show_attack_overlay = self.overlay_attack_check.isChecked()
         self.preview_label.show_hold_overlay = self.overlay_hold_check.isChecked()
+        self.preview_label.show_extra_hitboxes_overlay = self.overlay_extra_check.isChecked()
         self.preview_label.update()
 
     def set_active_animation(self, anim_name: str) -> None:
@@ -490,6 +590,17 @@ class PhysicsPanel(BasePanel):
         self.triggers_input.blockSignals(True)
         self.triggers_input.setText(", ".join(frame_triggers))
         self.triggers_input.blockSignals(False)
+
+        raw_extra_hbs: list[tuple[str, QRect]] = self.controller.manager.get_frame_extra_hitboxes(
+            state, frame_idx, anim_override=state
+        )
+        self._extra_hitboxes = [
+            {"tag": tag, "x": r.x(), "y": r.y(), "w": r.width(), "h": r.height()}
+            for tag, r in raw_extra_hbs
+        ]
+        prev_extra_row: int = self.extra_hitboxes_list.currentRow()
+        self._refresh_extra_hb_list(select_row=prev_extra_row)
+
         if self.preview_label is not None:
             self.preview_label.attack_range = (
                 self.controller.manager.attack_range if is_living else 0
@@ -500,8 +611,135 @@ class PhysicsPanel(BasePanel):
                 hold_anchor=QPoint(hold_x, hold_y) if is_living else None,
                 has_hold_point=has_hold if is_living else False,
                 is_attack_frame=is_attack if is_living else False,
+                extra_hitboxes=self._extra_qrect_tuples(),
+                selected_extra_index=self.extra_hitboxes_list.currentRow(),
             )
         self._is_loading = False
+
+    def _extra_qrect_tuples(self) -> list[tuple[str, QRect]]:
+        return [
+            (e["tag"], QRect(e["x"], e["y"], e["w"], e["h"]))
+            for e in self._extra_hitboxes
+        ]
+
+    def _refresh_extra_hb_list(self, select_row: int = -1) -> None:
+        self.extra_hitboxes_list.blockSignals(True)
+        self.extra_hitboxes_list.clear()
+        for entry in self._extra_hitboxes:
+            self.extra_hitboxes_list.addItem(
+                f"[{entry['tag']}]  x={entry['x']}, y={entry['y']}, w={entry['w']}, h={entry['h']}"
+            )
+        target_row: int = -1
+        if self._extra_hitboxes:
+            target_row = max(0, min(select_row, len(self._extra_hitboxes) - 1)) if select_row >= 0 else 0
+            self.extra_hitboxes_list.setCurrentRow(target_row)
+        self.extra_hitboxes_list.blockSignals(False)
+        self._populate_extra_hb_editor(target_row)
+
+    def _populate_extra_hb_editor(self, row: int) -> None:
+        has_sel: bool = 0 <= row < len(self._extra_hitboxes)
+        self.extra_hb_editor_widget.setEnabled(has_sel)
+        self.dup_extra_hb_btn.setEnabled(has_sel)
+        self.del_extra_hb_btn.setEnabled(has_sel)
+        if not has_sel:
+            return
+        entry = self._extra_hitboxes[row]
+        self.extra_tag_combo.blockSignals(True)
+        self.extra_tag_combo.setCurrentText(entry["tag"])
+        self.extra_tag_combo.blockSignals(False)
+        for spin, key in (
+            (self.extra_hx_spin, "x"),
+            (self.extra_hy_spin, "y"),
+            (self.extra_hw_spin, "w"),
+            (self.extra_hh_spin, "h"),
+        ):
+            spin.blockSignals(True)
+            spin.setValue(int(entry[key]))
+            spin.blockSignals(False)
+
+    def _sync_extra_overlay(self) -> None:
+        if self.preview_label is None:
+            return
+        self.preview_label.extra_hitboxes = self._extra_qrect_tuples()
+        self.preview_label.selected_extra_hitbox_index = self.extra_hitboxes_list.currentRow()
+        self.preview_label.update()
+
+    def _on_extra_hb_selected(self, row: int) -> None:
+        self._populate_extra_hb_editor(row)
+        self._sync_extra_overlay()
+
+    def _on_add_extra_hb(self) -> None:
+        new_entry: dict[str, Any] = {
+            "tag": HitboxType.BODY.value,
+            "x": self.hx_spin.value(),
+            "y": self.hy_spin.value(),
+            "w": max(10, self.hw_spin.value() // 2),
+            "h": max(10, self.hh_spin.value() // 2),
+        }
+        self._extra_hitboxes.append(new_entry)
+        self._refresh_extra_hb_list(select_row=len(self._extra_hitboxes) - 1)
+        self._save_to_override()
+        self._sync_extra_overlay()
+
+    def _on_dup_extra_hb(self) -> None:
+        row: int = self.extra_hitboxes_list.currentRow()
+        if not (0 <= row < len(self._extra_hitboxes)):
+            return
+        src: dict[str, Any] = self._extra_hitboxes[row]
+        self._extra_hitboxes.append({
+            "tag": src["tag"],
+            "x": src["x"] + 4,
+            "y": src["y"] + 4,
+            "w": src["w"],
+            "h": src["h"],
+        })
+        self._refresh_extra_hb_list(select_row=len(self._extra_hitboxes) - 1)
+        self._save_to_override()
+        self._sync_extra_overlay()
+
+    def _on_del_extra_hb(self) -> None:
+        row: int = self.extra_hitboxes_list.currentRow()
+        if not (0 <= row < len(self._extra_hitboxes)):
+            return
+        self._extra_hitboxes.pop(row)
+        self._refresh_extra_hb_list(select_row=min(row, len(self._extra_hitboxes) - 1))
+        self._save_to_override()
+        self._sync_extra_overlay()
+
+    def _on_extra_hb_edited(self, *_) -> None:
+        if self._is_loading:
+            return
+        row: int = self.extra_hitboxes_list.currentRow()
+        if not (0 <= row < len(self._extra_hitboxes)):
+            return
+        tag: str = normalize_hitbox_tag(self.extra_tag_combo.currentText())
+        entry: dict[str, Any] = {
+            "tag": tag,
+            "x": self.extra_hx_spin.value(),
+            "y": self.extra_hy_spin.value(),
+            "w": self.extra_hw_spin.value(),
+            "h": self.extra_hh_spin.value(),
+        }
+        self._extra_hitboxes[row] = entry
+        item = self.extra_hitboxes_list.item(row)
+        if item is not None:
+            item.setText(
+                f"[{entry['tag']}]  x={entry['x']}, y={entry['y']}, w={entry['w']}, h={entry['h']}"
+            )
+        self._save_to_override()
+        self._sync_extra_overlay()
+
+    def _on_extra_canvas_dragged(self, idx: int, rect: QRect) -> None:
+        if not (0 <= idx < len(self._extra_hitboxes)):
+            return
+        self._is_loading = True
+        self._extra_hitboxes[idx]["x"] = rect.x()
+        self._extra_hitboxes[idx]["y"] = rect.y()
+        self._extra_hitboxes[idx]["w"] = rect.width()
+        self._extra_hitboxes[idx]["h"] = rect.height()
+        self._refresh_extra_hb_list(select_row=idx)
+        self._is_loading = False
+        self._save_to_override()
 
     def _on_canvas_dragged(
         self,
@@ -585,6 +823,7 @@ class PhysicsPanel(BasePanel):
                 static_meta.has_hold_point = has_hold
                 static_meta.hold_x = hold_x
                 static_meta.hold_y = hold_y
+                static_meta.extra_hitboxes = normalize_extra_hitboxes(self._extra_hitboxes)
                 static_meta.frame_overrides.clear()
             self.controller.manager._static_physics_cache = None
             return
@@ -628,6 +867,8 @@ class PhysicsPanel(BasePanel):
         triggers: list[str] = normalize_frame_triggers(self.triggers_input.text())
         if triggers:
             override_dict["triggers"] = triggers
+        if self._extra_hitboxes or meta.extra_hitboxes:
+            override_dict["extra_hitboxes"] = normalize_extra_hitboxes(self._extra_hitboxes)
 
         meta.frame_overrides[frame_key] = override_dict
 
@@ -658,6 +899,7 @@ class PhysicsPanel(BasePanel):
                 static_meta.has_hold_point = has_hold
                 static_meta.hold_x = hold_x
                 static_meta.hold_y = hold_y
+                static_meta.extra_hitboxes = normalize_extra_hitboxes(self._extra_hitboxes)
                 static_meta.frame_overrides.clear()
             self.controller.manager._static_physics_cache = None
             self.load_data()
@@ -679,6 +921,7 @@ class PhysicsPanel(BasePanel):
             meta.has_hold_point = self.hold_check.isChecked()
             meta.hold_x = self.hold_x_spin.value()
             meta.hold_y = self.hold_y_spin.value()
+        meta.extra_hitboxes = normalize_extra_hitboxes(self._extra_hitboxes)
         preserved_triggers: dict[str, list[str]] = {
             k: normalize_frame_triggers(ov.get("triggers"))
             for k, ov in meta.frame_overrides.items()
@@ -707,6 +950,7 @@ class PhysicsPanel(BasePanel):
             "hold_x": self.hold_x_spin.value(),
             "hold_y": self.hold_y_spin.value(),
             "triggers": self.triggers_input.text(),
+            "extra_hitboxes": deepcopy(self._extra_hitboxes),
         }
         self.paste_btn.setEnabled(True)
 
@@ -729,6 +973,11 @@ class PhysicsPanel(BasePanel):
             self.hold_y_spin.setValue(self._copied_physics["hold_y"])
         if "triggers" in self._copied_physics:
             self.triggers_input.setText(self._copied_physics["triggers"])
+        if "extra_hitboxes" in self._copied_physics:
+            self._extra_hitboxes = deepcopy(self._copied_physics["extra_hitboxes"])
+            self._refresh_extra_hb_list(select_row=0 if self._extra_hitboxes else -1)
+            self._save_to_override()
+            self._sync_extra_overlay()
         self._update_hold_anchor_visibility()
         self._update_attack_hitbox_visibility()
     

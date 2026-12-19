@@ -2,12 +2,13 @@ from __future__ import annotations
 
 import importlib
 import json, re, sys
+from copy import deepcopy
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from ..config_schema import ModConfig
 from ..constants import (
-    AnimationMeta, EntityState, EntityType, ItemState, StructureState,
+    AnimationMeta, EntityState, EntityType, HitboxType, ItemState, StructureState,
 )
 
 if TYPE_CHECKING:
@@ -36,7 +37,13 @@ def parse_animations(
             meta_dict["end_frame"] = max(0, meta_dict.pop("frames") - 1)
         # Remove any unwanted legacy fields before initializing AnimationMeta
         filtered: dict[str, Any] = {k: v for k, v in meta_dict.items() if k in clean_keys}
-        animations[str(anim_key)] = AnimationMeta(**filtered)
+        meta = AnimationMeta(**filtered)
+        if meta.extra_hitboxes:
+            meta.extra_hitboxes = normalize_extra_hitboxes(meta.extra_hitboxes)
+        for ov in meta.frame_overrides.values():
+            if "extra_hitboxes" in ov:
+                ov["extra_hitboxes"] = normalize_extra_hitboxes(ov["extra_hitboxes"])
+        animations[str(anim_key)] = meta
 
     return animations
 
@@ -76,6 +83,37 @@ def normalize_frame_triggers(raw_triggers: Any) -> list[str]:
         if cleaned and cleaned not in seen:
             seen.add(cleaned)
             result.append(cleaned)
+    return result
+
+
+def normalize_hitbox_tag(raw: Any) -> str:
+    """Normalizes a hitbox type tag to a non-empty lowercase string."""
+    tag: str = str(raw or "").strip().lower()
+    return tag or HitboxType.BODY.value
+
+
+def normalize_extra_hitboxes(raw: Any) -> list[dict[str, Any]]:
+    """Validates and normalizes a list of extra/tagged hitbox dictionaries."""
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, Any]] = []
+    for entry in raw:
+        if not isinstance(entry, dict):
+            continue
+        try:
+            w: int = int(entry.get("w", 0))
+            h: int = int(entry.get("h", 0))
+            if w <= 0 or h <= 0:
+                continue
+            result.append({
+                "tag": normalize_hitbox_tag(entry.get("tag", HitboxType.BODY.value)),
+                "x": int(entry.get("x", 0)),
+                "y": int(entry.get("y", 0)),
+                "w": w,
+                "h": h,
+            })
+        except (TypeError, ValueError):
+            continue
     return result
 
 
@@ -157,6 +195,8 @@ def resolve_animation_meta(
             fallback.hitbox_y = int(ov0.get("hitbox_y", ref_meta.hitbox_y))
             fallback.hitbox_w = int(ov0.get("hitbox_w", ref_meta.hitbox_w))
             fallback.hitbox_h = int(ov0.get("hitbox_h", ref_meta.hitbox_h))
+        if ref_meta.extra_hitboxes:
+            fallback.extra_hitboxes = deepcopy(ref_meta.extra_hitboxes)
     return fallback
 
 
@@ -216,6 +256,33 @@ def generate_animations_enum(mod_path: Path, animations: dict[str, AnimationMeta
             member = _to_enum_member_name(trig_name, used_triggers)
             escaped = trig_name.replace("\\", "\\\\").replace('"', '\\"')
             lines.append(f'    {member} = "{escaped}"')
+
+    hitbox_tags: list[str] = [HitboxType.BODY.value, HitboxType.ATTACK.value]
+    seen_hb_tags: set[str] = set(hitbox_tags)
+    for meta in animations.values():
+        for entry in meta.extra_hitboxes:
+            tag: str = str(entry.get("tag", "")).strip().lower()
+            if tag and tag not in seen_hb_tags:
+                seen_hb_tags.add(tag)
+                hitbox_tags.append(tag)
+        for frame_ov in meta.frame_overrides.values():
+            if not isinstance(frame_ov, dict):
+                continue
+            ov_list = frame_ov.get("extra_hitboxes")
+            if not isinstance(ov_list, list): continue
+            for entry in ov_list:
+                if not isinstance(entry, dict): continue
+                tag: str = str(entry.get("tag", "")).strip().lower()
+                if tag and tag not in seen_hb_tags:
+                    seen_hb_tags.add(tag)
+                    hitbox_tags.append(tag)
+
+    lines.extend(["", "", "class Hitboxes(StrEnum):"])
+    used_hb_members: set[str] = set()
+    for hb_tag in hitbox_tags:
+        member = _to_enum_member_name(hb_tag, used_hb_members)
+        escaped = hb_tag.replace("\\", "\\\\").replace('"', '\\"')
+        lines.append(f'    {member} = "{escaped}"')
 
     lines.append("")
     (mod_path / "animations.py").write_text("\n".join(lines), encoding="utf-8")
@@ -342,6 +409,8 @@ def ensure_fallback_animations(
             fallback_meta.computed_w = base_meta.computed_w
             fallback_meta.computed_h = base_meta.computed_h
             fallback_meta.base_h = base_meta.base_h
+            if base_meta.extra_hitboxes:
+                fallback_meta.extra_hitboxes = deepcopy(base_meta.extra_hitboxes)
         animations[key_str] = fallback_meta
 
 
@@ -372,6 +441,7 @@ def sync_static_physics(animations: dict[str, AnimationMeta]) -> None:
         meta.has_hold_point = base_meta.has_hold_point
         meta.hold_x = base_meta.hold_x
         meta.hold_y = base_meta.hold_y
+        meta.extra_hitboxes = deepcopy(base_meta.extra_hitboxes)
         meta.frame_overrides.clear()
 
 

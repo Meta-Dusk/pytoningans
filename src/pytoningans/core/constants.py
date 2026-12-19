@@ -77,6 +77,11 @@ class BehaviorType(StrEnum):
     HOSTILE = "hostile"
     BERSERK = "berserk"
 
+@unique
+class HitboxType(StrEnum):
+    BODY = "body"
+    ATTACK = "attack"
+
 type StateName = Union[str, EntityState, StructureState, ItemState]
 type AnimationName = Union[str, StrEnum]
 
@@ -127,6 +132,12 @@ class AnimationMeta:
     
     frame_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     """Dictionary mapping string frame indices (for JSON) to override data dicts"""
+
+    extra_hitboxes: list[dict[str, Any]] = field(default_factory=list)
+    """
+    Additional compound ('body'/'attack') or
+    custom tagged hitboxes: `{tag, x, y, w, h}`
+    """
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class AppConfig:

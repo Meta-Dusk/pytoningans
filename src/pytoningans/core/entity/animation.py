@@ -357,6 +357,47 @@ class AnimationSystem(QObject):
                 )
         self.entity.current_attack_hitbox = atk_rect
 
+        # Additional / Tagged Hitboxes transformation
+        raw_extras: list[tuple[str, QRect]] = (
+            self.entity.mod_manager.get_frame_extra_hitboxes(
+                self.entity.state, self.current_frame,
+                anim_override=self.animation_override
+            )
+        )
+        transformed_extras: list[tuple[str, QRect]] = []
+        for ex_tag, ex_rect in raw_extras:
+            if ex_rect.width() <= 0 or ex_rect.height() <= 0:
+                continue
+            ex_cx: float = ex_rect.x() + ex_rect.width() / 2.0
+            ex_cy: float = ex_rect.y() + ex_rect.height() / 2.0
+            mapped_ex_c: QPointF = transform.map(QPointF(ex_cx, ex_cy))
+            final_ex_cx: float = mapped_ex_c.x() - mapped_rect.x()
+            final_ex_cy: float = mapped_ex_c.y() - mapped_rect.y()
+            if is_flying_pitch or raw_angle == 0:
+                out_rect = QRect(
+                    int(round(final_ex_cx - ex_rect.width() / 2.0)),
+                    int(round(final_ex_cy - ex_rect.height() / 2.0)),
+                    ex_rect.width(),
+                    ex_rect.height(),
+                )
+            else:
+                mapped_ex: QRect = transform.mapRect(ex_rect)
+                out_rect = QRect(
+                    mapped_ex.x() - mapped_rect.x(),
+                    mapped_ex.y() - mapped_rect.y(),
+                    mapped_ex.width(),
+                    mapped_ex.height(),
+                )
+            if scale != 1.0:
+                out_rect = QRect(
+                    int(round(out_rect.x() * scale)),
+                    int(round(out_rect.y() * scale)),
+                    int(round(out_rect.width() * scale)),
+                    int(round(out_rect.height() * scale)),
+                )
+            transformed_extras.append((ex_tag, out_rect))
+        self.entity.current_extra_hitboxes = transformed_extras
+
         # Item Hold Anchor Extraction and Transformation
         raw_hold: Optional[QPoint] = self.entity.mod_manager.get_frame_hold_point(
             self.entity.state, self.current_frame, anim_override=self.animation_override

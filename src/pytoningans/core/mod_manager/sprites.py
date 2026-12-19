@@ -267,6 +267,17 @@ def resize_sprite_sheet(
             meta.hold_x = _scale_coord(meta.hold_x, sx)
             meta.hold_y = _scale_coord(meta.hold_y, sy)
 
+            for entry in meta.extra_hitboxes:
+                if not isinstance(entry, dict): continue
+                if "x" in entry:
+                    entry["x"] = _scale_coord(int(entry["x"]), sx)
+                if "y" in entry:
+                    entry["y"] = _scale_coord(int(entry["y"]), sy)
+                if "w" in entry:
+                    entry["w"] = _scale_dim(int(entry["w"]), sx)
+                if "h" in entry:
+                    entry["h"] = _scale_dim(int(entry["h"]), sy)
+
             for ov in meta.frame_overrides.values():
                 if not isinstance(ov, dict):
                     continue
@@ -282,6 +293,18 @@ def resize_sprite_sheet(
                 for key in ("hitbox_h", "attack_h"):
                     if key in ov:
                         ov[key] = _scale_dim(int(ov[key]), sy)
+                ov_extras = ov.get("extra_hitboxes")
+                if not isinstance(ov_extras, list): continue
+                for entry in ov_extras:
+                    if not isinstance(entry, dict): continue
+                    if "x" in entry:
+                        entry["x"] = _scale_coord(int(entry["x"]), sx)
+                    if "y" in entry:
+                        entry["y"] = _scale_coord(int(entry["y"]), sy)
+                    if "w" in entry:
+                        entry["w"] = _scale_dim(int(entry["w"]), sx)
+                    if "h" in entry:
+                        entry["h"] = _scale_dim(int(entry["h"]), sy)
 
     clear_shared_cache()
     return True, scaled_pixmap

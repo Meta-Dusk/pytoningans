@@ -5,17 +5,38 @@ from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QBrush, QColor, QPainter, QPen
 from PySide6.QtWidgets import QGraphicsItem
 
+from ...constants import HitboxType
+
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
     from PySide6.QtWidgets import QStyleOptionGraphicsItem, QWidget
     from ...entity import BaseEntity
 
 
+_CUSTOM_HITBOX_PALETTE: tuple[str, ...] = (
+    "#38bdf8",
+    "#c084fc",
+    "#f59e0b",
+    "#ec4899",
+    "#14b8a6",
+)
+
+
+def _color_for_extra_tag(tag: str) -> QColor:
+    if tag == HitboxType.BODY:
+        return QColor(34, 197, 94)
+    if tag == HitboxType.ATTACK:
+        return QColor(239, 68, 68)
+    idx: int = sum(ord(ch) for ch in tag) % len(_CUSTOM_HITBOX_PALETTE)
+    return QColor(_CUSTOM_HITBOX_PALETTE[idx])
+
+
 class DebugHitboxOverlayItem(QGraphicsItem):
     """
     Renders visual debug overlays directly over an entity in scene coordinates:
-    - Physics collision hitbox (green rectangle)
-    - Attack hitbox if present (red rectangle)
+    - Physics collision hitbox (green rectangle) and extra body boxes (green dashed)
+    - Attack hitbox if present (red rectangle) and extra attack boxes (red dashed)
+    - Custom tagged hitboxes (palette-colored dashed rectangles with tag label)
     - Aggro / attack range (red dashed circle)
     Zero overhead when hidden or not active.
     """
@@ -42,6 +63,10 @@ class DebugHitboxOverlayItem(QGraphicsItem):
             atk_hb: QRect = self.entity.current_attack_hitbox
             if atk_hb.width() > 0 and atk_hb.height() > 0:
                 rects.append(QRectF(atk_hb))
+
+            for _, ex_rect in self.entity.current_extra_hitboxes:
+                if ex_rect.width() > 0 and ex_rect.height() > 0:
+                    rects.append(QRectF(ex_rect).adjusted(0.0, -14.0, 24.0, 0.0))
 
         if self.show_attack_range:
             mod_manager = self.entity.mod_manager
@@ -89,7 +114,7 @@ class DebugHitboxOverlayItem(QGraphicsItem):
                 painter.setBrush(range_brush)
                 painter.drawEllipse(center, range_radius, range_radius)
 
-        # Physics and Attack Hitboxes
+        # Physics, Attack, and Extra/Tagged Hitboxes
         if self.show_hitboxes:
             # Physics Collision Hitbox (Green)
             hitbox: QRect = self.entity.current_hitbox
@@ -108,6 +133,20 @@ class DebugHitboxOverlayItem(QGraphicsItem):
                 painter.setPen(atk_hb_pen)
                 painter.setBrush(atk_hb_brush)
                 painter.drawRect(atk_hb)
+
+            # Additional / Tagged Hitboxes
+            for ex_tag, ex_rect in self.entity.current_extra_hitboxes:
+                if ex_rect.width() <= 0 or ex_rect.height() <= 0:
+                    continue
+                base_col: QColor = _color_for_extra_tag(ex_tag)
+                pen_col = QColor(base_col.red(), base_col.green(), base_col.blue(), 220)
+                fill_col = QColor(base_col.red(), base_col.green(), base_col.blue(), 42)
+                painter.setPen(QPen(pen_col, 1.4, Qt.PenStyle.DashLine))
+                painter.setBrush(QBrush(fill_col))
+                painter.drawRect(ex_rect)
+                if ex_tag not in (HitboxType.BODY, HitboxType.ATTACK):
+                    painter.setPen(pen_col)
+                    painter.drawText(ex_rect.x() + 2, ex_rect.y() - 3, ex_tag)
 
         painter.restore()
 

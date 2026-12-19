@@ -66,6 +66,12 @@ class UserProfile:
         return provider.capitalize()
 
 
+# Session lifetime policy (seconds)
+INACTIVITY_TIMEOUT_SECONDS: int = 7 * 86400        # 7 days without activity
+DEFAULT_MAX_SESSION_SECONDS: int = 14 * 86400      # 14-day hard cap (default)
+REMEMBER_ME_MAX_SESSION_SECONDS: int = 30 * 86400  # 30-day hard cap ("Keep me signed in")
+
+
 @dataclass(slots=True, kw_only=True)
 class AuthSession:
     """Represents persistent session tokens and user state."""
@@ -73,3 +79,7 @@ class AuthSession:
     refresh_token: str
     user: UserProfile
     expires_at: float = 0.0
+    signed_in_at: float = 0.0
+    last_active_at: float = 0.0
+    session_expires_at: float = 0.0
+    remember_me: bool = False

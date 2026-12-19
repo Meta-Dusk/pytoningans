@@ -13,7 +13,7 @@ from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QSize
 from PySide6.QtWidgets import (
-    QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
+    QCheckBox, QDialog, QVBoxLayout, QHBoxLayout, QLabel, QLineEdit,
     QPushButton, QTabWidget, QWidget, QMessageBox, QFrame, QInputDialog
 )
 
@@ -107,6 +107,13 @@ class AuthDialog(QDialog):
         self.si_password_input.setEchoMode(QLineEdit.EchoMode.Password)
         self.si_password_input.setPlaceholderText("••••••••")
         si_layout.addWidget(self.si_password_input)
+
+        self.si_remember_check = QCheckBox("Keep me signed in (30 days)")
+        self.si_remember_check.setToolTip(
+            "When unchecked, sessions expire after 7 days of inactivity (14 days max).\n"
+            "When checked, stay signed in for up to 30 days before signing in again."
+        )
+        si_layout.addWidget(self.si_remember_check)
 
         self.si_status_lbl = QLabel("")
         self.si_status_lbl.setStyleSheet("color: #f38ba8; font-size: 11px;")
@@ -267,7 +274,14 @@ class AuthDialog(QDialog):
         self.si_submit_btn.setEnabled(False)
         self.si_submit_btn.setText("Signing In...")
 
-        self._auth_worker = AuthWorker(self.auth, "signin", email, pwd, parent=self)
+        self._auth_worker = AuthWorker(
+            self.auth,
+            "signin",
+            email,
+            pwd,
+            remember_me=self.si_remember_check.isChecked(),
+            parent=self,
+        )
         self._auth_worker.auth_completed.connect(self._on_auth_completed)
         self._auth_worker.start()
 
@@ -321,14 +335,18 @@ class AuthDialog(QDialog):
 
 
     def _on_github_clicked(self) -> None:
-        success, msg = self.auth.start_github_oauth()
+        success, msg = self.auth.start_github_oauth(
+            remember_me=self.si_remember_check.isChecked()
+        )
         if success:
             QMessageBox.information(self, "Browser Sign-In", msg)
         else:
             QMessageBox.warning(self, "OAuth Error", msg)
 
     def _on_google_clicked(self) -> None:
-        success, msg = self.auth.start_google_oauth()
+        success, msg = self.auth.start_google_oauth(
+            remember_me=self.si_remember_check.isChecked()
+        )
         if success:
             QMessageBox.information(self, "Browser Sign-In", msg)
         else:
@@ -370,7 +388,9 @@ class AuthDialog(QDialog):
 
         badges_str: str = " ".join([f"[{b}]" for b in user.badges])
         badge_suffix: str = f" • {badges_str}" if badges_str else ""
-        self.banner_sub_lbl.setText(f"{user.email}{badge_suffix}")
+        expiry_summary: Optional[str] = self.auth.get_session_expiry_summary()
+        expiry_suffix: str = f"\n{expiry_summary}" if expiry_summary else ""
+        self.banner_sub_lbl.setText(f"{user.email}{badge_suffix}{expiry_suffix}")
 
         if "github" in user.providers or user.primary_provider == "github":
             gh_user: str = user.github_username or user.username

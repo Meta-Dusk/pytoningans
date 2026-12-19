@@ -54,7 +54,7 @@ class AuthSignInMixin(BaseAuthMixin):
     # ------------------------------------------------------------------
 
     def sign_in_with_password(
-        self, email: str, password: str
+        self, email: str, password: str, *, remember_me: bool = False
     ) -> tuple[bool, str, Optional[UserProfile]]:
         """Signs in with email and password via Supabase Auth REST, or local offline account."""
         email = email.strip()
@@ -108,14 +108,13 @@ class AuthSignInMixin(BaseAuthMixin):
                     is_developer=is_dev,
                     badges=badges,
                 )
-                manager._store.current_session = AuthSession(
+                manager._create_cloud_session(
                     access_token=response_data.get("access_token", ""),
                     refresh_token=response_data.get("refresh_token", ""),
                     user=user,
-                    expires_at=time.time() + response_data.get("expires_in", 3600),
+                    expires_in=int(response_data.get("expires_in", 3600)),
+                    remember_me=remember_me,
                 )
-                manager._store.save()
-                manager.auth_state_changed.emit(user)
                 return True, f"Welcome back, {username}!", user
         except urllib.error.HTTPError as e:
             return False, f"Sign in failed: {_parse_http_error(e)}", None
@@ -123,7 +122,7 @@ class AuthSignInMixin(BaseAuthMixin):
             return False, f"Connection error: {e}", None
 
     def sign_up(
-        self, email: str, password: str, username: str
+        self, email: str, password: str, username: str, *, remember_me: bool = False
     ) -> tuple[bool, str, Optional[UserProfile]]:
         """Registers a new creator account with email, password, and chosen username."""
         email = email.strip()
@@ -186,14 +185,13 @@ class AuthSignInMixin(BaseAuthMixin):
 
                 # Supabase may return a session immediately or require email confirmation
                 if "access_token" in response_data:
-                    manager._store.current_session = AuthSession(
+                    manager._create_cloud_session(
                         access_token=response_data.get("access_token", ""),
                         refresh_token=response_data.get("refresh_token", ""),
                         user=user,
-                        expires_at=time.time() + response_data.get("expires_in", 3600),
+                        expires_in=int(response_data.get("expires_in", 3600)),
+                        remember_me=remember_me,
                     )
-                    manager._store.save()
-                    manager.auth_state_changed.emit(user)
                     return True, f"Account '{confirmed_username}' registered and signed in!", user
                 else:
                     return True, "Registration successful! Please check your email for confirmation.", user

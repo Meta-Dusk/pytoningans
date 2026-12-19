@@ -74,7 +74,13 @@ class ModBrowserDialog(QDialog):
         self._setup_ui()
         
         self.auth.auth_state_changed.connect(self._update_auth_ui)
+        self.auth.session_expired.connect(self._on_session_expired)
+        self.auth.check_session_validity()
         self._update_auth_ui(self.auth.current_user)
+        if self.auth._store.last_expiry_reason:
+            expiry_notice: str = self.auth._store.last_expiry_reason
+            self.auth._store.last_expiry_reason = None
+            QMessageBox.information(self, "Session Expired", expiry_notice)
         
         self.settings_manager.settings_changed.connect(self._update_debug_visibility)
         
@@ -235,6 +241,12 @@ class ModBrowserDialog(QDialog):
 
         # Resize grip
         self.grip = CustomSizeGrip(self); self.grip.setFixedSize(16, 16)
+
+    def _on_session_expired(self, reason: str) -> None:
+        self._update_auth_ui(None)
+        if self.isVisible():
+            self.auth._store.last_expiry_reason = None
+            QMessageBox.information(self, "Session Expired", reason)
 
     def _update_auth_ui(self, user: Optional[UserProfile]) -> None:
         """Updates the top bar account badge according to the current session."""

@@ -6,15 +6,21 @@ into a single, unified authentication manager for the mod browser.
 """
 from __future__ import annotations
 
-import threading
+import threading, time
 import urllib.request
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QObject, Signal
 
 from .config import AuthConfig
-from .session import AuthSessionStore
-from .models import UserProfile
+from .session import AuthSessionStore, is_local_session
+from .models import (
+    AuthSession,
+    DEFAULT_MAX_SESSION_SECONDS,
+    INACTIVITY_TIMEOUT_SECONDS,
+    REMEMBER_ME_MAX_SESSION_SECONDS,
+    UserProfile,
+)
 from .profile import AuthProfileMixin
 from .sign_in import AuthSignInMixin
 from .oauth import AuthOAuthMixin
@@ -39,12 +45,15 @@ class AuthManager(QObject, AuthProfileMixin, AuthSignInMixin, AuthOAuthMixin):
     auth_state_changed = Signal(object)
     """Emits Optional[UserProfile] — None on sign-out."""
 
+    session_expired = Signal(str)
+    """Emits human-readable reason when a cloud session expires or is revoked."""
+
     _instance: Optional[AuthManager] = None
 
     def __init__(self) -> None:
         super().__init__()
         self._config = AuthConfig()
-        self._store = AuthSessionStore(self._config)
+        self._store = AuthSessionStore(self._config, on_expired=self._handle_session_expired)
         self._oauth_server: Optional[OAuthCallbackServer] = None
         self._oauth_thread: Optional[threading.Thread] = None
             
@@ -133,6 +142,80 @@ class AuthManager(QObject, AuthProfileMixin, AuthSignInMixin, AuthOAuthMixin):
     # Session delegation (backward-compatible surface)
     # ------------------------------------------------------------------
     
+    def _handle_session_expired(self, reason: str) -> None:
+        self.auth_state_changed.emit(None)
+        self.session_expired.emit(reason)
+
+    def _create_cloud_session(
+        self,
+        access_token: str,
+        refresh_token: str,
+        user: UserProfile,
+        expires_in: int = 3600,
+        *,
+        remember_me: bool = False,
+    ) -> AuthSession:
+        """
+        Creates and persists a cloud AuthSession with inactivity & hard-cap deadlines.
+        """
+        now: float = time.time()
+        max_ttl: int = (
+            REMEMBER_ME_MAX_SESSION_SECONDS if remember_me else DEFAULT_MAX_SESSION_SECONDS
+        )
+        session = AuthSession(
+            access_token=access_token,
+            refresh_token=refresh_token,
+            user=user,
+            expires_at=now + int(expires_in),
+            signed_in_at=now,
+            last_active_at=now,
+            session_expires_at=now + max_ttl,
+            remember_me=bool(remember_me),
+        )
+        self._store.last_expiry_reason = None
+        self._store.current_session = session
+        self._store.save()
+        self.auth_state_changed.emit(user)
+        return session
+
+    def check_session_validity(self) -> bool:
+        """Evaluates local expiry policy immediately, expiring stale sessions cleanly."""
+        is_expired, reason = self._store.check_session_expiry()
+        if is_expired:
+            self._store._expire_session(
+                reason or "Your session has expired. Please sign in again."
+            )
+            return False
+        return self.is_authenticated
+
+    def get_session_expiry_summary(self) -> Optional[str]:
+        """Returns a concise human-readable remaining lifetime string for cloud sessions."""
+        session: Optional[AuthSession] = self._store.current_session
+        if session is None or is_local_session(session):
+            return None
+        now: float = time.time()
+        if session.remember_me:
+            remaining: float = max(0.0, session.session_expires_at - now)
+            label = "Keep signed in"
+        else:
+            hard_rem: float = (
+                session.session_expires_at - now
+                if session.session_expires_at > 0 else
+                float(INACTIVITY_TIMEOUT_SECONDS)
+            )
+            inact_rem: float = (
+                (session.last_active_at + INACTIVITY_TIMEOUT_SECONDS) - now
+                if session.last_active_at > 0 else
+                float(INACTIVITY_TIMEOUT_SECONDS)
+            )
+            remaining = max(0.0, min(hard_rem, inact_rem))
+            label = "Expires on inactivity"
+        days: int = int(remaining // 86400)
+        hours: int = int((remaining % 86400) // 3600)
+        if days > 0:
+            return f"{label}: {days}d {hours}h remaining"
+        return f"{label}: {max(1, hours)}h remaining"
+
     def _on_refresh(self) -> None:
         self.refresh_session()
 
@@ -142,6 +225,7 @@ class AuthManager(QObject, AuthProfileMixin, AuthSignInMixin, AuthOAuthMixin):
 
     def ensure_valid_session(self) -> bool:
         """
-        Ensures the session token is valid (proactive refresh). Delegates to AuthSessionStore.
+        Ensures the session token is valid
+        (checks expiry, records activity, refreshes JWT).
         """
         return self._store.ensure_valid()

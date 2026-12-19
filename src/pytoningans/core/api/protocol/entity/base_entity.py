@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from ...components import IComponent
     from ...modpack import BaseModPack
     from ..core import IWorld, IModInfo
-    from ...types import AnimationName, ColorType, IRect, Pos2D, StateName
+    from ...types import AnimationName, ColorType, IRect, Pos2D, Rect2D, StateName
 
 
 @runtime_checkable
@@ -175,6 +175,30 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     def sceneBoundingRect(self) -> IRect:
         """Returns the absolute scene bounding box of the entity."""
+        ...
+
+    def get_hitboxes(
+        self, tag: Optional[str] = None, *, world: bool = True
+    ) -> list[Rect2D]:
+        """Returns hitboxes matching `tag` ('body', 'attack', or custom tag), or all when None."""
+        ...
+
+    def get_hitbox_tags(self) -> set[str]:
+        """Returns all active hitbox tags on this entity."""
+        ...
+
+    def check_hitbox_collision(
+        self,
+        other: IBaseEntity,
+        *,
+        my_tag: Optional[str] = "body",
+        other_tag: Optional[str] = "body",
+    ) -> bool:
+        """Checks whether any hitbox of `my_tag` overlaps any hitbox of `other_tag` on `other`."""
+        ...
+
+    def get_colliding_hitbox_tags(self, other: IBaseEntity) -> list[tuple[str, str]]:
+        """Returns deduplicated `(my_tag, other_tag)` pairs currently overlapping."""
         ...
 
     def move_window(self, win: IRect, dx: int, dy: int) -> bool:

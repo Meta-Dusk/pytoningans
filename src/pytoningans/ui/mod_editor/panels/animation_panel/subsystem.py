@@ -481,12 +481,16 @@ class AnimationSubsystem(BasePanel):
                     ov.get("attack_w", 0), ov.get("attack_h", 0),
                 )
 
+        extra_hbs = self.controller.manager.get_frame_extra_hitboxes(
+            state, frame_idx, anim_override=state
+        )
         self.preview_label.attack_range = self.controller.manager.attack_range
         self.preview_label.update_physics_overlay(
             anchor, hitbox, atk_hitbox,
             hold_anchor=hold_pt,
             has_hold_point=hold_pt is not None,
             is_attack_frame=is_attack,
+            extra_hitboxes=extra_hbs,
         )
         
         if self.preview_label.show_crop:

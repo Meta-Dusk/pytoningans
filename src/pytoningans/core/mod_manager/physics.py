@@ -4,12 +4,13 @@ from typing import TYPE_CHECKING, Optional, Any
 from PySide6.QtCore import QPoint, QRect
 
 from ..constants import EntityType, ItemState
-from .config_io import resolve_animation_meta
+from .config_io import normalize_extra_hitboxes, resolve_animation_meta
 
 if TYPE_CHECKING:
     from ..constants import AnimationMeta
 
 
+# TODO: Remove entity_type parameter if can't be used in any way
 def get_frame_physics(
     animations: dict[str, AnimationMeta],
     state: str,
@@ -31,10 +32,10 @@ def get_frame_physics(
     if is_static:
         if anim_meta is None:
             anim_meta = (
-                animations.get(ItemState.IDLE)
-                or animations.get("idle")
-                or animations.get("default")
-                or next(iter(animations.values()), None)
+                animations.get(ItemState.IDLE) or
+                animations.get("idle") or
+                animations.get("default") or
+                next(iter(animations.values()), None)
             )
         if anim_meta is None:
             return QPoint(0, 0), QRect(0, 0, 50, 50)
@@ -185,3 +186,60 @@ def get_frame_hold_point(
     return QPoint(hx, hy)
 
 
+# TODO: Remove entity_type parameter if can't be used in any way
+def get_frame_extra_hitboxes(
+    animations: dict[str, AnimationMeta],
+    state: str,
+    tick_index: int,
+    is_static: bool = False,
+    entity_type: str = EntityType.ENTITY,
+    *,
+    state_animations: Optional[dict[str, str]] = None,
+    anim_override: Optional[str] = None,
+) -> list[tuple[str, QRect]]:
+    """Returns normalized (tag, QRect) extra/compound hitboxes for the current frame."""
+    anim_meta: Optional[AnimationMeta] = resolve_animation_meta(
+        animations,
+        state_animations,
+        state,
+        anim_override=anim_override,
+        fallback_first_frame=not is_static,
+    )
+    if is_static:
+        if anim_meta is None:
+            anim_meta = (
+                animations.get(ItemState.IDLE) or
+                animations.get("idle") or
+                animations.get("default") or
+                next(iter(animations.values()), None)
+            )
+        if anim_meta is None:
+            return []
+        return [
+            (e["tag"], QRect(e["x"], e["y"], e["w"], e["h"]))
+            for e in normalize_extra_hitboxes(anim_meta.extra_hitboxes)
+        ]
+
+    if anim_meta is None:
+        return []
+
+    total_play_frames: int = max(1, (anim_meta.end_frame - anim_meta.start_frame) + 1)
+    mapped_index: int = (
+        tick_index % total_play_frames
+        if anim_meta.loop else
+        min(tick_index, total_play_frames - 1)
+    )
+    if anim_meta.reverse:
+        mapped_index = (total_play_frames - 1) - mapped_index
+
+    raw_list: Any = anim_meta.extra_hitboxes
+    frame_key: str = str(mapped_index)
+    if frame_key in anim_meta.frame_overrides:
+        override: dict[str, Any] = anim_meta.frame_overrides[frame_key]
+        if "extra_hitboxes" in override:
+            raw_list = override["extra_hitboxes"]
+
+    return [
+        (e["tag"], QRect(e["x"], e["y"], e["w"], e["h"]))
+        for e in normalize_extra_hitboxes(raw_list)
+    ]
