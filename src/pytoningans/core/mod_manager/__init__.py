@@ -6,12 +6,18 @@ from .manager import ModManager
 from ..config_schema import CURRENT_CONFIG_VERSION
 from .cache import CacheKey
 
+from .config_io import (
+    generate_mods_enum,
+    normalize_frame_triggers,
+    resolve_animation_name,
+)
 from .discovery import (
     is_mod_static,
     get_mod_type_display,
     get_available_mods_with_type,
     get_detailed_mod_list,
     get_available_packs,
+    invalidate_mod_list_cache,
     resolve_mod_path,
     scan_pack_sub_mods,
     ModEntryInfo,
@@ -54,9 +60,13 @@ __all__ = [
     "get_available_mods_with_type",
     "get_detailed_mod_list",
     "get_available_packs",
+    "invalidate_mod_list_cache",
     "resolve_mod_path",
     "scan_pack_sub_mods",
     "ModEntryInfo",
+    "generate_mods_enum",
+    "normalize_frame_triggers",
+    "resolve_animation_name",
     
     # Modpacks
     "ModPack",

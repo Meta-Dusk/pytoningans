@@ -8,8 +8,8 @@ from ..constants import StructureState
 from ..entity import BaseEntity
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QPointF, QRectF
-    from ..api import BaseBehavior, IEntity, IStructure
+    from PySide6.QtCore import QPointF
+    from ..api import BaseBehavior, IStructure
     from ..world import WorldOverlay
     from ..mod_manager import ModManager
     from ..components import BaseComponent
@@ -60,7 +60,9 @@ class BaseStructure(BaseEntity):
         if isinstance(target_comp, TeleportationComponent):
             target_comp.linked_portal = self
 
-    def update_systems(self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None) -> None:
+    def update_systems(
+        self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None
+    ) -> None:
         super().update_systems(dt, centers)
 
         if self.mod_manager is None or self.mod_manager.custom_behavior is None:
@@ -72,21 +74,6 @@ class BaseStructure(BaseEntity):
             behavior.on_update(cast("IStructure", self), dt)
         except Exception as e:
             print(f"Custom Structure on_update Error: {e}")
-
-        # Check interaction collision with living entities
-        if self.world is None: return
-        
-        struct_rect: QRectF = self.sceneBoundingRect()
-        for entity in list(self.world.active_entities):
-            if (
-                entity.is_dead or
-                not struct_rect.intersects(entity.sceneBoundingRect())
-            ):
-                return
-            try:
-                behavior.on_interact(cast("IStructure", self), cast("IEntity", entity))
-            except Exception as e:
-                print(f"Custom Structure on_interact Error: {e}")
 
     def attach_teleportation(
         self,

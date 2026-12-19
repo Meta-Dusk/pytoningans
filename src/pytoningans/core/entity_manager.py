@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import gc, random
-from typing import TYPE_CHECKING, cast, Optional, Union
+from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import QTimer, QElapsedTimer, QThreadPool
 from PySide6.QtGui import QPixmapCache, QGuiApplication
@@ -12,18 +12,18 @@ from .settings import SettingsManager
 from .discord_rpc import DiscordRPCManager
 
 from .entity import BaseStructure, BaseItem, Entity, AnimationSystem
-from .entity.indicators import StatsOverlayItem
+from .entity.indicators import StatsOverlayWindow
+from .custom_ui import CustomUIManager
 
 from .world import WorldOverlay
 from .mod_manager import ModManager
 from .spawning import SpawningSystem
-from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior
+from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
 from .constants import EntityType
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect
+    from PySide6.QtCore import QPoint, QRect, QRectF
     from PySide6.QtGui import QScreen
-    from PySide6.QtWidgets import QGraphicsScene
     from .api import BaseBehavior, IEntity, IItem, IStructure
     from .entity import BaseEntity
     
@@ -47,8 +47,10 @@ class EntityManager:
         self.window_track_accumulator: int = 0
         
         self.spawning_system: SpawningSystem = SpawningSystem(self)
+        self.ui_manager: CustomUIManager = CustomUIManager()
         
-        self._stats_overlay: Optional[StatsOverlayItem] = None
+        self._stats_overlay: Optional[StatsOverlayWindow] = None
+        self._last_stats_pos: Optional[QPoint] = None
         self._last_rpc_count: int = -1
         
         self.clock = QElapsedTimer()
@@ -67,7 +69,7 @@ class EntityManager:
         # Generate an overlay for every monitor
         for screen in screens:
             world = WorldOverlay(screen, self)
-            world.showFullScreen()
+            world.show()
             self.active_worlds.append(world)
 
     def _has_window_triggers(self) -> bool:
@@ -112,6 +114,18 @@ class EntityManager:
                     if world.active_windows:
                         world.active_windows.clear()
 
+        if SettingsManager.get().settings.enable_taskbar_physics:
+            self.window_tracker.update_taskbars()
+            for world in self.active_worlds:
+                local_bars: list[QRect] = self.window_tracker.get_local_taskbar_rects_for_screen(
+                    world.geometry()
+                )
+                world.update_taskbar_rects(local_bars, dt)
+        else:
+            for world in self.active_worlds:
+                if world.active_taskbar_rects or world._prev_taskbar_top is not None:
+                    world.update_taskbar_rects([], dt)
+
         for world in self.active_worlds:
             world.update_systems(dt)
 
@@ -130,31 +144,33 @@ class EntityManager:
 
     def _show_stats_overlay(self, dt: int) -> None:
         if SettingsManager.get().settings.show_fps:
-            if self._stats_overlay is None and self.active_worlds:
-                world: WorldOverlay = self.active_worlds[0]
-                self._stats_overlay = StatsOverlayItem(self)
-                world.scene.addItem(self._stats_overlay)
-                
-                #? Position at top-right corner of the first world
-                geom: QRect = world.geometry()
-                self._stats_overlay.setPos(geom.width() - 190, 12)
-                
-            if self._stats_overlay is not None:
-                self._stats_overlay.update_stats(dt)
-                
+            if self._stats_overlay is None:
+                self._stats_overlay = StatsOverlayWindow(self)
+                if self._last_stats_pos is not None:
+                    self._stats_overlay.move(self._last_stats_pos)
+                elif self.active_worlds:
+                    geom: QRect = self.active_worlds[0].geometry()
+                    self._stats_overlay.move(geom.right() - 196, geom.top() + 12)
+                self._stats_overlay.show()
+            self._stats_overlay.update_stats(dt)
         elif self._stats_overlay is not None:
-            scene: Optional[QGraphicsScene] = self._stats_overlay.scene()
-            if scene is not None:
-                scene.removeItem(self._stats_overlay)
+            self._last_stats_pos = self._stats_overlay.pos()
+            self._stats_overlay.close()
+            self._stats_overlay.deleteLater()
             self._stats_overlay = None
 
     def spawn_entity(
-        self, x: float, y: float, mod_folder: str, 
+        self,
+        mod_id: ModId,
+        pos: Optional[Pos2D] = None,
+        *,
         target_world: Optional[WorldOverlay] = None,
         instance_name: Optional[str] = None,
         fade_in: Optional[bool] = None,
+        custom_data: Optional[dict[str, Any]] = None,
     ) -> Optional[BaseEntity]:
-        """Dynamically spawns a living Entity or a static Structure based on mod config."""
+        """Dynamically spawns a living Entity, Structure, or Item based on mod config."""
+        mod_folder: str = str(mod_id)
         mod_manager = ModManager(self.mod_manager.mods_dir)
         mod_manager.load_mod(mod_folder)
         if fade_in is not None:
@@ -165,6 +181,13 @@ class EntityManager:
             target_world or (self.active_worlds[0] if self.active_worlds else None)
         )
         if world is None: return None
+
+        if pos is not None:
+            x, y = float(pos.x), float(pos.y)
+        else:
+            scene_rect: QRectF = world.scene.sceneRect()
+            x: float = scene_rect.width() / 2.0
+            y: float = scene_rect.height() / 2.0
         
         # Determine instance name
         chosen_name: Optional[str] = instance_name
@@ -222,7 +245,10 @@ class EntityManager:
             world.scene.addItem(entity)
             world.active_entities.append(entity)
             self.active_entities.append(entity)
-            
+
+        if custom_data:
+            entity.custom_data.update(custom_data)
+
         self._on_spawn(entity)
         return entity
 

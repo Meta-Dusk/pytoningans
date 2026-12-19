@@ -514,16 +514,12 @@ class SupabaseClient:
                     if mod_rows:
                         mod_data = mod_rows[0]
                         # Extract main mod package filename
-                        if main_url := mod_data.get("package_url"):
-                            fname = urllib.parse.unquote(main_url.rstrip("/").split("/")[-1])
-                            if fname:
-                                filenames_to_delete.add(fname)
+                        if fname := self._extract_storage_filename(mod_data.get("package_url")):
+                            filenames_to_delete.add(fname)
                         # Extract release package filenames
                         for rel in mod_data.get("mod_releases", []):
-                            if dl_url := rel.get("download_url"):
-                                fname = urllib.parse.unquote(dl_url.rstrip("/").split("/")[-1])
-                                if fname:
-                                    filenames_to_delete.add(fname)
+                            if fname := self._extract_storage_filename(rel.get("download_url")):
+                                filenames_to_delete.add(fname)
         except Exception as e:
             print(f"[unpublish_mod] Warning: Could not pre-fetch package files for cleanup: {e}")
 
@@ -549,3 +545,238 @@ class SupabaseClient:
             return False, f"Failed to unpublish mod (HTTP {e.code}): {err_body}"
         except Exception as e:
             return False, f"Failed to unpublish mod: {e}"
+
+    @staticmethod
+    def _extract_storage_filename(url: Optional[str]) -> Optional[str]:
+        """Extracts the decoded object filename from a Supabase Storage public URL."""
+        if not url:
+            return None
+        path: str = urllib.parse.urlparse(url).path
+        marker: str = "/storage/v1/object/public/mods/"
+        if marker in path:
+            raw: str = path.split(marker, 1)[1]
+        else:
+            raw = path.rstrip("/").rsplit("/", 1)[-1]
+        decoded: str = urllib.parse.unquote(raw).lstrip("/")
+        return decoded or None
+
+    def list_bucket_files(
+        self, prefix: str = "", limit: int = 1000
+    ) -> tuple[bool, str, list[dict[str, Any]]]:
+        """Lists all object entries in the 'mods' Supabase Storage bucket."""
+        if not self.is_configured:
+            return False, "Cloud storage not configured.", []
+
+        endpoint: str = f"{self.base_url}/storage/v1/object/list/mods"
+        headers: dict[str, str] = self._headers(requires_auth=True)
+        all_items: list[dict[str, Any]] = []
+        offset: int = 0
+
+        try:
+            while True:
+                payload: bytes = json.dumps({
+                    "prefix": prefix,
+                    "limit": limit,
+                    "offset": offset,
+                    "sortBy": {"column": "name", "order": "asc"},
+                }).encode("utf-8")
+                req = urllib.request.Request(endpoint, data=payload, headers=headers, method="POST")
+                with urllib.request.urlopen(req, timeout=15) as resp:
+                    raw: str = resp.read().decode("utf-8").strip()
+                    batch: list[dict[str, Any]] = json.loads(raw) if raw else []
+                if not isinstance(batch, list):
+                    break
+                for entry in batch:
+                    if isinstance(entry, dict) and entry.get("name") and entry.get("id") is not None:
+                        all_items.append(entry)
+                if len(batch) < limit:
+                    break
+                offset += limit
+            return True, f"Listed {len(all_items)} files.", all_items
+        except urllib.error.HTTPError as e:
+            err_body: str = e.read().decode("utf-8", errors="replace")
+            return False, f"Storage list failed (HTTP {e.code}): {err_body}", []
+        except Exception as e:
+            return False, f"Failed to list storage bucket: {e}", []
+
+    def cleanup_old_packages(
+        self,
+        mod_id: str,
+        keep_filename: str,
+        extra_urls: Optional[list[Optional[str]]] = None,
+    ) -> tuple[int, list[str]]:
+        """
+        Deletes superseded zip archives for `mod_id` from the 'mods' bucket,
+        keeping `keep_filename`.
+        """
+        if not self.is_configured:
+            return 0, ["Cloud storage not configured."]
+
+        keep_set: set[str] = {
+            keep_filename,
+            keep_filename.replace(" ", "_"),
+            urllib.parse.unquote(keep_filename),
+        }
+        candidates: set[str] = set()
+
+        for url in extra_urls or []:
+            if (fname := self._extract_storage_filename(url)) is not None:
+                candidates.add(fname)
+
+        try:
+            headers: dict[str, str] = self._headers(requires_auth=True)
+            fetch_url: str = (
+                f"{self.base_url}/rest/v1/mods?"
+                f"id=eq.{urllib.parse.quote(mod_id)}&select=package_url,mod_releases(download_url)"
+            )
+            req = urllib.request.Request(fetch_url, headers=headers, method="GET")
+            with urllib.request.urlopen(req, timeout=8) as resp:
+                raw: str = resp.read().decode("utf-8").strip()
+                rows: list[dict[str, Any]] = json.loads(raw) if raw else []
+                if rows:
+                    row: dict[str, Any] = rows[0]
+                    if (
+                        fname := self._extract_storage_filename(row.get("package_url"))
+                    ) is not None:
+                        candidates.add(fname)
+                    for rel in row.get("mod_releases") or []:
+                        if fname := self._extract_storage_filename(rel.get("download_url")):
+                            candidates.add(fname)
+        except Exception:
+            pass
+
+        try:
+            list_ok, _, bucket_files = self.list_bucket_files()
+            if list_ok:
+                mod_prefix: str = f"{mod_id}_v"
+                norm_prefix: str = f"{mod_id.replace(' ', '_')}_v"
+                for entry in bucket_files:
+                    fname = str(entry.get("name", ""))
+                    if (
+                        (fname.startswith(mod_prefix) or fname.startswith(norm_prefix))
+                        and fname.endswith(".zip")
+                    ):
+                        candidates.add(fname)
+        except Exception:
+            pass
+
+        stale: list[str] = sorted(
+            fname for fname in candidates
+            if fname not in keep_set and fname.replace(" ", "_") not in keep_set
+        )
+        deleted_count: int = 0
+        errors: list[str] = []
+        for fname in stale:
+            del_ok, del_msg = self.delete_package(fname)
+            if del_ok:
+                deleted_count += 1
+            else:
+                errors.append(del_msg)
+
+        return deleted_count, errors
+
+    def purge_all_old_packages(self) -> tuple[bool, str, dict[str, int]]:
+        """
+        Admin-only cleanup: deletes all superseded or orphaned `.zip` archives
+        from the 'mods' storage bucket while keeping the latest version of every mod.
+        """
+        if not self.is_configured:
+            return False, "Supabase cloud is not configured.", {}
+
+        if not self.is_admin():
+            return False, "Access denied: Admin privileges are required to purge cloud storage.", {}
+
+        headers: dict[str, str] = self._headers(requires_auth=True)
+        endpoint: str = (
+            f"{self.base_url}/rest/v1/mods"
+            "?select=id,version,package_url,mod_releases(version,download_url)"
+        )
+        req = urllib.request.Request(endpoint, headers=headers, method="GET")
+
+        try:
+            with urllib.request.urlopen(req, timeout=15) as resp:
+                raw: str = resp.read().decode("utf-8").strip()
+                mod_rows: list[dict[str, Any]] = json.loads(raw) if raw else []
+        except urllib.error.HTTPError as e:
+            err_body: str = e.read().decode("utf-8", errors="replace")
+            return False, f"Failed to fetch mods metadata (HTTP {e.code}): {err_body}", {}
+        except Exception as e:
+            return False, f"Failed to fetch mods metadata: {e}", {}
+
+        active_filenames: set[str] = set()
+        release_filenames: set[str] = set()
+
+        for row in mod_rows:
+            main_fname: Optional[str] = self._extract_storage_filename(row.get("package_url"))
+            releases: list[dict[str, Any]] = row.get("mod_releases") or []
+            if main_fname:
+                active_filenames.add(main_fname)
+                active_filenames.add(main_fname.replace(" ", "_"))
+            elif releases:
+                best_rel = max(
+                    (r for r in releases if r.get("download_url")),
+                    key=lambda r: _psv(str(r.get("version") or "0.0.0")),
+                    default=None,
+                )
+                if best_rel is not None:
+                    best_fname = self._extract_storage_filename(best_rel.get("download_url"))
+                    if best_fname:
+                        active_filenames.add(best_fname)
+                        active_filenames.add(best_fname.replace(" ", "_"))
+
+            for rel in releases:
+                if rf := self._extract_storage_filename(rel.get("download_url")):
+                    release_filenames.add(rf)
+
+        list_ok, _, bucket_files = self.list_bucket_files()
+        size_map: dict[str, int] = {}
+        bucket_zips: set[str] = set()
+        if list_ok:
+            for entry in bucket_files:
+                fname: str = str(entry.get("name", ""))
+                meta: dict[str, Any] = entry.get("metadata") or {}
+                raw_size = meta.get("size", 0)
+                try:
+                    size_map[fname] = int(raw_size or 0)
+                except (TypeError, ValueError):
+                    size_map[fname] = 0
+                if fname.endswith(".zip"):
+                    bucket_zips.add(fname)
+
+        stale: list[str] = sorted(
+            fname for fname in (release_filenames | bucket_zips)
+            if fname not in active_filenames and fname.replace(" ", "_") not in active_filenames
+        )
+
+        deleted: int = 0
+        failed: int = 0
+        freed_bytes: int = 0
+        for fname in stale:
+            del_ok, _ = self.delete_package(fname)
+            if del_ok:
+                deleted += 1
+                freed_bytes += size_map.get(fname, 0)
+            else:
+                failed += 1
+
+        kept: int = len({f.replace(" ", "_") for f in active_filenames})
+        if deleted == 0 and failed == 0:
+            summary: str = f"Supabase Storage is already clean ({kept} active package(s) kept)."
+        else:
+            size_note: str = ""
+            if freed_bytes >= 1024 * 1024:
+                size_note = f" ({freed_bytes / (1024 * 1024):.2f} MB freed)"
+            elif freed_bytes > 0:
+                size_note = f" ({freed_bytes / 1024:.1f} KB freed)"
+            summary = (
+                f"Purged {deleted} old archive(s){size_note}; kept {kept} active package(s)."
+            )
+            if failed > 0:
+                summary += f" ({failed} deletion(s) failed.)"
+
+        return True, summary, {
+            "deleted": deleted,
+            "failed": failed,
+            "kept": kept,
+            "freed_bytes": freed_bytes,
+        }

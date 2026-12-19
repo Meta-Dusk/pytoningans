@@ -7,6 +7,8 @@ from .particle_emitter import ParticleEmitter
 from .procedural_graphics import ProceduralGraphics
 from .animated_particle import AnimatedParticle
 from .particle import Particle
+from ..constants import RenderLayer
+from ..settings import SettingsManager
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPixmap
@@ -24,6 +26,21 @@ class ParticleManager:
         self.scene = scene
         self.active_particles: list[Particle] = []
         self.active_emitters: list[ParticleEmitter] = []
+        SettingsManager.get().settings_changed.connect(self.sync_particle_z_values)
+
+    @staticmethod
+    def get_particle_z_value() -> float:
+        return (
+            RenderLayer.PARTICLE_FRONT_UI if
+            SettingsManager.get().settings.particles_in_front_of_ui else
+            RenderLayer.PARTICLE_BEHIND_UI
+        )
+
+    def sync_particle_z_values(self) -> None:
+        target_z: float = self.get_particle_z_value()
+        for particle in self.active_particles:
+            if not particle.is_dead:
+                particle.setZValue(target_z)
 
     def spawn(
         self,
@@ -47,6 +64,7 @@ class ParticleManager:
         if parent is None or particle.scene() is None:
             self.scene.addItem(particle)
 
+        particle.setZValue(self.get_particle_z_value())
         self.active_particles.append(particle)
         return particle
 
@@ -108,6 +126,7 @@ class ParticleManager:
         if parent is None or particle.scene() is None:
             self.scene.addItem(particle)
 
+        particle.setZValue(self.get_particle_z_value())
         self.active_particles.append(particle)
         return particle
 
@@ -150,21 +169,15 @@ class ParticleManager:
         self.active_particles = surviving_particles
 
     def clear_all(self) -> None:
-        for particle in self.active_particles:
-            particle.destroy()
-            if particle.scene() is not None:
-                self.scene.removeItem(particle)
-        self.active_particles.clear()
-
-        for emitter in self.active_emitters:
-            emitter.destroy()
-        self.active_emitters.clear()
+        self.clear_particles()
+        self.clear_emitters()
     
     def clear_particles(self) -> None:
         for particle in self.active_particles:
             particle.destroy()
             if particle.scene() is not None:
                 self.scene.removeItem(particle)
+        self.active_particles.clear()
     
     def clear_emitters(self) -> None:
         for emitter in self.active_emitters:

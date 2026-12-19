@@ -19,15 +19,15 @@ from .cache import (
 from .config_io import (
     ensure_config_file, ensure_fallback_animations, generate_animations_enum,
     parse_animations, parse_state_animations, resolve_animation_meta,
-    save_config_file, sync_static_physics,
+    resolve_animation_name, save_config_file, sync_static_physics,
 )
 from .discovery import (
     IGNORED_MOD_FOLDERS, get_available_mods_with_type, get_detailed_mod_list,
-    get_available_packs, resolve_mod_path,
+    get_available_packs, invalidate_mod_list_cache, resolve_mod_path,
 )
 from .modpack import ModPackRegistry
-from .physics import get_frame_physics, get_frame_hold_point
-from .sprites import bake_sprite_sheet, get_frame, resolve_dimensions
+from .physics import get_frame_extra_hitboxes, get_frame_hold_point, get_frame_physics
+from .sprites import bake_sprite_sheet, get_frame, resize_sprite_sheet, resolve_dimensions
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QPoint, QRect
@@ -71,7 +71,10 @@ class ModManager:
 
         self.config_version: int = CURRENT_CONFIG_VERSION
         self.can_drag: bool = True
-        self.is_bouncy: bool = False
+        self.bounciness: float = 0.0
+        self.solid_collision: bool = False
+        self.allow_wall_climb: bool = True
+        self.repeatable_use: bool = False
         self.can_fly: bool = False
         self.can_climb_walls: bool = False
         self.can_move_windows: bool = False
@@ -114,6 +117,15 @@ class ModManager:
             sys.path.insert(0, abs_mods_dir)
 
     @property
+    def is_bouncy(self) -> bool:
+        """Backwards-compatible property indicating whether bounciness > 0."""
+        return self.bounciness > 0.0
+
+    @is_bouncy.setter
+    def is_bouncy(self, value: bool) -> None:
+        self.bounciness = 0.55 if value else 0.0
+
+    @property
     def current_mod_path(self) -> Path:
         """Returns the full Path to the currently loaded mod's directory."""
         if self._resolved_mod_path is not None:
@@ -125,17 +137,27 @@ class ModManager:
         """Returns the entity type, defaulting to 'entity' for backward compatibility."""
         return self.config.entity_type if self.config is not None else EntityType.ENTITY
 
-    def get_available_mods_with_type(self) -> dict[str, tuple[str, str]]:
+    def get_available_mods_with_type(
+        self, *, force_refresh: bool = False
+    ) -> dict[str, tuple[str, str]]:
         """Returns a dict mapping mod_id -> (display_name, entity_type)."""
-        return get_available_mods_with_type(self.mods_dir, self.IGNORED_MOD_FOLDERS)
+        return get_available_mods_with_type(
+            self.mods_dir, self.IGNORED_MOD_FOLDERS, force_refresh=force_refresh
+        )
 
     def get_available_packs(self) -> dict[str, ModPack]:
         """Returns a dict mapping pack_id -> ModPack for all modpacks."""
         return get_available_packs(self.mods_dir, self.IGNORED_MOD_FOLDERS)
 
-    def get_detailed_mod_list(self) -> list[ModEntryInfo]:
+    def get_detailed_mod_list(self, *, force_refresh: bool = False) -> list[ModEntryInfo]:
         """Returns a full list of ModEntryInfo for all standalone mods and pack sub-entities."""
-        return get_detailed_mod_list(self.mods_dir, self.IGNORED_MOD_FOLDERS)
+        return get_detailed_mod_list(
+            self.mods_dir, self.IGNORED_MOD_FOLDERS, force_refresh=force_refresh
+        )
+
+    def invalidate_mod_list_cache(self) -> None:
+        """Clears the cached mod list for this manager's mods directory."""
+        invalidate_mod_list_cache(self.mods_dir)
 
     def load_mod(self, mod_folder_name: str) -> bool:
         """Loads a mod folder by name or namespaced pack ID, parsing configuration and loading sprite sheet."""
@@ -217,7 +239,18 @@ class ModManager:
         self.config_version = data.get("version", 1)
 
         self.can_drag = behavior_data.get("can_drag", True)
-        self.is_bouncy = bool(behavior_data.get("is_bouncy", False))
+        if "bounciness" in behavior_data:
+            try:
+                self.bounciness = max(0.0, min(1.0, float(behavior_data["bounciness"])))
+            except (TypeError, ValueError):
+                self.bounciness = 0.0
+        elif behavior_data.get("is_bouncy", False):
+            self.bounciness = 0.55
+        else:
+            self.bounciness = 0.0
+        self.solid_collision = bool(behavior_data.get("solid_collision", False))
+        self.allow_wall_climb = bool(behavior_data.get("allow_wall_climb", True))
+        self.repeatable_use = bool(behavior_data.get("repeatable_use", False))
         self.can_fly = behavior_data.get("can_fly", False)
         self.can_climb_walls = behavior_data.get("can_climb_walls", False)
         self.can_move_windows = behavior_data.get("can_move_windows", False)
@@ -300,7 +333,7 @@ class ModManager:
 
     def _compile_behavior_mod(self, mod_folder_name: str, mod_path: Path) -> None:
         self.custom_behavior = compile_behavior_mod(
-            mod_folder_name, mod_path, self.entity_type
+            mod_folder_name, mod_path, self.entity_type, pack=self.pack
         )
 
     def save_mod_config(self, mod_folder_name: str, name: str) -> None:
@@ -330,7 +363,10 @@ class ModManager:
             behavior=BehaviorConfig(
                 type=self.behavior_type,
                 can_drag=self.can_drag,
-                is_bouncy=self.is_bouncy,
+                bounciness=self.bounciness,
+                solid_collision=self.solid_collision,
+                allow_wall_climb=self.allow_wall_climb,
+                repeatable_use=self.repeatable_use,
                 can_fly=self.can_fly,
                 can_climb_walls=self.can_climb_walls,
                 can_move_windows=self.can_move_windows,
@@ -360,10 +396,25 @@ class ModManager:
 
         self.config = config
         save_config_file(config_path, config)
+        self.invalidate_mod_list_cache()
         try:
             generate_animations_enum(mod_path, self.animations)
         except Exception as e:
             print(f"Failed to generate animations.py for {mod_folder_name}: {e}")
+
+    def resolve_animation_name(
+        self,
+        state: str,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> str:
+        """Resolves the active animation name for an entity state or explicit animation override."""
+        return resolve_animation_name(
+            self.animations,
+            self.state_animations,
+            state,
+            anim_override=anim_override,
+        )
 
     def resolve_animation_meta(
         self,
@@ -400,18 +451,51 @@ class ModManager:
         )
 
     def bake_sprite_sheet(self) -> bool:
-        """Permanently bakes all crop settings into a new optimized sprite sheet file."""
-        success, new_sheet = bake_sprite_sheet(
+        """Permanently bakes all crop/stride settings into a new uniform sprite sheet file."""
+        success, new_sheet, out_cols, out_rows = bake_sprite_sheet(
             self.mods_dir,
             self.current_mod_folder,
             self._global_sheet,
             self.global_columns,
             self.global_rows,
             self.animations,
-            lambda: self.save_mod_config(self.current_mod_folder, self.current_mod_name),
         )
         if success and new_sheet is not None:
             self._global_sheet = new_sheet
+            self.global_columns = out_cols
+            self.global_rows = out_rows
+            self._static_physics_cache = None
+            self._resolve_dimensions()
+            self.save_mod_config(self.current_mod_folder, self.current_mod_name)
+            self.invalidate_mod_list_cache()
+            return True
+        return False
+
+    def resize_sprite_sheet(
+        self,
+        new_width: int,
+        new_height: int,
+        *,
+        smooth: bool = False,
+        scale_metadata: bool = True,
+    ) -> bool:
+        """Resizes sprite_sheet.png and optionally scales animation metadata proportionally."""
+        success, new_sheet = resize_sprite_sheet(
+            self.mods_dir,
+            self.current_mod_folder,
+            self._global_sheet,
+            new_width,
+            new_height,
+            self.animations,
+            smooth=smooth,
+            scale_metadata=scale_metadata,
+        )
+        if success and new_sheet is not None:
+            self._global_sheet = new_sheet
+            self._static_physics_cache = None
+            self._resolve_dimensions()
+            self.save_mod_config(self.current_mod_folder, self.current_mod_name)
+            self.invalidate_mod_list_cache()
             return True
         return False
 
@@ -478,3 +562,20 @@ class ModManager:
             anim_override=anim_override,
         )
 
+    def get_frame_extra_hitboxes(
+        self,
+        state: str,
+        tick_index: int,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> list[tuple[str, QRect]]:
+        """Returns normalized (tag, QRect) additional/tagged hitboxes for the current frame."""
+        return get_frame_extra_hitboxes(
+            self.animations,
+            state,
+            tick_index,
+            self.is_static,
+            self.entity_type,
+            state_animations=self.state_animations,
+            anim_override=anim_override,
+        )

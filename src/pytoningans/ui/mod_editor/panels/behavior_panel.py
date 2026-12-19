@@ -30,7 +30,8 @@ class BehaviorStatsPanel(BasePanel):
         
         self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
         self.can_drag_check.setChecked(True)
-        self.is_bouncy_check = QCheckBox("Bouncy Physics (Bounces on Fling / Impact)")
+        self.bounciness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.can_fly_check = QCheckBox("Enable Flight (Ignores Gravity)")
         self.ignore_window_physics_check = QCheckBox("Ignore Window Physics (Ghost Through Windows)")
         self.can_climb_walls_check = QCheckBox("Allow Wall Climbing (Runs up Window Sides)")
@@ -59,11 +60,19 @@ class BehaviorStatsPanel(BasePanel):
             self.behavior_type_combo.addItem(b_type.value.capitalize(), userData=b_type)
             
         form.addRow(
-            create_info_label("Behavior Type:", "Determines engine AI logic."),
+            create_info_label(
+                "Behavior Type:",
+                "AI disposition: Passive (social only), Neutral (social, retaliates if hit), "
+                "Hostile (attacks other mods), Berserk (attacks all entities including same mod)."
+            ),
             self.behavior_type_combo
         )
         form.addRow("", self.can_drag_check)
-        form.addRow("", self.is_bouncy_check)
+        form.addRow(
+            create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
+            self.bounciness_spin
+        )
+        form.addRow("", self.solid_collision_check)
         form.addRow("", self.can_fly_check)
         form.addRow("", self.ignore_window_physics_check)
         form.addRow("", self.can_climb_walls_check)
@@ -81,7 +90,11 @@ class BehaviorStatsPanel(BasePanel):
             self.atk_dmg_spin
         )
         form.addRow(
-            create_info_label("Attack Range (px):", "Maximum distance to strike."),
+            create_info_label(
+                "Attack / Interact Range (px):",
+                "Combat range for Hostile/Berserk/retaliating entities, and social "
+                "interaction range for Passive/Neutral entities."
+            ),
             self.atk_range_spin
         )
         form.addRow(
@@ -109,7 +122,8 @@ class BehaviorStatsPanel(BasePanel):
     def _connect_signals(self) -> None:
         self.behavior_type_combo.currentIndexChanged.connect(self._on_edited)
         self.can_drag_check.stateChanged.connect(self._on_can_drag_toggled)
-        self.is_bouncy_check.stateChanged.connect(self._on_edited)
+        self.bounciness_spin.valueChanged.connect(self._on_edited)
+        self.solid_collision_check.stateChanged.connect(self._on_edited)
         self.can_fly_check.stateChanged.connect(self._on_edited)
         self.ignore_window_physics_check.stateChanged.connect(self._on_ignore_window_physics_toggled)
         self.can_climb_walls_check.stateChanged.connect(self._on_edited)
@@ -142,7 +156,8 @@ class BehaviorStatsPanel(BasePanel):
         stats: dict[str, Any] = {
             "type": self.behavior_type_combo.currentData(),
             "can_drag": self.can_drag_check.isChecked(),
-            "is_bouncy": self.is_bouncy_check.isChecked(),
+            "bounciness": self.bounciness_spin.value(),
+            "solid_collision": self.solid_collision_check.isChecked(),
             "can_fly": self.can_fly_check.isChecked(),
             "ignore_window_physics": self.ignore_window_physics_check.isChecked(),
             "can_climb_walls": self.can_climb_walls_check.isChecked(),
@@ -163,7 +178,8 @@ class BehaviorStatsPanel(BasePanel):
         self._is_updating_ui = True
         stats: dict[str, Any] = self.controller.get_behavior_stats()
         self.can_drag_check.setChecked(stats.get("can_drag", True))
-        self.is_bouncy_check.setChecked(stats.get("is_bouncy", False))
+        self.bounciness_spin.setValue(float(stats.get("bounciness", 0.0)))
+        self.solid_collision_check.setChecked(bool(stats.get("solid_collision", False)))
         self.can_fly_check.setChecked(stats.get("can_fly", False))
         self.ignore_window_physics_check.setChecked(stats.get("ignore_window_physics", False))
         self.can_climb_walls_check.setChecked(stats.get("can_climb_walls", False))
@@ -198,7 +214,10 @@ class BehaviorScriptPanel(BaseBehaviorPanel):
     def __init__(self, controller: ModEditorController) -> None:
         super().__init__(
             controller, override=True, boilerplate_script=(
-                "from api import BaseEntityBehavior, IEntity\n\n"
+                "from typing import TYPE_CHECKING\n"
+                "from api import BaseEntityBehavior\n"
+                "if TYPE_CHECKING:\n"
+                "    from api import IEntity\n\n"
                 "class Behavior(BaseEntityBehavior):\n"
                 "    def on_spawn(self, entity: IEntity) -> None:\n"
                 "        pass\n\n"
@@ -279,18 +298,45 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
         super().__init__(
             controller, section_name="Structure Custom Behavior",
             boilerplate_script=(
-                "from api import BaseStructureBehavior, IEntity, IStructure\n\n"
+                "from typing import TYPE_CHECKING\n"
+                "from api import BaseStructureBehavior\n"
+                "if TYPE_CHECKING:\n"
+                "    from api import IBaseEntity, IStructure\n\n"
                 "class Behavior(BaseStructureBehavior):\n"
                 "    def on_spawn(self, structure: IStructure) -> None:\n"
                 "        # Attach teleportation or configure initial state\n"
                 "        pass\n\n"
                 "    def on_update(self, structure: IStructure, dt: int) -> None:\n"
                 "        pass\n\n"
-                "    def on_interact(self, structure: IStructure, entity: IEntity) -> None:\n"
-                "        # Triggered when a living entity interacts/overlaps with this structure\n"
-                "        pass\n"
+                "    def on_collision(self, structure: IStructure, other: IBaseEntity) -> bool:\n"
+                "        # Triggered when another entity, item, or structure overlaps this hitbox\n"
+                "        return False\n"
             )
         )
+        self._is_updating_ui: bool = False
+        self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
+        self.allow_wall_climb_check = QCheckBox("Allow Wall Climbing on Sides")
+        self.allow_wall_climb_check.setChecked(True)
+        self.solid_collision_check.stateChanged.connect(self._on_structure_physics_changed)
+        self.allow_wall_climb_check.stateChanged.connect(self._on_structure_physics_changed)
+        self.section.content_layout.addWidget(self.solid_collision_check)
+        self.section.content_layout.addWidget(self.allow_wall_climb_check)
+
+    def _on_structure_physics_changed(self, *_) -> None:
+        is_solid: bool = self.solid_collision_check.isChecked()
+        self.allow_wall_climb_check.setEnabled(is_solid)
+        if self._is_updating_ui: return
+        self.controller.manager.solid_collision = is_solid
+        self.controller.manager.allow_wall_climb = self.allow_wall_climb_check.isChecked()
+
+    def load_data(self) -> None:
+        super().load_data()
+        self._is_updating_ui = True
+        is_solid: bool = bool(self.controller.manager.solid_collision)
+        self.solid_collision_check.setChecked(is_solid)
+        self.allow_wall_climb_check.setChecked(bool(self.controller.manager.allow_wall_climb))
+        self.allow_wall_climb_check.setEnabled(is_solid)
+        self._is_updating_ui = False
 
 
 class ItemBehaviorPanel(BaseBehaviorPanel):
@@ -299,7 +345,10 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         super().__init__(
             controller, section_name="Item Custom Behavior",
             boilerplate_script=(
-                "from api import BaseItemBehavior, IEntity, IItem\n\n"
+                "from typing import TYPE_CHECKING, Optional\n"
+                "from api import BaseItemBehavior\n"
+                "if TYPE_CHECKING:\n"
+                "    from api import IBaseEntity, IEntity, IItem\n\n"
                 "class Behavior(BaseItemBehavior):\n"
                 "    def on_spawn(self, item: IItem) -> None:\n"
                 "        pass\n\n"
@@ -308,27 +357,46 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
                 "    def on_pickup(self, item: IItem, entity: IEntity) -> bool:\n"
                 "        # Return True to allow pickup, False to cancel\n"
                 "        return True\n\n"
-                "    def on_use(self, item: IItem, entity: IEntity | None) -> bool:\n"
+                "    def on_use(self, item: IItem, entity: Optional[IEntity]) -> bool:\n"
                 "        # Return True if consumed/handled\n"
                 "        return True\n\n"
-                "    def on_drop(self, item: IItem, entity: IEntity | None) -> None:\n"
+                "    def on_drop(self, item: IItem, entity: Optional[IEntity]) -> None:\n"
                 "        pass\n\n"
-                "    def on_interact(self, item: IItem, entity: IEntity) -> bool:\n"
-                "        # Triggered when an entity touches the item on the ground\n"
+                "    def on_collision(self, item: IItem, other: IBaseEntity) -> bool:\n"
+                "        # Triggered when another entity, item, or structure overlaps this hitbox\n"
                 "        return False\n"
             )
         )
         self._is_updating_ui: bool = False
-        self.is_bouncy_check = QCheckBox("Bouncy Physics (Bounces on Fling / Impact)")
-        self.is_bouncy_check.stateChanged.connect(self._on_item_bouncy_changed)
-        self.section.content_layout.addWidget(self.is_bouncy_check)
+        item_form = QFormLayout()
+        self.bounciness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.bounciness_spin.valueChanged.connect(self._on_item_physics_changed)
+        self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
+        self.solid_collision_check.stateChanged.connect(self._on_item_physics_changed)
+        self.repeatable_use_check = QCheckBox("Repeatable Use (Can Be Used Multiple Times)")
+        self.repeatable_use_check.setToolTip(
+            "When enabled, this item can be used repeatedly and returns to Held/Idle "
+            "once its Used animation finishes."
+        )
+        self.repeatable_use_check.stateChanged.connect(self._on_item_physics_changed)
+        item_form.addRow(
+            create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
+            self.bounciness_spin
+        )
+        item_form.addRow("", self.solid_collision_check)
+        item_form.addRow("", self.repeatable_use_check)
+        self.section.content_layout.addLayout(item_form)
 
-    def _on_item_bouncy_changed(self, *_) -> None:
-        if not self._is_updating_ui:
-            self.controller.manager.is_bouncy = self.is_bouncy_check.isChecked()
+    def _on_item_physics_changed(self, *_) -> None:
+        if self._is_updating_ui: return
+        self.controller.manager.bounciness = self.bounciness_spin.value()
+        self.controller.manager.solid_collision = self.solid_collision_check.isChecked()
+        self.controller.manager.repeatable_use = self.repeatable_use_check.isChecked()
 
     def load_data(self) -> None:
         super().load_data()
         self._is_updating_ui = True
-        self.is_bouncy_check.setChecked(self.controller.manager.is_bouncy)
+        self.bounciness_spin.setValue(float(self.controller.manager.bounciness))
+        self.solid_collision_check.setChecked(bool(self.controller.manager.solid_collision))
+        self.repeatable_use_check.setChecked(bool(self.controller.manager.repeatable_use))
         self._is_updating_ui = False

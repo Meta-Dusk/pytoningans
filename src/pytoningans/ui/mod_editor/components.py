@@ -44,6 +44,8 @@ class PreviewLabel(QLabel):
     
     crop_updated = Signal(int, int, int, int)
     """Emits the raw coordinates whenever the red box is dragged"""
+
+    crop_drag_finished = Signal()
     
     zoom_changed = Signal(int)
     
@@ -60,11 +62,16 @@ class PreviewLabel(QLabel):
     ```
     """
 
+    extra_hitbox_changed = Signal(int, QRect)
+    """Emits `(index, new_rect)` when an additional/tagged hitbox is dragged."""
+
     def __init__(self) -> None:
         super().__init__()
         self.show_borders: bool = False
         self.show_crop: bool = False
         self.crop_rect: QRect = QRect()
+        self.crop_origin_offset: QPoint = QPoint(0, 0)
+        self.crop_cell_rect: QRect = QRect()
         
         # Pan and Zoom variables
         self.zoom: int = 2
@@ -86,6 +93,7 @@ class PreviewLabel(QLabel):
         self.show_anchor_overlay: bool = True
         self.show_attack_overlay: bool = True
         self.show_hold_overlay: bool = True
+        self.show_extra_hitboxes_overlay: bool = True
         self.physics_editable: bool = False
 
         self.current_anchor: QPoint = QPoint(0, 0)
@@ -95,12 +103,19 @@ class PreviewLabel(QLabel):
         self.is_attack_frame: bool = False
         self.hold_anchor: QPoint = QPoint(0, 0)
         self.has_hold_point: bool = False
+        self.extra_hitboxes: list[tuple[str, QRect]] = []
+        self.selected_extra_hitbox_index: int = -1
 
         self._dragging_anchor: bool = False
         self._dragging_hitbox: bool = False
         self._dragging_attack: bool = False
         self._dragging_hold: bool = False
+        self._dragging_extra_index: int = -1
         self._physics_drag_offset: QPoint = QPoint()
+
+    @property
+    def is_dragging_crop(self) -> bool:
+        return bool(self._drag_edge)
 
     def update_physics_overlay(
         self,
@@ -110,6 +125,8 @@ class PreviewLabel(QLabel):
         hold_anchor: Optional[QPoint] = None,
         has_hold_point: bool = False,
         is_attack_frame: bool = False,
+        extra_hitboxes: Optional[list[tuple[str, QRect]]] = None,
+        selected_extra_index: Optional[int] = None,
     ) -> None:
         self.current_anchor = anchor
         self.current_hitbox = hitbox
@@ -117,6 +134,10 @@ class PreviewLabel(QLabel):
         self.hold_anchor = hold_anchor if hold_anchor is not None else QPoint(0, 0)
         self.has_hold_point = has_hold_point
         self.is_attack_frame = is_attack_frame
+        if extra_hitboxes is not None:
+            self.extra_hitboxes = list(extra_hitboxes)
+        if selected_extra_index is not None:
+            self.selected_extra_hitbox_index = selected_extra_index
         self.update()
 
     def _to_screen(self, pt: QPoint) -> QPoint:
@@ -209,35 +230,52 @@ class PreviewLabel(QLabel):
             painter.drawRect(pan_x, pan_y, scaled_w - 1, scaled_h - 1)
 
         if self.show_crop and not self.crop_rect.isNull():
-            painter.setPen(QPen(QColor(255, 0, 0), 2, Qt.PenStyle.SolidLine))
-            cx: int = pan_x + int(self.crop_rect.x() * self.zoom)
-            cy: int = pan_y + int(self.crop_rect.y() * self.zoom)
+            ox: int = self.crop_origin_offset.x()
+            oy: int = self.crop_origin_offset.y()
+
+            if not self.crop_cell_rect.isNull():
+                cell_x: int = pan_x + int((self.crop_cell_rect.x() + ox) * self.zoom)
+                cell_y: int = pan_y + int((self.crop_cell_rect.y() + oy) * self.zoom)
+                cell_w: int = int(self.crop_cell_rect.width() * self.zoom)
+                cell_h: int = int(self.crop_cell_rect.height() * self.zoom)
+                painter.setPen(QPen(QColor(148, 163, 184, 180), 1, Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                painter.drawRect(cell_x, cell_y, max(0, cell_w - 1), max(0, cell_h - 1))
+
+            cx: int = pan_x + int((self.crop_rect.x() + ox) * self.zoom)
+            cy: int = pan_y + int((self.crop_rect.y() + oy) * self.zoom)
             cw: int = int(self.crop_rect.width() * self.zoom)
             ch: int = int(self.crop_rect.height() * self.zoom)
-
-            painter.drawRect(cx, cy, cw - 1, ch - 1)
 
             # Dim the cropped-out areas to make the red box pop
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(0, 0, 0, 120))
 
-            crop_top_scaled: int = int(self.crop_rect.y() * self.zoom)
-            crop_left_scaled: int = int(self.crop_rect.x() * self.zoom)
+            img_left: int = pan_x
+            img_top: int = pan_y
+            img_right: int = pan_x + scaled_w
+            img_bottom: int = pan_y + scaled_h
+            clamped_l: int = max(img_left, min(cx, img_right))
+            clamped_r: int = max(img_left, min(cx + cw, img_right))
+            clamped_t: int = max(img_top, min(cy, img_bottom))
+            clamped_b: int = max(img_top, min(cy + ch, img_bottom))
 
             # Top
-            painter.drawRect(pan_x, pan_y, scaled_w, crop_top_scaled)
+            if clamped_t > img_top:
+                painter.drawRect(img_left, img_top, scaled_w, clamped_t - img_top)
             # Bottom
-            painter.drawRect(
-                pan_x, cy + ch,
-                scaled_w, max(0, scaled_h - (crop_top_scaled + ch))
-            )
+            if img_bottom > clamped_b:
+                painter.drawRect(img_left, clamped_b, scaled_w, img_bottom - clamped_b)
             # Left
-            painter.drawRect(pan_x, cy, crop_left_scaled, ch)
+            if clamped_l > img_left and clamped_b > clamped_t:
+                painter.drawRect(img_left, clamped_t, clamped_l - img_left, clamped_b - clamped_t)
             # Right
-            painter.drawRect(
-                cx + cw, cy,
-                max(0, scaled_w - (crop_left_scaled + cw)), ch
-            )
+            if img_right > clamped_r and clamped_b > clamped_t:
+                painter.drawRect(clamped_r, clamped_t, img_right - clamped_r, clamped_b - clamped_t)
+
+            painter.setPen(QPen(QColor(255, 0, 0), 2, Qt.PenStyle.SolidLine))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            painter.drawRect(cx, cy, max(0, cw - 1), max(0, ch - 1))
 
         if self.show_physics_overlay:
             # Hitbox (Red)
@@ -246,6 +284,31 @@ class PreviewLabel(QLabel):
                 painter.setPen(Qt.GlobalColor.red)
                 painter.setBrush(QColor(255, 0, 0, 60))
                 painter.drawRect(scaled_hb)
+
+            # Additional / Tagged Hitboxes
+            if self.show_extra_hitboxes_overlay and self.extra_hitboxes:
+                palette: tuple[str, ...] = ("#38bdf8", "#c084fc", "#f59e0b", "#ec4899", "#14b8a6")
+                for idx, (ex_tag, ex_rect) in enumerate(self.extra_hitboxes):
+                    if ex_rect.width() <= 0 or ex_rect.height() <= 0:
+                        continue
+                    if ex_tag == "body":
+                        base_col = QColor(248, 113, 113)
+                    elif ex_tag == "attack":
+                        base_col = QColor("#fb923c")
+                    else:
+                        base_col = QColor(palette[sum(ord(ch) for ch in ex_tag) % len(palette)])
+                    is_selected: bool = idx == self.selected_extra_hitbox_index
+                    pen_style: Qt.PenStyle = (
+                        Qt.PenStyle.SolidLine if is_selected else Qt.PenStyle.DashLine
+                    )
+                    pen_w: int = 2 if is_selected else 1
+                    scaled_ex: QRect = self._to_screen_rect(ex_rect)
+                    painter.setPen(QPen(base_col, pen_w, pen_style))
+                    painter.setBrush(QColor(base_col.red(), base_col.green(), base_col.blue(), 60 if is_selected else 38))
+                    painter.drawRect(scaled_ex)
+                    painter.setPen(base_col)
+                    painter.setFont(self.font())
+                    painter.drawText(scaled_ex.x() + 2, scaled_ex.y() - 3, ex_tag)
 
             # Attack Hitbox (Orange)
             if (
@@ -297,8 +360,8 @@ class PreviewLabel(QLabel):
         """Determines if the mouse is hovering over an edge, corner, or the center of the crop rect."""
         if not self.show_crop or self.crop_rect.isNull(): return ""
 
-        cx: int = self.pan_offset.x() + int(self.crop_rect.x() * self.zoom)
-        cy: int = self.pan_offset.y() + int(self.crop_rect.y() * self.zoom)
+        cx: int = self.pan_offset.x() + int((self.crop_rect.x() + self.crop_origin_offset.x()) * self.zoom)
+        cy: int = self.pan_offset.y() + int((self.crop_rect.y() + self.crop_origin_offset.y()) * self.zoom)
         cw: int = int(self.crop_rect.width() * self.zoom)
         ch: int = int(self.crop_rect.height() * self.zoom)
         rect = QRect(cx, cy, cw, ch)
@@ -354,6 +417,23 @@ class PreviewLabel(QLabel):
                 elif self.show_attack_overlay and self.is_attack_frame and self.atk_hitbox.contains(click_pos):
                     self._dragging_attack = True
                     self._physics_drag_offset = click_pos - self.atk_hitbox.topLeft()
+                elif self.show_extra_hitboxes_overlay and self.extra_hitboxes:
+                    hit_extra: int = -1
+                    sel_idx: int = self.selected_extra_hitbox_index
+                    if 0 <= sel_idx < len(self.extra_hitboxes) and self.extra_hitboxes[sel_idx][1].contains(click_pos):
+                        hit_extra = sel_idx
+                    else:
+                        for idx in range(len(self.extra_hitboxes) - 1, -1, -1):
+                            if self.extra_hitboxes[idx][1].contains(click_pos):
+                                hit_extra = idx
+                                break
+                    if hit_extra >= 0:
+                        self._dragging_extra_index = hit_extra
+                        self.selected_extra_hitbox_index = hit_extra
+                        self._physics_drag_offset = click_pos - self.extra_hitboxes[hit_extra][1].topLeft()
+                    elif self.show_hitbox_overlay and self.current_hitbox.contains(click_pos):
+                        self._dragging_hitbox = True
+                        self._physics_drag_offset = click_pos - self.current_hitbox.topLeft()
                 elif self.show_hitbox_overlay and self.current_hitbox.contains(click_pos):
                     self._dragging_hitbox = True
                     self._physics_drag_offset = click_pos - self.current_hitbox.topLeft()
@@ -368,10 +448,23 @@ class PreviewLabel(QLabel):
 
         if (
             self._dragging_anchor or self._dragging_hitbox or
-            self._dragging_attack or self._dragging_hold
+            self._dragging_attack or self._dragging_hold or
+            self._dragging_extra_index >= 0
         ):
             frame_pos: QPoint = self._to_frame(event.pos())
             nx, ny = frame_pos.x(), frame_pos.y()
+            if self._dragging_extra_index >= 0 and self._dragging_extra_index < len(self.extra_hitboxes):
+                ex_tag, ex_rect = self.extra_hitboxes[self._dragging_extra_index]
+                moved = QRect(
+                    nx - self._physics_drag_offset.x(),
+                    ny - self._physics_drag_offset.y(),
+                    ex_rect.width(),
+                    ex_rect.height(),
+                )
+                self.extra_hitboxes[self._dragging_extra_index] = (ex_tag, moved)
+                self.extra_hitbox_changed.emit(self._dragging_extra_index, moved)
+                self.update()
+                return
             if self._dragging_hold:
                 self.hold_anchor = QPoint(nx, ny)
             elif self._dragging_anchor:
@@ -436,11 +529,15 @@ class PreviewLabel(QLabel):
         ):
             self._is_panning = False
             self.unsetCursor()
+        was_dragging_crop: bool = bool(self._drag_edge)
         self._drag_edge = ""
         self._dragging_anchor = False
         self._dragging_hitbox = False
         self._dragging_attack = False
         self._dragging_hold = False
+        self._dragging_extra_index = -1
+        if was_dragging_crop:
+            self.crop_drag_finished.emit()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         angle: int = event.angleDelta().y()

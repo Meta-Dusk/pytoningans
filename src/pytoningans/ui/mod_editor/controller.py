@@ -1,14 +1,12 @@
 import shutil
 from pathlib import Path
 
-from typing import TYPE_CHECKING, Any, Optional
-from PySide6.QtCore import QRect
+from typing import Any, Optional
+from PySide6.QtCore import QPoint, QRect, Qt
+from PySide6.QtGui import QPainter, QPixmap
 
 from ...core.mod_manager import ModManager, resolve_mod_path
 from ...core.constants import AnimationMeta
-
-if TYPE_CHECKING:
-    from PySide6.QtGui import QPixmap
 
 class ModEditorController:
     """Handles data bridging between the UI and the ModManager."""
@@ -139,7 +137,9 @@ class ModEditorController:
         return {
             "type": self.manager.behavior_type,
             "can_drag": self.manager.can_drag,
-            "is_bouncy": self.manager.is_bouncy,
+            "bounciness": self.manager.bounciness,
+            "solid_collision": self.manager.solid_collision,
+            "allow_wall_climb": self.manager.allow_wall_climb,
             "can_fly": self.manager.can_fly,
             "can_climb_walls": self.manager.can_climb_walls,
             "can_move_windows": self.manager.can_move_windows,
@@ -159,7 +159,12 @@ class ModEditorController:
     def update_behavior_stats(self, stats: dict[str, Any]) -> None:
         self.manager.behavior_type = stats.get("type", self.manager.behavior_type)
         self.manager.can_drag = bool(stats.get("can_drag", self.manager.can_drag))
-        self.manager.is_bouncy = bool(stats.get("is_bouncy", self.manager.is_bouncy))
+        if "bounciness" in stats:
+            self.manager.bounciness = max(0.0, min(1.0, float(stats["bounciness"])))
+        elif "is_bouncy" in stats:
+            self.manager.bounciness = 0.55 if stats["is_bouncy"] else 0.0
+        self.manager.solid_collision = bool(stats.get("solid_collision", self.manager.solid_collision))
+        self.manager.allow_wall_climb = bool(stats.get("allow_wall_climb", self.manager.allow_wall_climb))
         self.manager.can_fly = stats.get("can_fly", self.manager.can_fly)
         self.manager.can_climb_walls = stats.get("can_climb_walls", self.manager.can_climb_walls)
         self.manager.can_move_windows = stats.get("can_move_windows", self.manager.can_move_windows)
@@ -175,15 +180,25 @@ class ModEditorController:
         self.manager.auto_close_on_death = bool(stats.get("auto_close_on_death", self.manager.auto_close_on_death))
         self.manager.fade_in_on_spawn = bool(stats.get("fade_in_on_spawn", self.manager.fade_in_on_spawn))
     
-    def get_raw_preview(self, state: str, frame_index: int) -> tuple[Optional[QPixmap], QRect]:
-        """Returns the uncropped base tile and the QRect representing the custom crop area."""
+    def get_raw_preview(
+        self,
+        state: str,
+        frame_index: int,
+        fixed_padding: Optional[QPoint] = None,
+    ) -> tuple[Optional[QPixmap], QRect, QPoint, QRect]:
+        """
+        Returns (padded_canvas, crop_rect, origin_offset, cell_rect) for interactive cropping.
+        `origin_offset` is the top-left of the unshifted cell inside `padded_canvas`, so
+        negative `offset_x`/`offset_y` values stay visible on-canvas without clipping.
+        """
         sheet: Optional[QPixmap] = self.manager._global_sheet
-        if not sheet: return None, QRect()
+        if not sheet:
+            return None, QRect(), QPoint(0, 0), QRect()
         
         meta: Optional[AnimationMeta] = self.manager.animations.get(state)
-        if not meta: return None, QRect()
+        if meta is None:
+            return None, QRect(), QPoint(0, 0), QRect()
         
-        # Determine actual frame index
         total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1)
         mapped: int = frame_index % total_frames if meta.loop else min(frame_index, total_frames - 1)
         if meta.reverse:
@@ -191,39 +206,77 @@ class ModEditorController:
             
         actual_sheet_index: int = meta.start_frame + mapped
         
-        # Extract the raw grid tile (No offsets applied yet)
         cols: int = max(1, self.manager.global_columns)
         rows: int = max(1, self.manager.global_rows)
         base_w: int = sheet.width() // cols
         base_h: int = sheet.height() // rows
-        
-        # Pad the extracted background so you don't lose the ability to expand the crop box
-        final_w: int = meta.override_width if meta.override_width > 0 else base_w
-        final_h: int = meta.override_height if meta.override_height > 0 else base_h
-        
-        origin_x: int = actual_sheet_index * final_w
-        origin_y: int = meta.row * base_h
-        
-        display_w: int = max(base_w, final_w * 2)
-        display_h: int = max(base_h, final_h * 2)
-        
-        raw_rect = QRect(origin_x, origin_y, display_w, display_h)
-        raw_tile = sheet.copy(raw_rect)
-        
-        crop_rect: QRect = QRect(meta.offset_x, meta.offset_y, final_w, final_h)
-        
-        return raw_tile, crop_rect
+
+        stride_x: int = meta.cell_width if meta.cell_width > 0 else base_w
+        stride_y: int = meta.cell_height if meta.cell_height > 0 else base_h
+        final_w: int = meta.override_width if meta.override_width > 0 else stride_x
+        final_h: int = meta.override_height if meta.override_height > 0 else stride_y
+
+        origin_x: int = actual_sheet_index * stride_x
+        origin_y: int = meta.row * stride_y
+
+        if fixed_padding is not None:
+            pad_left: int = fixed_padding.x()
+            pad_top: int = fixed_padding.y()
+        else:
+            pad_left = max(stride_x // 2, 24, max(0, -meta.offset_x) + 16)
+            pad_top = max(stride_y // 2, 24, max(0, -meta.offset_y) + 16)
+
+        pad_right: int = max(stride_x // 2, 24, max(0, meta.offset_x + final_w - stride_x) + 16)
+        pad_bottom: int = max(stride_y // 2, 24, max(0, meta.offset_y + final_h - stride_y) + 16)
+
+        canvas_w: int = max(1, pad_left + stride_x + pad_right)
+        canvas_h: int = max(1, pad_top + stride_y + pad_bottom)
+        canvas = QPixmap(canvas_w, canvas_h)
+        canvas.fill(Qt.GlobalColor.transparent)
+
+        desired_src = QRect(origin_x - pad_left, origin_y - pad_top, canvas_w, canvas_h)
+        src_rect: QRect = desired_src.intersected(sheet.rect())
+        if not src_rect.isEmpty():
+            painter = QPainter(canvas)
+            painter.drawPixmap(
+                src_rect.x() - desired_src.x(),
+                src_rect.y() - desired_src.y(),
+                sheet.copy(src_rect),
+            )
+            painter.end()
+
+        crop_rect = QRect(meta.offset_x, meta.offset_y, final_w, final_h)
+        origin_offset = QPoint(pad_left, pad_top)
+        cell_rect = QRect(0, 0, stride_x, stride_y)
+        return canvas, crop_rect, origin_offset, cell_rect
     
     def bake_sprite_sheet(self) -> bool:
         return self.manager.bake_sprite_sheet()
+
+    def resize_sprite_sheet(
+        self,
+        new_width: int,
+        new_height: int,
+        *,
+        smooth: bool = False,
+        scale_metadata: bool = True,
+    ) -> bool:
+        return self.manager.resize_sprite_sheet(
+            new_width,
+            new_height,
+            smooth=smooth,
+            scale_metadata=scale_metadata,
+        )
     
     def apply_crop_to_all(self, source_state: str) -> None:
-        """Copies the crop offsets and dimensions of the source state to all other states."""
+        """Copies the crop offsets, cell strides, and dimensions of the source state to all other states."""
         source_meta: Optional[AnimationMeta] = self.manager.animations.get(source_state)
         if source_meta is None: return
         
         for state, meta in self.manager.animations.items():
             if state != source_state:
+                meta.cell_width = source_meta.cell_width
+                meta.cell_height = source_meta.cell_height
                 meta.override_width = source_meta.override_width
                 meta.override_height = source_meta.override_height
                 meta.offset_x = source_meta.offset_x

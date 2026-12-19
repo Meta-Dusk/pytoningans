@@ -1,8 +1,9 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
+    from ...types import ModId, Pos2D
     from ..entity import IBaseEntity, IEntity, IItem, IStructure
     from .world import IWorld
 
@@ -17,14 +18,15 @@ class IEntityManager(Protocol):
 
     def spawn_entity(
         self,
-        x: float,
-        y: float,
-        mod_folder: str,
+        mod_id: ModId,
+        pos: Optional[Pos2D] = None,
+        *,
         target_world: Optional[IWorld] = None,
         instance_name: Optional[str] = None,
         fade_in: Optional[bool] = None,
+        custom_data: Optional[dict[str, Any]] = None,
     ) -> Optional[IBaseEntity]:
-        """Spawns an entity or structure into the game world."""
+        """Spawns an entity, item, or structure into the game world."""
         ...
 
     def remove_entity(self, entity: IBaseEntity) -> None:

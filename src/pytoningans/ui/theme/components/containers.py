@@ -242,5 +242,153 @@ QProgressBar#IndeterminateBar::chunk {{
     background-color: {p.accent};
     border-radius: 2px;
 }}
+
+/* --- Mod Editor Header Pills & Accents --- */
+QLabel#ModContextStandalone {{
+    font-size: 10px;
+    font-weight: bold;
+    color: {p.helper_text};
+}}
+
+QLabel#ModContextPack {{
+    font-size: 10px;
+    font-weight: bold;
+    color: #c084fc;
+}}
+
+QLabel#PillModName {{
+    color: {p.text_base};
+    background-color: rgba(148, 163, 184, 0.14);
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 10px;
+    padding: 2px 10px;
+    font-weight: bold;
+    font-size: 12px;
+}}
+
+QLabel#PillEntityType {{
+    color: {p.badge_info_text};
+    background-color: {p.badge_info_bg};
+    border: 1px solid {p.badge_info_border};
+    border-radius: 10px;
+    padding: 2px 9px;
+    font-weight: bold;
+    font-size: 11px;
+}}
+
+QLabel#PillVersion {{
+    color: {p.helper_text};
+    background-color: rgba(148, 163, 184, 0.10);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-style: italic;
+}}
+
+QLabel#PillVersionLegacy {{
+    color: {p.badge_warning_text};
+    background-color: {p.badge_warning_bg};
+    border: 1px solid {p.badge_warning_border};
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QCheckBox#CropCheck {{
+    font-weight: bold;
+    color: #ff4444;
+}}
+
+QCheckBox#HoldCheck {{
+    color: {p.badge_warning_text};
+    font-weight: bold;
+}}
+
+QCheckBox#AttackFrameCheck {{
+    color: {p.badge_danger_text};
+    font-weight: bold;
+}}
+
+QLabel#StaticIndicator {{
+    color: {p.badge_info_text};
+    font-weight: bold;
+    font-size: 11px;
+}}
+
+/* --- Auth Dialog & Inline Status --- */
+QFrame#SessionBanner {{
+    background-color: {p.card_bg};
+    border: 1px solid {p.accent};
+    border-radius: 6px;
+}}
+
+QLabel#SessionBannerTitle {{
+    font-size: 12px;
+    font-weight: bold;
+    color: {p.text_base};
+}}
+
+QLabel#SessionBannerSub {{
+    font-size: 11px;
+    color: {p.helper_text};
+}}
+
+QLabel#InlineErrorLabel {{
+    color: {p.badge_danger_text};
+    font-size: 11px;
+}}
+
+QLabel#MutedHintLabel {{
+    color: {p.helper_text};
+    font-size: 11px;
+}}
+
+/* --- Mod Manager Hub Switch Banner --- */
+QFrame#SwitchHintBanner {{
+    background-color: {p.badge_info_bg};
+    border: 1px solid {p.badge_info_border};
+    border-radius: 6px;
+}}
+
+QLabel#SwitchHintText {{
+    color: {p.badge_info_text};
+    font-weight: bold;
+    font-size: 12px;
+}}
+
+/* --- Mod Card Typography & Tag Chips --- */
+QLabel#CardTitle {{
+    font-size: 14px;
+    font-weight: bold;
+    color: {p.text_base};
+}}
+
+QLabel#CardMeta {{
+    font-size: 11px;
+    color: {p.helper_text};
+}}
+
+QLabel#CardDesc {{
+    font-size: 12px;
+    color: {p.text_base};
+}}
+
+QLabel#TagChip {{
+    background-color: {p.tag_badge_bg};
+    color: {p.tag_badge_text};
+    border: 1px solid {p.tag_badge_border};
+    border-radius: 3px;
+    padding: 1px 5px;
+    font-size: 10px;
+}}
+
+/* --- Custom Mod HUD Overlay --- */
+QFrame#CustomHUDFrame {{
+    background-color: rgba(20, 20, 28, 215);
+    border: 1px solid {p.card_border};
+    border-radius: 8px;
+}}
 """
 

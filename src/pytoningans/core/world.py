@@ -1,25 +1,65 @@
 from __future__ import annotations
 
-import ctypes
+import ctypes, sys
 from ctypes import wintypes
-from typing import TYPE_CHECKING, cast, Optional, Union
+from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
-from PySide6.QtCore import Qt, QPoint, QPointF, QEvent
+from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QRect
 from PySide6.QtGui import QColor, QBrush
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
-from .entity.indicators import DamageNumberItem
+from .api.types import Pos2D
+from .constants import EntityState, RenderLayer
+from .entity.indicators import DamageNumberItem, FloatingTextItem
+from .entity.physics.helpers import get_effective_hitbox
+from .settings import SettingsManager
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect, QRectF, QObject, QByteArray
+    from PySide6.QtCore import QRectF, QObject, QByteArray
     from PySide6.QtGui import QScreen, QKeyEvent, QMouseEvent
     from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem, QWidget
     from .entity_manager import EntityManager
     from .entity import BaseEntity, BaseStructure, BaseItem, Entity
     from .window_tracker import TrackedWindow
     from .spawning import SpawningSystem
+
+
+_ABM_GETSTATE = 0x00000004
+_ABM_GETTASKBARPOS = 0x00000005
+_ABS_AUTOHIDE = 0x00000001
+_ABE_LEFT = 0
+_ABE_TOP = 1
+_ABE_RIGHT = 2
+_ABE_BOTTOM = 3
+
+
+class _APPBARDATA(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wintypes.DWORD),
+        ("hWnd", wintypes.HWND),
+        ("uCallbackMessage", wintypes.UINT),
+        ("uEdge", wintypes.UINT),
+        ("rc", wintypes.RECT),
+        ("lParam", wintypes.LPARAM),
+    ]
+
+
+def _get_autohide_taskbar_edge() -> Optional[int]:
+    """Returns the edge (ABE_*) of the Windows auto-hide taskbar if active, else None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        abd = _APPBARDATA()
+        abd.cbSize = ctypes.sizeof(_APPBARDATA)
+        state = ctypes.windll.shell32.SHAppBarMessage(_ABM_GETSTATE, ctypes.byref(abd))
+        if state & _ABS_AUTOHIDE:
+            ctypes.windll.shell32.SHAppBarMessage(_ABM_GETTASKBARPOS, ctypes.byref(abd))
+            return int(abd.uEdge)
+    except Exception:
+        return None
+    return None
 
 
 class WorldView(QGraphicsView):
@@ -80,9 +120,13 @@ class WorldOverlay(QMainWindow):
         self.active_entities: list[Entity] = []
         self.active_structures: list[BaseStructure] = []
         self.active_items: list[BaseItem] = []
-        self.active_damage_numbers: list[DamageNumberItem] = []
+        self.active_floating_texts: list[FloatingTextItem] = []
+        self.active_damage_numbers: list[FloatingTextItem] = self.active_floating_texts
         self.active_window_rects: list[QRect] = []
         self.active_windows: list[tuple[TrackedWindow, QRect]] = []
+        self.active_taskbar_rects: list[QRect] = []
+        self._prev_taskbar_top: Optional[int] = None
+        self._last_scene_height: int = 0
         
         flags: Qt.WindowType = (
             Qt.WindowType.FramelessWindowHint | 
@@ -93,26 +137,148 @@ class WorldOverlay(QMainWindow):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         
         self.scene = QGraphicsScene(self)
-        
-        screen_geom: QRect = self.target_screen.availableGeometry()
-        self.scene.setSceneRect(0, 0, screen_geom.width(), screen_geom.height())
-        
+
         #? Invisible alpha=1 backing to enable
         #? Windows DWM hit testing when placement mode is active
         self.capture_item: QGraphicsRectItem = self.scene.addRect(
-            0, 0, screen_geom.width(), screen_geom.height(),
+            0, 0, 1, 1,
             brush=QBrush(QColor(0, 0, 0, 1)),
             pen=Qt.PenStyle.NoPen
         )
-        self.capture_item.setZValue(-1000)
+        self.capture_item.setZValue(RenderLayer.CAPTURE_BACKING)
         self.capture_item.setVisible(False)
         
         self.particle_manager = ParticleManager(self.scene)
+        self.ui = manager.ui_manager
 
         self.view = WorldView(self.scene, self)
         
         self.setCentralWidget(self.view)
-        self.setGeometry(screen_geom)
+        self._apply_screen_geometry()
+        self.target_screen.availableGeometryChanged.connect(
+            lambda _r: self._apply_screen_geometry()
+        )
+        self.target_screen.geometryChanged.connect(
+            lambda _r: self._apply_screen_geometry()
+        )
+
+    @staticmethod
+    def _compute_overlay_geometry(screen: QScreen) -> QRect:
+        """
+        Computes overlay bounds that exclude docked taskbars and avoid matching
+        the full monitor rect (which triggers Windows DWM fullscreen detection
+        and blocks auto-hide taskbar hover triggers).
+        """
+        avail: QRect = screen.availableGeometry()
+        full: QRect = screen.geometry()
+        if avail != full:
+            return avail
+
+        edge: Optional[int] = _get_autohide_taskbar_edge()
+        if edge == _ABE_LEFT:
+            return avail.adjusted(2, 0, 0, 0)
+        if edge == _ABE_TOP:
+            return avail.adjusted(0, 2, 0, 0)
+        if edge == _ABE_RIGHT:
+            return avail.adjusted(0, 0, -2, 0)
+        return avail.adjusted(0, 0, 0, -2)
+
+    def _apply_screen_geometry(self) -> None:
+        old_height: int = self._last_scene_height
+        overlay_geom: QRect = self._compute_overlay_geometry(self.target_screen)
+        self.scene.setSceneRect(0, 0, overlay_geom.width(), overlay_geom.height())
+        self.capture_item.setRect(0, 0, overlay_geom.width(), overlay_geom.height())
+        self.setGeometry(overlay_geom)
+        self._last_scene_height = overlay_geom.height()
+        if (
+            old_height > 0 and
+            overlay_geom.height() < old_height - 2 and
+            SettingsManager.get().settings.enable_taskbar_physics
+        ):
+            self.apply_taskbar_push(
+                float(overlay_geom.height()),
+                float(old_height - overlay_geom.height()),
+                16,
+            )
+
+    def apply_taskbar_push(
+        self,
+        new_floor_y: float,
+        rise_px: float,
+        dt_ms: int,
+        horizontal_bounds: Optional[tuple[float, float]] = None,
+    ) -> None:
+        """Lifts grounded/overlapping entities upward and applies an upward velocity kick."""
+        dt_scale: float = max(1.0, dt_ms / 16.0)
+        kick: float = min(18.0, max(5.5, (rise_px / dt_scale) * 1.4))
+
+        for obj in (*self.active_entities, *self.active_items, *self.active_structures):
+            if (
+                obj.is_dragged or
+                not obj.is_physics_enabled or
+                not obj.locks.physics or
+                getattr(obj, "is_dead", False) or
+                getattr(obj, "is_held", False)
+            ):
+                continue
+
+            hb: QRect = get_effective_hitbox(obj)
+            hb_left: float = obj.x() + hb.x()
+            hb_right: float = hb_left + hb.width()
+            hb_bottom: float = obj.y() + hb.y() + hb.height()
+
+            if horizontal_bounds is not None and (
+                hb_right <= horizontal_bounds[0] or hb_left >= horizontal_bounds[1]
+            ):
+                continue
+
+            can_fly: bool = obj.mod_manager.can_fly if obj.mod_manager is not None else False
+            if can_fly and hb_bottom <= new_floor_y:
+                continue
+
+            if hb_bottom >= new_floor_y - 4.0:
+                target_y: float = float(new_floor_y - hb.y() - hb.height())
+                if obj.y() > target_y:
+                    obj.setPos(obj.x(), target_y)
+                obj.velocity_y = min(obj.velocity_y, -kick)
+                obj.target_pos = None
+                if obj.physics_sys is not None:
+                    if obj.physics_sys.is_climbing:
+                        obj.physics_sys.stop_climb()
+                    obj.physics_sys.is_grounded = False
+                    obj.physics_sys._ground_state_initialized = True
+                if (
+                    obj.anim_sys is not None and
+                    obj.mod_manager is not None and
+                    obj.mod_manager.entity_type == "entity"
+                ):
+                    obj.anim_sys.set_state(EntityState.JUMPING)
+
+    def update_taskbar_rects(self, rects: list[QRect], dt_ms: int) -> None:
+        """Updates raised taskbar bounds and pushes entities upward when the bar rises."""
+        self.active_taskbar_rects = rects
+        scene_bottom: int = int(self.scene.sceneRect().bottom())
+        bottom_bars: list[QRect] = [
+            r for r in rects if r.bottom() >= scene_bottom - 8 and r.height() >= 4
+        ]
+        curr_top: Optional[int] = min((r.top() for r in bottom_bars), default=None)
+        if curr_top is not None:
+            prev_top: int = (
+                self._prev_taskbar_top if self._prev_taskbar_top is not None else scene_bottom
+            )
+            rise_px: int = max(0, prev_top - curr_top)
+            self._prev_taskbar_top = curr_top
+            if rise_px > 0:
+                min_left: float = float(min(r.left() for r in bottom_bars))
+                max_right: float = float(max(r.right() for r in bottom_bars))
+                self.apply_taskbar_push(
+                    float(curr_top),
+                    float(rise_px),
+                    dt_ms,
+                    horizontal_bounds=(min_left, max_right),
+                )
+        else:
+            self._prev_taskbar_top = None
 
     def set_input_capture(self, enabled: bool) -> None:
         """
@@ -122,6 +288,15 @@ class WorldOverlay(QMainWindow):
         self.capture_item.setVisible(enabled)
         self.view.viewport().update()
         
+    @staticmethod
+    def _is_item_passthrough(item: QGraphicsItem) -> bool:
+        cur: Optional[QGraphicsItem] = item
+        while cur is not None:
+            if getattr(cur, "passthrough_mouse", False):
+                return True
+            cur = cur.parentItem()
+        return False
+
     def nativeEvent(
         self, eventType: Union[QByteArray, bytes, bytearray, memoryview[int]],
         message: int
@@ -144,18 +319,18 @@ class WorldOverlay(QMainWindow):
 
             local_pos: QPoint = self.view.mapFromGlobal(QPoint(x, y))
             scene_pos: QPointF = self.view.mapToScene(local_pos)
-            
-            item: Optional[QGraphicsItem] = self.scene.itemAt(
-                scene_pos, self.view.transform()
+
+            items: list[QGraphicsItem] = self.scene.items(
+                scene_pos,
+                Qt.ItemSelectionMode.IntersectsItemShape,
+                Qt.SortOrder.DescendingOrder,
+                self.view.transform(),
             )
-            # Ignore background capture surface AND passthrough particles
-            if (
-                item is not None and
-                item != self.capture_item and
-                not getattr(item, "passthrough_mouse", False)
-            ):
+            for item in items:
+                if item == self.capture_item or self._is_item_passthrough(item):
+                    continue
                 return True, HTCLIENT
-                
+
             return True, HTTRANSPARENT
             
         return super().nativeEvent(eventType, message)
@@ -165,7 +340,46 @@ class WorldOverlay(QMainWindow):
     ) -> None:
         indicator = DamageNumberItem(amount, scene_pos, is_heal)
         self.scene.addItem(indicator)
-        self.active_damage_numbers.append(indicator)
+        self.active_floating_texts.append(indicator)
+
+    def spawn_floating_text(
+        self,
+        text: str,
+        pos: Pos2D | QPointF,
+        *,
+        color: Any = "#ffffff",
+        outline_color: Optional[Any] = (12, 12, 12, 240),
+        outline_width: float = 2.6,
+        font_size: int = 11,
+        font_family: str = "Pixel Code",
+        bold: bool = True,
+        duration_ms: int = 1000,
+        rise_distance: float = 38.0,
+        drift_x: float = 0.0,
+        random_drift_x: float = 0.0,
+        scale_pop: bool = True,
+        fade_start: float = 0.6,
+    ) -> None:
+        """Spawns customizable floating text in world scene coordinates."""
+        start_pos: QPointF = pos if isinstance(pos, QPointF) else QPointF(pos.x, pos.y)
+        indicator = FloatingTextItem(
+            text=text,
+            start_pos=start_pos,
+            color=color,
+            outline_color=outline_color,
+            outline_width=outline_width,
+            font_size=font_size,
+            font_family=font_family,
+            bold=bold,
+            duration_ms=duration_ms,
+            rise_distance=rise_distance,
+            drift_x=drift_x,
+            random_drift_x=random_drift_x,
+            scale_pop=scale_pop,
+            fade_start=fade_start,
+        )
+        self.scene.addItem(indicator)
+        self.active_floating_texts.append(indicator)
 
     def move_window(self, win_rect: QRect, dx: int, dy: int) -> bool:
         """
@@ -189,8 +403,13 @@ class WorldOverlay(QMainWindow):
             tw.hwnd, dx, dy
         )
         if success and (actual_dx != 0 or actual_dy != 0):
-            lr.translate(actual_dx, actual_dy)
-            if win_rect is not lr:
+            win_rect_updated: bool = False
+            for entry_tw, entry_lr in self.active_windows:
+                if entry_tw.hwnd == tw.hwnd:
+                    entry_lr.translate(actual_dx, actual_dy)
+                    if entry_lr is win_rect:
+                        win_rect_updated = True
+            if not win_rect_updated:
                 win_rect.translate(actual_dx, actual_dy)
 
             # Carry any entities currently standing on top of this window platform
@@ -235,10 +454,10 @@ class WorldOverlay(QMainWindow):
             active_entities=cast(list["BaseEntity"], self.active_entities),
         )
 
-        # Tick floating combat numbers
-        for num in list(self.active_damage_numbers):
+        # Tick floating text and combat numbers
+        for num in list(self.active_floating_texts):
             if not num.tick(dt): continue
             if num.scene() is not None:
                 self.scene.removeItem(num)
-            if num in self.active_damage_numbers:
-                self.active_damage_numbers.remove(num)
+            if num in self.active_floating_texts:
+                self.active_floating_texts.remove(num)

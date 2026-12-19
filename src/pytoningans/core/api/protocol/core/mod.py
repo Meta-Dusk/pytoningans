@@ -18,6 +18,11 @@ class IModInfo(Protocol):
     jump_height: int
     move_speed: float
     regen_rate: float
+    bounciness: float
+    is_bouncy: bool
+    solid_collision: bool
+    allow_wall_climb: bool
+    repeatable_use: bool
     can_fly: bool
     can_climb_walls: bool
     can_move_windows: bool

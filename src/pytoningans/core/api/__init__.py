@@ -8,12 +8,14 @@ in any standalone development environment or IDE.
 Modular Package Structure:
 - `api.types`: Coordinates, primitives, geometry protocols, and state enums.
 - `api.components`: Entity and structure component system base classes and protocols.
-- `api.protocols`: Structural subtyping interfaces for entities, structures, managers, worlds, and particles.
+- `api.protocol`: Structural subtyping interfaces for entities, structures, managers, worlds, and particles.
 - `api.behaviors`: Base hook classes for writing custom entity and structure AI in `behavior.py`.
+- `api.modpack`: Shared modpack controller base class and context menu actions.
+- `api.ui`: Qt-free protocols for floating mod windows, HUD overlays, and Mod Settings panels.
 """
 from __future__ import annotations
 
-__version__: str = "0.8.14"
+__version__: str = "0.9.0"
 
 from .protocol.core import (
     IEntityManager,
@@ -53,8 +55,10 @@ from .types import (
     StructureState,
     ItemState,
     BehaviorType,
+    HitboxType,
     AttackType,
     DeathAnimation,
+    ModId,
     OptionalOnHitWindowCallback,
     OptionalOnHitEntityCallback,
     OptionalOnExpireCallback,
@@ -82,6 +86,23 @@ from .modpack import (
     PackMenuAction,
 )
 
+from .ui import (
+    HUDAnchor,
+    IUIWidget,
+    IUILabel,
+    IUIButton,
+    IUICheckbox,
+    IUISlider,
+    IUIProgressBar,
+    IUITextInput,
+    IUINumberInput,
+    IUIDropdown,
+    IUIContainer,
+    ICustomWindow,
+    ICustomHUD,
+    IUIManager,
+)
+
 __all__ = [
     "__version__",
 
@@ -107,8 +128,10 @@ __all__ = [
     "StructureState",
     "ItemState",
     "BehaviorType",
+    "HitboxType",
     "AttackType",
     "DeathAnimation",
+    "ModId",
     
     # Callback Types
     "OptionalOnHitWindowCallback",
@@ -150,5 +173,21 @@ __all__ = [
 
     # Modpacks
     "BaseModPack",
-    "PackMenuAction"
+    "PackMenuAction",
+
+    # Custom UI
+    "HUDAnchor",
+    "IUIWidget",
+    "IUILabel",
+    "IUIButton",
+    "IUICheckbox",
+    "IUISlider",
+    "IUIProgressBar",
+    "IUITextInput",
+    "IUINumberInput",
+    "IUIDropdown",
+    "IUIContainer",
+    "ICustomWindow",
+    "ICustomHUD",
+    "IUIManager",
 ]

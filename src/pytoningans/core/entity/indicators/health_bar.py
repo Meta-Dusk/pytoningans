@@ -7,10 +7,11 @@ from PySide6.QtWidgets import QGraphicsItem
 from PySide6.QtGui import QPainter, QColor, QFont, QPen, QBrush, QFontMetrics
 from PySide6.QtCore import QRectF, Qt
 
+from ...constants import RenderLayer
 from ...settings import SettingsManager, HealthBarMode
 
 if TYPE_CHECKING:
-    from PySide6.QtWidgets import QStyleOptionGraphicsItem, QWidget
+    from PySide6.QtWidgets import QStyleOptionGraphicsItem, QWidget, QGraphicsScene
     from ...entity import Entity
 
 
@@ -24,9 +25,12 @@ class HealthBarItem(QGraphicsItem):
     - Auto-hide on damage timer or persistent visibility based on settings.
     """
     def __init__(self, parent_entity: Entity) -> None:
-        super().__init__(parent_entity)
+        super().__init__(None)
         self.entity: Optional[Entity] = parent_entity
-        self.setZValue(4.0)
+        self.passthrough_mouse: bool = True
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setAcceptHoverEvents(False)
+        self.setZValue(RenderLayer.UI_HEALTH_BAR)
 
         self.card_w: float = 64.0
         self.card_h: float = 27.0
@@ -55,6 +59,7 @@ class HealthBarItem(QGraphicsItem):
         SettingsManager.get().settings_changed.connect(self.apply_settings)
         self._signals_connected: bool = True
 
+        self._sync_scene()
         self.update_position()
         self.apply_settings()
 
@@ -229,8 +234,20 @@ class HealthBarItem(QGraphicsItem):
         if needs_redraw:
             self.update()
 
+    def _sync_scene(self) -> None:
+        if self.entity is None:
+            return
+        target_scene: Optional[QGraphicsScene] = self.entity.scene()
+        if target_scene is None and self.entity.world is not None:
+            target_scene = self.entity.world.scene
+        if target_scene is not None and self.scene() is not target_scene:
+            if self.scene() is not None:
+                self.scene().removeItem(self)
+            target_scene.addItem(self)
+
     def update_position(self) -> None:
         if self.entity is None: return
+        self._sync_scene()
         entity_w: float = self.entity.boundingRect().width()
         name_text: str = self.entity.instance_name or self.entity.display_name or "Entity"
 
@@ -247,7 +264,7 @@ class HealthBarItem(QGraphicsItem):
 
         x: float = (entity_w - card_w) / 2.0
         y: float = -self.card_h - 4.0
-        self.setPos(x, y)
+        self.setPos(self.entity.x() + x, self.entity.y() + y)
 
     def boundingRect(self) -> QRectF:
         pad: float = 14.0

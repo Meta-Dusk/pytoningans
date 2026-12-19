@@ -5,9 +5,9 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt
 
-from pytoningans.ui.mod_editor.controller import ModEditorController
-from pytoningans.ui.mod_editor.components import CollapsibleSection, create_info_label
-from pytoningans.ui.mod_editor.dialogs import TriggerDialog
+from ..controller import ModEditorController
+from ..components import CollapsibleSection, create_info_label
+from ..dialogs import TriggerDialog
 from .base_panel import BasePanel
 
 class DialoguePanel(BasePanel):
@@ -27,7 +27,14 @@ class DialoguePanel(BasePanel):
         sec_layout = QVBoxLayout()
         
         # --- Plain Dialogue UI ---
-        sec_layout.addWidget(create_info_label("Plain Dialogue:", "Dialogues randomly spoken while wandering."))
+        sec_layout.addWidget(
+            create_info_label(
+                "Plain Dialogue:",
+                "Dialogues randomly spoken while wandering.\n"
+                "Tip: Wrap kaomoji or phrases in <g>...</g> (or <nobr>...</nobr>) "
+                "so they never wrap mid-group or get cut off during typing."
+            )
+        )
         
         self.plain_filter_input = QLineEdit()
         self.plain_filter_input.setPlaceholderText("Filter plain dialogue...")

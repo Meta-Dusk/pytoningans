@@ -1,59 +1,23 @@
-import platform
-from typing import Optional
-
 from PySide6.QtCore import Qt, QRectF
 from PySide6.QtGui import QColor, QIcon, QPainter, QPainterPath, QPixmap, QTransform
 
-from .paths import get_asset_path
-
-is_windows: bool = platform.system() == "Windows"
-
-# Store the cached icon privately
-_main_window_icon: Optional[QIcon] = None
-
 def get_main_icon() -> QIcon:
-    """Lazily loads and caches the main window icon."""
-    global _main_window_icon
-    if _main_window_icon is None:
-        _main_window_icon = QIcon(
-            get_asset_path(
-                "assets/icon.ico"
-                if is_windows else
-                "assets/icon.png"
-            ).as_posix()
-        )
-    return _main_window_icon
+    """Lazily loads and caches the main window icon via the theme icon registry."""
+    from pytoningans.ui.theme.icons import get_main_icon as _get_theme_main_icon
+    return _get_theme_main_icon()
 
-
-_google_icon: Optional[QIcon] = None
 
 def get_google_icon() -> QIcon:
-    """Lazily loads and caches the Google logo icon."""
-    global _google_icon
-    if _google_icon is None:
-        icon_path = get_asset_path("assets/ui/google_icon.png")
-        if icon_path.exists():
-            _google_icon = QIcon(icon_path.as_posix())
-        else:
-            _google_icon = QIcon()
-    return _google_icon
+    """Lazily loads and caches the Google logo icon via the theme icon registry."""
+    from pytoningans.ui.theme.icons import get_google_icon as _get_theme_google_icon
+    return _get_theme_google_icon()
 
-
-_github_icon: Optional[QIcon] = None
 
 def get_github_icon() -> QIcon:
-    """Lazily loads and caches the GitHub logo icon."""
-    global _github_icon
-    if _github_icon is None:
-        icon_path = get_asset_path("assets/ui/github_icon.png")
-        if icon_path.exists():
-            _github_icon = QIcon(icon_path.as_posix())
-        else:
-            _github_icon = QIcon()
-    return _github_icon
+    """Lazily loads and caches the GitHub logo icon via the theme icon registry."""
+    from pytoningans.ui.theme.icons import get_github_icon as _get_theme_github_icon
+    return _get_theme_github_icon()
 
-
-_discord_icon: Optional[QIcon] = None
 
 # Official Discord Clyde geometry in its native 127.14 x 96.36 viewBox
 _CLYDE_VIEWBOX_W = 127.14
@@ -128,16 +92,18 @@ def _render_discord_pixmap(size: int) -> QPixmap:
     return pix
 
 
+def _build_discord_fallback_icon() -> QIcon:
+    icon = QIcon()
+    for px in (16, 24, 32, 48, 64):
+        icon.addPixmap(_render_discord_pixmap(px))
+    return icon
+
+
 def get_discord_icon() -> QIcon:
-    """Lazily loads assets/ui/discord_icon.png or renders a crisp fallback Discord badge."""
-    global _discord_icon
-    if _discord_icon is None:
-        icon_path = get_asset_path("assets/ui/discord_icon.png")
-        if icon_path.exists():
-            _discord_icon = QIcon(icon_path.as_posix())
-        else:
-            icon = QIcon()
-            for px in (16, 24, 32, 48, 64):
-                icon.addPixmap(_render_discord_pixmap(px))
-            _discord_icon = icon
-    return _discord_icon
+    """Loads assets/ui/discord_icon.png (or theme override) or renders the Clyde badge."""
+    from pytoningans.ui.theme.icons import (
+        get_discord_icon as _get_theme_discord_icon,
+        register_icon_fallback,
+    )
+    register_icon_fallback("discord", _build_discord_fallback_icon)
+    return _get_theme_discord_icon()

@@ -7,6 +7,8 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGraphicsPixmapItem
 from .types import ParticleConfig
 from ..api import Pos2D
+from ..constants import RenderLayer
+from ..settings import SettingsManager
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRectF
@@ -51,6 +53,17 @@ class Particle(QGraphicsPixmapItem):
         if self.config.passthrough_mouse:
             self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
             self.setAcceptHoverEvents(False)
+
+        self.setZValue(
+            RenderLayer.PARTICLE_FRONT_UI if
+            SettingsManager.get().settings.particles_in_front_of_ui else
+            RenderLayer.PARTICLE_BEHIND_UI
+        )
+
+    @property
+    def passthrough_mouse(self) -> bool:
+        """Returns True if mouse events pass through this particle."""
+        return self.config.passthrough_mouse
 
     # --- Tagging System Helper Methods ---
 

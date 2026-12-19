@@ -3,7 +3,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, cast
 from PySide6.QtCore import Qt
 
-from ..api import BaseItemBehavior, BaseEntityBehavior
+from ..api import BaseItemBehavior
 from ..constants import ItemState
 from ..entity import BaseEntity
 
@@ -37,6 +37,10 @@ class BaseItem(BaseEntity):
         self.holder: Optional[Entity] = None
         self._pickup_cooldown: int = 0
         self._last_holder: Optional[Entity] = None
+        self._is_used: bool = False
+        self._pending_static_use_reset: bool = False
+        if self.anim_sys is not None:
+            self.anim_sys.animation_finished.connect(self._on_animation_finished)
 
     @property
     def is_interactable(self) -> bool:
@@ -53,13 +57,33 @@ class BaseItem(BaseEntity):
         """Returns True if the item is a stateless / single-sprite item."""
         return self.mod_manager.is_static if self.mod_manager is not None else False
 
+    @property
+    def repeatable_use(self) -> bool:
+        """Returns True if this item can be used repeatedly without locking in USED state."""
+        return bool(self.mod_manager.repeatable_use) if self.mod_manager is not None else False
+
+    @property
+    def is_used(self) -> bool:
+        """Returns True if this single-use item has already been consumed/used."""
+        return self._is_used
+
+    def reset_use(self) -> None:
+        """Clears the used flag and restores HELD/IDLE state if currently USED."""
+        self._is_used = False
+        self._pending_static_use_reset = False
+        if self._state == ItemState.USED:
+            self.state = ItemState.HELD if self.is_held else ItemState.IDLE
+
     @BaseEntity.state.setter
     def state(self, value: str) -> None:
+        if self._state == value:
+            return
         old_state: str = self._state
-        self._state = value
         if not self.is_static and self.anim_sys is not None:
             self.anim_sys.set_state(value)
-        self._on_state_change(old_state, value)
+        else:
+            self._state = value
+            self._on_state_change(old_state, value)
 
     def set_physics_enabled(self, enabled: bool) -> None:
         """Sets whether the item is affected by gravity when dropped on the ground."""
@@ -177,8 +201,13 @@ class BaseItem(BaseEntity):
     def use(self, entity: Optional[Entity] = None) -> bool:
         """
         Activates or consumes this item.
-        Calls modder on_use callback and sets state to USED.
+        Calls modder on_use callback and transitions to USED state.
+        Single-use items ignore further calls unless `reset_use()` is called.
+        Repeatable items replay the USED animation and return to HELD/IDLE on completion.
         """
+        if not self.repeatable_use and self._is_used:
+            return False
+
         caller: Optional[Entity] = entity or self.holder
         handled: bool = True
 
@@ -190,8 +219,24 @@ class BaseItem(BaseEntity):
                 print(f"Custom Item on_use Error: {e}")
                 handled = False
 
-        if handled: self.state = ItemState.USED
+        if handled:
+            if self.repeatable_use:
+                self._is_used = False
+                if self.is_static:
+                    self.state = ItemState.USED
+                    self._pending_static_use_reset = True
+                elif self.anim_sys is not None:
+                    self.anim_sys.set_state(ItemState.USED, force_restart=True)
+                else:
+                    self.state = ItemState.USED
+            else:
+                self._is_used = True
+                self.state = ItemState.USED
         return handled
+
+    def _on_animation_finished(self, _anim_name: str) -> None:
+        if self.repeatable_use and self._state == ItemState.USED:
+            self.state = ItemState.HELD if self.is_held else ItemState.IDLE
 
     def update_systems(
         self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None
@@ -210,8 +255,12 @@ class BaseItem(BaseEntity):
             else:
                 self._update_held_position()
 
+        if self._pending_static_use_reset:
+            self._pending_static_use_reset = False
+            if self.repeatable_use and self._state == ItemState.USED:
+                self.state = ItemState.HELD if self.is_held else ItemState.IDLE
+
         super().update_systems(dt, centers)
-        self._update_intersect_check()
 
         # Tick custom behavior
         behavior: Optional[BaseBehavior] = self.behavior
@@ -221,49 +270,16 @@ class BaseItem(BaseEntity):
         except Exception as e:
             print(f"Custom Item on_update Error: {e}")
 
-    def _update_intersect_check(self) -> None:
-        """Ground intersection checks when interactable (not held and not dragged)."""
-        if not self.is_interactable or self.world is None: return
-        item_rect: QRectF = self.sceneBoundingRect()
-        for entity in list(self.world.active_entities):
-            if entity.is_dead or not item_rect.intersects(entity.sceneBoundingRect()):
-                continue
+    def _can_collide(self) -> bool:
+        return super()._can_collide() and not self.is_held
 
-            if entity is self._last_holder and self._pickup_cooldown > 0:
-                continue
+    def _ignores_collision_with(self, other: BaseEntity) -> bool:
+        return other is self._last_holder and self._pickup_cooldown > 0
 
-            # Notify item custom behavior
-            if self._on_interact(entity): break
-
-            # Notify entity custom behavior
-            if self._on_item_interact(entity): break
-
-            # Default engine interaction if not intercepted by mod behaviors
-            if self._default_item_interaction(entity): break
-    
-    def _on_interact(self, entity: Entity) -> bool:
-        item_behavior: Optional[BaseBehavior] = self.behavior
-        if isinstance(item_behavior, BaseItemBehavior):
-            try:
-                handled_item: bool = item_behavior.on_interact(
-                    cast("IItem", self), cast("IEntity", entity)
-                )
-                if handled_item: return True
-            except Exception as e:
-                print(f"Custom Item on_interact Error: {e}")
-        return False
-    
-    def _on_item_interact(self, entity: Entity) -> bool:
-        entity_behavior: Optional[BaseBehavior] = entity.behavior
-        if isinstance(entity_behavior, BaseEntityBehavior):
-            try:
-                handled_entity: bool = entity_behavior.on_item_interact(
-                    cast("IEntity", entity), cast("IItem", self)
-                )
-                if handled_entity: return True
-            except Exception as e:
-                print(f"Custom Entity on_item_interact Error: {e}")
-        return False
+    def _handle_default_collision(self, other: BaseEntity) -> bool:
+        if not other._is_living_entity:
+            return False
+        return self._default_item_interaction(cast("Entity", other))
     
     def _default_item_interaction(self, entity: Entity) -> bool:
         if self.has_all_tags("consumable", "healing"):
@@ -302,6 +318,11 @@ class BaseItem(BaseEntity):
 
     def destroy(self) -> None:
         self._on_destroy()
+        if self.anim_sys is not None:
+            try:
+                self.anim_sys.animation_finished.disconnect(self._on_animation_finished)
+            except (RuntimeError, TypeError):
+                pass
         if self.is_held: self.drop()
 
         if self.world is not None and self.world.entity_manager is not None:

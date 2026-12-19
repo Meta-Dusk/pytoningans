@@ -126,6 +126,7 @@ nav:
       - Documentation: api/reference.md
       - Modpack Controller: api/modpack.md
       - Core: api/engine.md
+      - Custom UI: api/ui.md
       - Entities:
           - Entity Protocols: api/entity/entities.md
           - Custom Behaviors: api/entity/behaviors.md

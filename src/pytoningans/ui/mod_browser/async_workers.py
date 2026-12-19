@@ -108,6 +108,7 @@ class AuthWorker(QThread):
         email: str,
         password: str,
         username: str = "",
+        remember_me: bool = False,
         parent: Optional[QObject] = None,
     ) -> None:
         """
@@ -127,6 +128,7 @@ class AuthWorker(QThread):
         self.email: str = email
         self.password: str = password
         self.username: str = username
+        self.remember_me: bool = remember_me
 
     def run(self) -> None:
         """
@@ -136,9 +138,13 @@ class AuthWorker(QThread):
         try:
             match self.action:
                 case "signin":
-                    success, msg, user = self.auth.sign_in_with_password(self.email, self.password)
+                    success, msg, user = self.auth.sign_in_with_password(
+                        self.email, self.password, remember_me=self.remember_me
+                    )
                 case "signup":
-                    success, msg, user = self.auth.sign_up(self.email, self.password, self.username)
+                    success, msg, user = self.auth.sign_up(
+                        self.email, self.password, self.username, remember_me=self.remember_me
+                    )
                 case _:
                     success, msg, user = False, f"Unknown auth action '{self.action}'", None
 
@@ -161,3 +167,20 @@ class AdminCheckWorker(QThread):
             self.check_completed.emit(self.cloud.is_admin())
         except Exception:
             self.check_completed.emit(False)
+
+
+class StoragePurgeWorker(QThread):
+    """Background worker for admin-only purging of old mod archives from Supabase Storage."""
+
+    purge_completed = Signal(bool, str, dict)
+
+    def __init__(self, cloud: SupabaseClient, parent: Optional[QObject] = None) -> None:
+        super().__init__(parent)
+        self.cloud: SupabaseClient = cloud
+
+    def run(self) -> None:
+        try:
+            ok, msg, stats = self.cloud.purge_all_old_packages()
+            self.purge_completed.emit(ok, msg, stats)
+        except Exception as e:
+            self.purge_completed.emit(False, f"Storage purge failed: {e}", {})

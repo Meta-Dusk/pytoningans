@@ -27,3 +27,15 @@
 ::: pytoningans.core.api.DeathAnimation
     options:
         heading_level: 3
+
+::: pytoningans.core.api.HitboxType
+    options:
+        heading_level: 3
+
+::: pytoningans.core.api.HUDAnchor
+    options:
+        heading_level: 3
+
+::: pytoningans.core.api.ModId
+    options:
+        heading_level: 3

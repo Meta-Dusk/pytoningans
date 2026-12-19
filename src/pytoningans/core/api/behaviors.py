@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
-    from .protocol import IItem, IEntity, IStructure
+    from .protocol import IBaseEntity, IItem, IEntity, IStructure
     from .types import Pos2D
 
 
@@ -37,17 +37,11 @@ class BaseEntityBehavior:
         """
         return False
 
-    def on_interact(self, entity: IEntity, other_entity: IEntity) -> bool:
+    def on_collision(self, entity: IEntity, other: IBaseEntity) -> bool:
         """
-        Called when this entity collides with or approaches another living entity.
-        Return True to override the default social interaction.
-        """
-        return False
-
-    def on_item_interact(self, entity: IEntity, item: IItem) -> bool:
-        """
-        Called when this entity collides with or touches an item on the ground.
-        Return True to override default collision handling (e.g. automatically picking up).
+        Called when this entity's effective physics hitbox overlaps another entity,
+        item, or structure in the world.
+        Return True to mark the collision as handled (suppressing default item collision handling).
         """
         return False
 
@@ -87,6 +81,12 @@ class BaseEntityBehavior:
         """Called whenever the entity's state changes (e.g. idle -> moving)."""
         pass
 
+    def on_animation_trigger(
+        self, entity: IEntity, trigger: str, animation: str, frame: int
+    ) -> None:
+        """Called when a frame carrying a named animation trigger plays."""
+        pass
+
     def on_hover_enter(self, entity: IEntity) -> None:
         """Called when the mouse cursor enters the entity's bounding area."""
         pass
@@ -101,6 +101,27 @@ class BaseEntityBehavior:
 
     def on_flung(self, entity: IEntity, velocity: Pos2D) -> None:
         """Called when the entity is flung by the user, passing the applied velocity."""
+        pass
+
+    def on_land(self, entity: IEntity) -> None:
+        """
+        Called when a non-flying, non-bouncy entity enters a grounded state
+        after being airborne.
+        """
+        pass
+
+    def on_bounce(self, entity: IEntity) -> None:
+        """
+        Called when a bouncy entity rebounds off a floor, platform, ceiling,
+        window edge, or screen boundary.
+        """
+        pass
+
+    def on_settle(self, entity: IEntity) -> None:
+        """
+        Called when a non-flying, bouncy entity stops bouncing and enters
+        a grounded state.
+        """
         pass
 
     def on_cursor_released(self, entity: IEntity) -> None:
@@ -126,9 +147,13 @@ class BaseStructureBehavior:
         """Called every frame tick."""
         pass
 
-    def on_interact(self, structure: IStructure, entity: IEntity) -> None:
-        """Called when a living entity overlaps or touches this structure."""
-        pass
+    def on_collision(self, structure: IStructure, other: IBaseEntity) -> bool:
+        """
+        Called when another entity, item, or structure overlaps this structure's
+        effective physics hitbox.
+        Return True to mark the collision as handled.
+        """
+        return False
 
     def on_hover_enter(self, structure: IStructure) -> None:
         """Called when the mouse cursor enters the structure's bounding area."""
@@ -140,6 +165,33 @@ class BaseStructureBehavior:
 
     def on_state_change(self, structure: IStructure, old_state: str, new_state: str) -> None:
         """Called when the structure's operational state changes (e.g. idle <-> active)."""
+        pass
+
+    def on_animation_trigger(
+        self, structure: IStructure, trigger: str, animation: str, frame: int
+    ) -> None:
+        """Called when a frame carrying a named animation trigger plays."""
+        pass
+
+    def on_land(self, structure: IStructure) -> None:
+        """
+        Called when a non-flying, non-bouncy structure enters a grounded state
+        after being airborne.
+        """
+        pass
+
+    def on_bounce(self, structure: IStructure) -> None:
+        """
+        Called when a bouncy structure rebounds off a floor, platform, ceiling,
+        window edge, or screen boundary.
+        """
+        pass
+
+    def on_settle(self, structure: IStructure) -> None:
+        """
+        Called when a non-flying, bouncy structure stops bouncing and enters
+        a grounded state.
+        """
         pass
 
     def on_destroy(self, structure: IStructure) -> None:
@@ -179,15 +231,43 @@ class BaseItemBehavior:
         """Called when this item is dropped by its holder or released."""
         pass
 
-    def on_interact(self, item: IItem, entity: IEntity) -> bool:
+    def on_collision(self, item: IItem, other: IBaseEntity) -> bool:
         """
-        Called when a living entity collides with or touches this item on the ground.
-        Return True to override default collision handling.
+        Called when another entity, item, or structure overlaps this item's
+        effective physics hitbox while the item is interactable.
+        Return True to override default collision handling (e.g. consumable pickup/use).
         """
         return False
 
     def on_state_change(self, item: IItem, old_state: str, new_state: str) -> None:
         """Called when the item's operational state changes."""
+        pass
+
+    def on_animation_trigger(
+        self, item: IItem, trigger: str, animation: str, frame: int
+    ) -> None:
+        """Called when a frame carrying a named animation trigger plays."""
+        pass
+
+    def on_land(self, item: IItem) -> None:
+        """
+        Called when a non-flying, non-bouncy item enters a grounded state
+        after being airborne.
+        """
+        pass
+
+    def on_bounce(self, item: IItem) -> None:
+        """
+        Called when a bouncy item rebounds off a floor, platform, ceiling,
+        window edge, or screen boundary.
+        """
+        pass
+
+    def on_settle(self, item: IItem) -> None:
+        """
+        Called when a non-flying, bouncy item stops bouncing and enters
+        a grounded state.
+        """
         pass
 
     def on_hover_enter(self, item: IItem) -> None:

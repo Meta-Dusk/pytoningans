@@ -25,6 +25,7 @@ from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.settings import SettingsManager
 from ...utils import get_main_icon
 
+from ...ui.theme import repolish
 from ...ui.title_bar import CustomTitleBar
 from ...ui.mod_editor.components import CustomSizeGrip
 from ...ui.mod_inspector import ModInspectorDialog
@@ -74,7 +75,13 @@ class ModBrowserDialog(QDialog):
         self._setup_ui()
         
         self.auth.auth_state_changed.connect(self._update_auth_ui)
+        self.auth.session_expired.connect(self._on_session_expired)
+        self.auth.check_session_validity()
         self._update_auth_ui(self.auth.current_user)
+        if self.auth._store.last_expiry_reason:
+            expiry_notice: str = self.auth._store.last_expiry_reason
+            self.auth._store.last_expiry_reason = None
+            QMessageBox.information(self, "Session Expired", expiry_notice)
         
         self.settings_manager.settings_changed.connect(self._update_debug_visibility)
         
@@ -236,59 +243,27 @@ class ModBrowserDialog(QDialog):
         # Resize grip
         self.grip = CustomSizeGrip(self); self.grip.setFixedSize(16, 16)
 
+    def _on_session_expired(self, reason: str) -> None:
+        self._update_auth_ui(None)
+        if self.isVisible():
+            self.auth._store.last_expiry_reason = None
+            QMessageBox.information(self, "Session Expired", reason)
+
     def _update_auth_ui(self, user: Optional[UserProfile]) -> None:
         """Updates the top bar account badge according to the current session."""
         creator: str = self.auth.get_creator_name()
         if user is not None and not user.id.startswith("local_"):
             if user.is_developer:
                 self.auth_btn.setText(f"★ {user.username} (Dev)")
-                self.auth_btn.setStyleSheet("""
-                    QPushButton {
-                        background-color: rgba(203, 166, 247, 0.2);
-                        color: #cba6f7;
-                        border: 1px solid #cba6f7;
-                        border-radius: 4px;
-                        padding: 4px 10px;
-                        font-size: 11px;
-                        font-weight: bold;
-                    }
-                    QPushButton:hover {
-                        background-color: rgba(203, 166, 247, 0.35);
-                    }
-                """)
+                self.auth_btn.setObjectName("AuthBtnDev")
             else:
                 prov_icon = "✓ " if ("github" in user.providers or "google" in user.providers) else ""
                 self.auth_btn.setText(f"{prov_icon}{user.username}")
-                self.auth_btn.setStyleSheet("""
-                    QPushButton {
-                        background-color: rgba(59, 130, 246, 0.2);
-                        color: #93c5fd;
-                        border: 1px solid #3b82f6;
-                        border-radius: 4px;
-                        padding: 4px 10px;
-                        font-size: 11px;
-                        font-weight: bold;
-                    }
-                    QPushButton:hover {
-                        background-color: rgba(59, 130, 246, 0.35);
-                    }
-                """)
+                self.auth_btn.setObjectName("AuthBtnUser")
         else:
             self.auth_btn.setText(f"{creator} (Profile)")
-            self.auth_btn.setStyleSheet("""
-                QPushButton {
-                    background-color: #313244;
-                    color: #cdd6f4;
-                    border: 1px solid #45475a;
-                    border-radius: 4px;
-                    padding: 4px 10px;
-                    font-size: 11px;
-                    font-weight: bold;
-                }
-                QPushButton:hover {
-                    background-color: #45475a;
-                }
-            """)
+            self.auth_btn.setObjectName("AuthBtnProfile")
+        repolish(self.auth_btn)
 
     def _on_auth_btn_clicked(self) -> None:
         """Opens user account options menu or launches Profile settings."""

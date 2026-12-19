@@ -34,32 +34,51 @@ class Behavior(BaseEntityBehavior):
         return False
 ```
 
-The script at first, would contain this. There's documentation inside the scripts themselves,
-and also in the :simple-github: GitHub repo, so you can just check those out.
-As for the following examples I'll be showing, will be assuming that you've at least read them.
+!!! info
+    The script at first, would contain this. There's documentation inside the scripts themselves,
+    and also in the :simple-github: GitHub repo, so you can just check those out.
+    As for the following examples I'll be showing, will be assuming that you've at least read them.
 
 ---
 
-## Example Item Interactions
+## Example Collision & Item Interactions
 
 ```python
-from api import BaseEntityBehavior, IEntity, IItem
+from api import BaseEntityBehavior, IBaseEntity, IEntity, IItem
 
 class MiguBehavior(BaseEntityBehavior):
-    def on_item_interact(self, entity: IEntity, item: IItem) -> bool:
-        if entity.held_item is not None: return False
+    def on_collision(self, entity: IEntity, other: IBaseEntity) -> bool:
+        if not isinstance(other, IItem) or entity.held_item is not None:
+            return False
         entity.say(
-            f"φ(゜▽゜*)♪ My {item.display_name} now!",
+            f"<g>φ(゜▽゜*)♪</g> My {other.display_name} now!",
             duration_ms=2000
         )
-        item.pick_up(entity)
+        other.pick_up(entity)
         return True
 ```
 
-The following example above, is a simple implementation on how to make entities pick up
-_any_ item they come across. The method `on_item_interact()` gets triggered if the
-entity collides with an item, thus, you can simply check if the entity is already holding
-an item themselves, and if not; just pick up the item.
+!!! info
+    The unified `on_collision()` hook triggers whenever an entity's **effective physics hitbox** overlaps
+    another living entity, item, or structure. Returning `True` marks the collision as handled
+    (and suppresses default item pickup/use logic).
+
+!!! tip
+    Notice the
+    ```python
+    # In `entity.say()`
+    "<g>φ(゜▽゜*)♪</g> ...",
+    ...
+    ```
+    in the dialogue string? Wrapping kaomoji or short phrases in
+    ```text
+    <g>...</g>
+    ```
+    or
+    ```text
+    <nobr>...</nobr>
+    ```
+    prevents speech bubbles from splitting them across lines.
 
 ---
 
@@ -118,7 +137,164 @@ class TetoBehavior(BaseEntityBehavior):
         self._follow_cooldown_ms = 4000
 ```
 
-The example shown above, is for an entity that will attempt to take hold of your cursor
-once it gets close enough. There's also a cooldown so that the entity also drops it
-after taking the cursor, making sure to not soft-lock the user. During the cooldown,
-the entity will simply use the default behavior, wherein it'll just move around as usual.
+!!! info
+    The example shown above, is for an entity that will attempt to take hold of your cursor
+    once it gets close enough. There's also a cooldown so that the entity also drops it
+    after taking the cursor, making sure to not soft-lock the user. During the cooldown,
+    the entity will simply use the default behavior, wherein it'll just move around as usual.
+
+---
+
+## Spawning Entities and `custom_data`
+
+Use the auto-generated `mods.py` enums for autocomplete when spawning entities, and pass arbitrary
+runtime metadata through `custom_data` (code-only, separate from :material-code-json: **JSON** `tags`):
+
+```python
+from api import BaseEntityBehavior, IEntity, Pos2D
+from mods import StandaloneMods
+
+class SpawnerBehavior(BaseEntityBehavior):
+    def on_spawn(self, entity: IEntity) -> None:
+        if entity.world is None:
+            return
+        entity.world.entity_manager.spawn_entity(
+            StandaloneMods.JUST_TETO,
+            pos=Pos2D(entity.x() + 64, entity.y()),
+            target_world=entity.world,
+            instance_name="Sidekick",
+            fade_in=True,
+            custom_data={"owner_id": entity.identification, "level": 1},
+        )
+```
+
+---
+
+## Physics, Bouncing, and Layering
+
+Non-bouncy entities trigger `on_land()`, while bouncy entities trigger `on_bounce()` on each rebound
+and `on_settle()` once they come to rest. You can also trigger bounces manually or bring an entity
+to the front of the visual stacking order:
+
+```python
+from api import BaseEntityBehavior, IEntity, Pos2D
+
+class BouncyBehavior(BaseEntityBehavior):
+    def on_flung(self, entity: IEntity, velocity: Pos2D) -> None:
+        entity.bring_to_front()
+
+    def on_land(self, entity: IEntity) -> None:
+        # Fired for non-bouncy, non-flying entities when landing
+        pass
+
+    def on_bounce(self, entity: IEntity) -> None:
+        entity.say("<g>(づ｡◕‿‿◕｡)づ</g> Boing!", duration_ms=1000)
+
+    def on_settle(self, entity: IEntity) -> None:
+        # Fired once a bouncy entity finishes bouncing and rests
+        pass
+
+    def launch(self, entity: IEntity) -> None:
+        entity.bounce(18.0, velocity_x=4.0, restitution=0.8)
+```
+
+---
+
+## Animation Overrides, Locks, and Frame Triggers
+
+Each mod's auto-generated `animations.py` provides `Animations`, `Triggers`, and `Hitboxes` enums:
+
+```python
+from api import BaseEntityBehavior, IEntity
+from animations import Animations, Triggers
+
+class EmoteBehavior(BaseEntityBehavior):
+    def on_spawn(self, entity: IEntity) -> None:
+        entity.bind_animation_trigger(
+            Triggers.SPARKLE,
+            lambda e=entity: e.spawn_floating_text("✨", color="#ffe066"),
+        )
+        entity.play_animation(Animations.WAVE, lock=True, duration_ms=1500)
+
+    def on_animation_trigger(
+        self, entity: IEntity, trigger: str, animation: str, frame: int
+    ) -> None:
+        if trigger == Triggers.SPARKLE:
+            entity.unlock_animation()
+```
+
+---
+
+## Compound, and Tagged Hitboxes
+
+Additional hitboxes configured in the Mod Editor can belong to `"body"` / `"attack"` compound
+shapes or custom named tags exposed via `Hitboxes`:
+
+```python
+from api import BaseEntityBehavior, IBaseEntity, IEntity
+from animations import Hitboxes
+
+class ShieldBehavior(BaseEntityBehavior):
+    def on_collision(self, entity: IEntity, other: IBaseEntity) -> bool:
+        pairs = entity.get_colliding_hitbox_tags(other)
+        if entity.check_hitbox_collision(other, my_tag=Hitboxes.SHIELD, other_tag=Hitboxes.ATTACK):
+            entity.spawn_floating_text("BLOCKED!", color="#74c0fc")
+            return True
+        return bool(pairs) and False
+```
+
+---
+
+## Custom Floating Text
+
+Spawn customizable pop-up text above an entity or at any world scene position:
+
+```python
+from api import Pos2D
+
+entity.spawn_floating_text(
+    "CRIT!",
+    color="#ff6b6b",
+    rise_distance=52.0,
+    random_drift_x=18.0,
+    duration_ms=1200,
+)
+
+if entity.world is not None:
+    entity.world.spawn_floating_text(
+        "+10 XP",
+        Pos2D(entity.x(), entity.y() - 24),
+        color="#69db7c",
+        drift_x=10.0,
+    )
+```
+
+---
+
+## Custom UI (Windows, HUDs, and Mod Settings)
+
+Create themed floating windows, lightweight anchored HUD overlays, or register sections inside
+**Control Panel → Mod Settings** without importing :simple-qt: `Qt`:
+
+```python
+from api import BaseEntityBehavior, HUDAnchor, IEntity
+
+class CounterBehavior(BaseEntityBehavior):
+    def on_spawn(self, entity: IEntity) -> None:
+        if entity.world is None:
+            return
+        hud = entity.world.ui.create_hud(anchor=HUDAnchor.TOP_LEFT, owner=entity)
+        lbl = hud.add_label("Clicks: 0", bold=True)
+        hud.show()
+
+        win = entity.world.ui.create_window("Companion Tools", owner=entity)
+        win.add_button("Jump", on_click=entity.jump)
+        win.show()
+
+        entity.world.ui.register_mod_panel(
+            entity.mod_manager.current_mod_folder if entity.mod_manager else "my_mod",
+            "Companion Settings",
+            lambda ui: ui.add_button("Reset Counter", on_click=lambda: lbl.set_text("Clicks: 0")),
+            owner=entity,
+        )
+```

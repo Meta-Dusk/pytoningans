@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Optional
 if TYPE_CHECKING:
     from types import TracebackType
 
+
 def log_uncaught_exceptions(
     exc_type: type[BaseException],
     exc_value: BaseException,
@@ -20,10 +21,11 @@ def log_uncaught_exceptions(
         f.write("=== UNHANDLED CRASH LOG ===\n")
         traceback.print_exception(exc_type, exc_value, exc_traceback, file=f)
 
+
 sys.excepthook = log_uncaught_exceptions
 
 from PySide6.QtWidgets import QApplication
-from PySide6.QtGui import QIcon, QFontDatabase, QFont
+from PySide6.QtGui import QFontDatabase, QFont
 from PySide6.QtCore import Qt
 
 from pytoningans.core.constants import APP_CONFIG, EntityType
@@ -33,7 +35,7 @@ from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.tray_menu import AppTray
-from pytoningans.ui.theme import DARK_THEME
+from pytoningans.ui.theme import apply_theme, get_main_icon
 from pytoningans.ui.tool_tip import install_global_tooltip_filter
 from pytoningans.utils import get_mods_directory, get_asset_path, StrictClickWheelFilter
 
@@ -53,9 +55,8 @@ def main() -> None:
     
     app.setApplicationName(APP_CONFIG.name)
     app.setQuitOnLastWindowClosed(False)
-    app.setStyleSheet(DARK_THEME)
-    window_icon = QIcon(get_asset_path("assets/icon.ico").as_posix())
-    app.setWindowIcon(window_icon)
+    apply_theme("dark")
+    app.setWindowIcon(get_main_icon())
     
     font_path: str = get_asset_path("assets/ui/PixelCode.otf").as_posix()
     font_id: int = QFontDatabase.addApplicationFont(font_path)

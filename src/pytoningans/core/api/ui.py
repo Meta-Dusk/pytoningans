@@ -1,0 +1,312 @@
+"""
+PyToNingans Modding API - Custom UI Protocols and Types
+=======================================================
+Qt-free interfaces for building themed floating windows, lightweight HUD overlays,
+and Mod Settings / Modpack action panels directly from `behavior.py` or `pack.py`.
+"""
+from __future__ import annotations
+
+from enum import StrEnum, unique
+from typing import Any, Callable, Optional, Protocol, Sequence, runtime_checkable
+
+
+@unique
+class HUDAnchor(StrEnum):
+    """Screen-corner or edge anchor for lightweight HUD overlays."""
+    TOP_LEFT = "top_left"
+    TOP_RIGHT = "top_right"
+    BOTTOM_LEFT = "bottom_left"
+    BOTTOM_RIGHT = "bottom_right"
+    TOP_CENTER = "top_center"
+    BOTTOM_CENTER = "bottom_center"
+
+
+@runtime_checkable
+class IUIWidget(Protocol):
+    """Base handle returned by every Custom UI builder method."""
+
+    def set_visible(self, visible: bool) -> None:
+        ...
+
+    def is_visible(self) -> bool:
+        ...
+
+    def set_enabled(self, enabled: bool) -> None:
+        ...
+
+    def set_tooltip(self, tooltip: str) -> None:
+        ...
+
+    def remove(self) -> None:
+        ...
+
+
+@runtime_checkable
+class IUILabel(IUIWidget, Protocol):
+    def get_text(self) -> str:
+        ...
+
+    def set_text(self, text: str) -> None:
+        ...
+
+
+@runtime_checkable
+class IUIButton(IUIWidget, Protocol):
+    def get_text(self) -> str:
+        ...
+
+    def set_text(self, text: str) -> None:
+        ...
+
+
+@runtime_checkable
+class IUICheckbox(IUIWidget, Protocol):
+    def is_checked(self) -> bool:
+        ...
+
+    def set_checked(self, checked: bool) -> None:
+        ...
+
+
+@runtime_checkable
+class IUISlider(IUIWidget, Protocol):
+    def get_value(self) -> int:
+        ...
+
+    def set_value(self, value: int) -> None:
+        ...
+
+
+@runtime_checkable
+class IUIProgressBar(IUIWidget, Protocol):
+    def get_value(self) -> int:
+        ...
+
+    def set_value(self, value: int) -> None:
+        ...
+
+    def set_max(self, max_val: int) -> None:
+        ...
+
+
+@runtime_checkable
+class IUITextInput(IUIWidget, Protocol):
+    def get_value(self) -> str:
+        ...
+
+    def set_value(self, value: str) -> None:
+        ...
+
+
+@runtime_checkable
+class IUINumberInput(IUIWidget, Protocol):
+    def get_value(self) -> float:
+        ...
+
+    def set_value(self, value: float) -> None:
+        ...
+
+
+@runtime_checkable
+class IUIDropdown(IUIWidget, Protocol):
+    def get_value(self) -> str:
+        ...
+
+    def set_value(self, value: str) -> None:
+        ...
+
+    def set_options(self, options: Sequence[str], selected: Optional[str] = None) -> None:
+        ...
+
+
+@runtime_checkable
+class IUIContainer(Protocol):
+    """Composable layout container exposing widget builder methods."""
+
+    def add_label(
+        self,
+        text: str,
+        *,
+        bold: bool = False,
+        color: Optional[str] = None,
+        font_size: Optional[int] = None,
+    ) -> IUILabel:
+        ...
+
+    def add_button(
+        self,
+        text: str,
+        on_click: Optional[Callable[[], Any]] = None,
+        *,
+        variant: str = "default",
+        tooltip: str = "",
+    ) -> IUIButton:
+        ...
+
+    def add_checkbox(
+        self,
+        label: str,
+        checked: bool = False,
+        on_change: Optional[Callable[[bool], Any]] = None,
+        *,
+        tooltip: str = "",
+    ) -> IUICheckbox:
+        ...
+
+    def add_slider(
+        self,
+        min_val: int = 0,
+        max_val: int = 100,
+        value: int = 0,
+        on_change: Optional[Callable[[int], Any]] = None,
+        *,
+        label: str = "",
+    ) -> IUISlider:
+        ...
+
+    def add_progress_bar(
+        self,
+        value: int = 0,
+        max_val: int = 100,
+        *,
+        text_format: str = "%p%",
+    ) -> IUIProgressBar:
+        ...
+
+    def add_text_input(
+        self,
+        placeholder: str = "",
+        value: str = "",
+        on_change: Optional[Callable[[str], Any]] = None,
+    ) -> IUITextInput:
+        ...
+
+    def add_number_input(
+        self,
+        min_val: float = 0.0,
+        max_val: float = 100.0,
+        value: float = 0.0,
+        *,
+        step: float = 1.0,
+        decimals: int = 0,
+        on_change: Optional[Callable[[float], Any]] = None,
+    ) -> IUINumberInput:
+        ...
+
+    def add_dropdown(
+        self,
+        options: Sequence[str],
+        selected: Optional[str] = None,
+        on_change: Optional[Callable[[str], Any]] = None,
+    ) -> IUIDropdown:
+        ...
+
+    def add_separator(self) -> IUIWidget:
+        ...
+
+    def add_row(self, *, spacing: int = 8) -> IUIContainer:
+        ...
+
+    def add_column(self, *, spacing: int = 6) -> IUIContainer:
+        ...
+
+    def clear(self) -> None:
+        ...
+
+
+@runtime_checkable
+class ICustomWindow(IUIContainer, Protocol):
+    """Floating themed tool window created by a mod or modpack."""
+
+    def show(self) -> None:
+        ...
+
+    def hide(self) -> None:
+        ...
+
+    def close(self) -> None:
+        ...
+
+    def set_title(self, title: str) -> None:
+        ...
+
+    def move_to(self, x: int, y: int) -> None:
+        ...
+
+    def resize_to(self, width: int, height: int) -> None:
+        ...
+
+    def set_on_close(self, callback: Optional[Callable[[], Any]]) -> None:
+        ...
+
+
+@runtime_checkable
+class ICustomHUD(IUIContainer, Protocol):
+    """Lightweight floating HUD overlay pinned to a screen anchor."""
+
+    def show(self) -> None:
+        ...
+
+    def hide(self) -> None:
+        ...
+
+    def close(self) -> None:
+        ...
+
+    def set_anchor(
+        self, anchor: HUDAnchor | str, *, margin_x: int = 16, margin_y: int = 16
+    ) -> None:
+        ...
+
+    def set_pos(self, x: int, y: int) -> None:
+        ...
+
+    def set_draggable(self, draggable: bool) -> None:
+        ...
+
+
+@runtime_checkable
+class IUIManager(Protocol):
+    """Manager exposed as `world.ui` for creating mod windows, HUDs, and settings panels."""
+
+    def create_window(
+        self,
+        title: str,
+        *,
+        width: int = 340,
+        height: int = 240,
+        always_on_top: bool = False,
+        owner: Optional[Any] = None,
+        on_close: Optional[Callable[[], Any]] = None,
+    ) -> ICustomWindow:
+        ...
+
+    def create_hud(
+        self,
+        *,
+        anchor: HUDAnchor | str = HUDAnchor.TOP_LEFT,
+        margin_x: int = 16,
+        margin_y: int = 16,
+        draggable: bool = True,
+        owner: Optional[Any] = None,
+    ) -> ICustomHUD:
+        ...
+
+    def register_mod_panel(
+        self,
+        mod_id: str,
+        title: str,
+        builder: Callable[[IUIContainer], Any],
+        *,
+        owner: Optional[Any] = None,
+    ) -> None:
+        ...
+
+    def unregister_mod_panel(self, mod_id: str) -> None:
+        ...
+
+    def close_owned(self, owner: Any) -> None:
+        ...
+
+    def close_all(self) -> None:
+        ...

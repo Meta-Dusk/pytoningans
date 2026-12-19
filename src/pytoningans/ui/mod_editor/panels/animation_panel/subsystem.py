@@ -85,8 +85,11 @@ class AnimationSubsystem(BasePanel):
         self.loop_check = self.state_panel.loop_check
         self.reverse_check = self.state_panel.reverse_check
         self.crop_check = self.state_panel.crop_check
+        self.reset_crop_btn = self.state_panel.reset_crop_btn
         self.apply_all_btn = self.state_panel.apply_all_btn
         self.bake_btn = self.state_panel.bake_btn
+        self.cell_width_spin = self.state_panel.cell_width_spin
+        self.cell_height_spin = self.state_panel.cell_height_spin
         self.width_spin = self.state_panel.width_spin
         self.height_spin = self.state_panel.height_spin
         self.offset_x_spin = self.state_panel.offset_x_spin
@@ -137,14 +140,18 @@ class AnimationSubsystem(BasePanel):
         self.manual_frame_spin.valueChanged.connect(self._on_manual_frame_spin_changed)
         
         for widget in (
-            self.row_spin, self.start_spin, self.end_spin, self.width_spin,
-            self.height_spin, self.offset_x_spin, self.offset_y_spin, self.fps_spin
+            self.row_spin, self.start_spin, self.end_spin,
+            self.cell_width_spin, self.cell_height_spin,
+            self.width_spin, self.height_spin,
+            self.offset_x_spin, self.offset_y_spin, self.fps_spin
         ):
             widget.valueChanged.connect(self._on_meta_edited)
             
         self.loop_check.stateChanged.connect(self._on_meta_edited)
         self.reverse_check.stateChanged.connect(self._on_meta_edited)
         self.preview_label.crop_updated.connect(self._on_crop_dragged)
+        self.preview_label.crop_drag_finished.connect(self._update_preview)
+        self.reset_crop_btn.clicked.connect(self._on_reset_crop_clicked)
         self.bake_btn.clicked.connect(self._on_bake_clicked)
         self.apply_all_btn.clicked.connect(self._on_apply_all_clicked)
 
@@ -152,9 +159,22 @@ class AnimationSubsystem(BasePanel):
     def _refresh_dynamic_info(self) -> None:
         sw, sh, base_w, base_h = self.controller.get_sheet_info()
         self.info_label.setText(f"Sheet: {sw} x {sh} px | Base Tile: {base_w} x {base_h} px")
-        self.width_spin.setSpecialValueText(f"0 (Auto: {base_w}px)")
-        self.height_spin.setSpecialValueText(f"0 (Auto: {base_h}px)")
+        self._refresh_crop_special_texts(base_w, base_h)
         self._refresh_scale_readout(base_w, base_h)
+
+    def _refresh_crop_special_texts(
+        self, base_w: Optional[int] = None, base_h: Optional[int] = None
+    ) -> None:
+        if base_w is None or base_h is None:
+            _, _, base_w, base_h = self.controller.get_sheet_info()
+        cell_w: int = self.cell_width_spin.value()
+        cell_h: int = self.cell_height_spin.value()
+        stride_w: int = cell_w if cell_w > 0 else base_w
+        stride_h: int = cell_h if cell_h > 0 else base_h
+        self.cell_width_spin.setSpecialValueText(f"0 (Grid: {base_w}px)")
+        self.cell_height_spin.setSpecialValueText(f"0 (Grid: {base_h}px)")
+        self.width_spin.setSpecialValueText(f"0 (Auto: {stride_w}px)")
+        self.height_spin.setSpecialValueText(f"0 (Auto: {stride_h}px)")
 
     def _refresh_scale_readout(
         self, base_w: Optional[int] = None, base_h: Optional[int] = None
@@ -332,13 +352,16 @@ class AnimationSubsystem(BasePanel):
         self.end_spin.setValue(meta.end_frame)
         self.loop_check.setChecked(meta.loop)
         self.reverse_check.setChecked(meta.reverse)
+        self.cell_width_spin.setValue(meta.cell_width)
+        self.cell_height_spin.setValue(meta.cell_height)
         self.width_spin.setValue(meta.override_width)
         self.height_spin.setValue(meta.override_height)
         self.offset_x_spin.setValue(meta.offset_x)
         self.offset_y_spin.setValue(meta.offset_y)
         self.fps_spin.setValue(meta.fps)
         self._is_updating_ui = False
-        
+
+        self._refresh_crop_special_texts()
         self._preview_timer.setInterval(1000 // max(1, meta.fps))
         self._sync_manual_frame_bounds(meta)
         self.active_animation_changed.emit(state_data)
@@ -371,6 +394,8 @@ class AnimationSubsystem(BasePanel):
             reverse=self.reverse_check.isChecked(),
             override_width=self.width_spin.value(),
             override_height=self.height_spin.value(),
+            cell_width=self.cell_width_spin.value(),
+            cell_height=self.cell_height_spin.value(),
             offset_x=self.offset_x_spin.value(),
             offset_y=self.offset_y_spin.value(),
             fps=self.fps_spin.value(),
@@ -386,6 +411,7 @@ class AnimationSubsystem(BasePanel):
             frame_overrides=deepcopy(existing.frame_overrides),
         )
         self.controller.update_meta(state, new_meta)
+        self._refresh_crop_special_texts()
         self._sync_manual_frame_bounds(new_meta)
         self._preview_timer.setInterval(1000 // max(1, self.fps_spin.value()))
         if self._is_manual_mode:
@@ -455,18 +481,33 @@ class AnimationSubsystem(BasePanel):
                     ov.get("attack_w", 0), ov.get("attack_h", 0),
                 )
 
+        extra_hbs = self.controller.manager.get_frame_extra_hitboxes(
+            state, frame_idx, anim_override=state
+        )
         self.preview_label.attack_range = self.controller.manager.attack_range
         self.preview_label.update_physics_overlay(
             anchor, hitbox, atk_hitbox,
             hold_anchor=hold_pt,
             has_hold_point=hold_pt is not None,
             is_attack_frame=is_attack,
+            extra_hitboxes=extra_hbs,
         )
         
         if self.preview_label.show_crop:
-            frame, crop_rect = self.controller.get_raw_preview(state, frame_idx)
+            fixed_pad: Optional[QPoint] = (
+                self.preview_label.crop_origin_offset
+                if self.preview_label.is_dragging_crop
+                else None
+            )
+            frame, crop_rect, origin_offset, cell_rect = self.controller.get_raw_preview(
+                state, frame_idx, fixed_padding=fixed_pad
+            )
             self.preview_label.crop_rect = crop_rect
+            self.preview_label.crop_origin_offset = origin_offset
+            self.preview_label.crop_cell_rect = cell_rect
         else:
+            self.preview_label.crop_origin_offset = QPoint(0, 0)
+            self.preview_label.crop_cell_rect = QRect()
             frame = self.controller.get_frame(state, frame_idx)
             
         self.preview_label.setPixmap(frame) if frame else self.preview_label.setText("No Image")
@@ -551,6 +592,18 @@ class AnimationSubsystem(BasePanel):
         # Manually trigger the meta save to apply the new coordinates to the Controller
         self._on_meta_edited()
     
+    def _on_reset_crop_clicked(self) -> None:
+        self._is_updating_ui = True
+        self.cell_width_spin.setValue(0)
+        self.cell_height_spin.setValue(0)
+        self.width_spin.setValue(0)
+        self.height_spin.setValue(0)
+        self.offset_x_spin.setValue(0)
+        self.offset_y_spin.setValue(0)
+        self._is_updating_ui = False
+        self._on_meta_edited()
+        self._update_preview()
+
     def _on_bake_clicked(self) -> None:
         self.bake_btn.setEnabled(False)
         

@@ -1,15 +1,15 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, cast
+from typing import TYPE_CHECKING, Optional
 
-from ...api import BaseEntityBehavior
-from ...constants import EntityState
+from PySide6.QtCore import QPointF
+
+from ...constants import BehaviorType, EntityState
+from ..physics.helpers import get_effective_hitbox
 from .combat import get_distance
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QPointF
     from ...entity import Entity
-    from ...api import BaseBehavior, IEntity
     from .system import AISystem
 
 
@@ -17,7 +17,8 @@ def check_interactions(
     ai: AISystem, centers: Optional[dict[Entity, QPointF]] = None
 ) -> None:
     """
-    Checks proximity to other entities to trigger friendly/social interactions.
+    Checks proximity to other entities within `attack_range` to trigger
+    friendly/social interactions for PASSIVE and NEUTRAL entities.
     """
     if (
         ai.entity is None or
@@ -26,7 +27,14 @@ def check_interactions(
         ai.retaliate_target is not None
     ):
         return
-    
+
+    if ai.entity.mod_manager.behavior_type not in (BehaviorType.PASSIVE, BehaviorType.NEUTRAL):
+        return
+
+    interact_range: int = ai.entity.mod_manager.attack_range
+    if interact_range <= 0:
+        return
+
     if ai.interaction_cooldown > 0:
         ai.interaction_cooldown -= 1
         return
@@ -34,50 +42,43 @@ def check_interactions(
     if not ai.entity.is_interactable:
         return
 
-    fallback_center: QPointF = ai.entity.pos() + ai.entity.current_hitbox.center()
+    fallback_center: QPointF = (
+        ai.entity.pos() + QPointF(get_effective_hitbox(ai.entity).center())
+    )
     my_center: Optional[QPointF] = centers.get(ai.entity) if centers else fallback_center
 
     for other_entity in ai.entity.entity_manager.active_entities:
         if (
             other_entity.ai_sys is None or
             other_entity is ai.entity or
-            not other_entity.is_interactable
+            not other_entity.is_interactable or
+            other_entity.mod_manager is None
         ):
             continue
 
-        other_fallback: QPointF = other_entity.pos() + other_entity.current_hitbox.center()
-        other_center: Optional[QPointF] = centers.get(other_entity) if centers else other_fallback
+        if other_entity.mod_manager.behavior_type not in (
+            BehaviorType.PASSIVE, BehaviorType.NEUTRAL
+        ):
+            continue
+
+        other_fallback: QPointF = (
+            other_entity.pos() + QPointF(get_effective_hitbox(other_entity).center())
+        )
+        other_center: Optional[QPointF] = (
+            centers.get(other_entity) if centers else other_fallback
+        )
         if other_center is None or my_center is None:
             continue
         dist: float = get_distance(my_center, other_center)
 
-        if dist >= 120:
-            return
-        override_default: bool = on_check_interactions(ai, other_entity)
-        
-        if not override_default:
-            ai.entity.facing_left = other_center.x() < my_center.x()
-            other_entity.facing_left = my_center.x() < other_center.x()
-            start_interaction(ai)
-            other_entity.ai_sys.start_interaction()
-            
+        if dist > interact_range:
+            continue
+
+        ai.entity.facing_left = other_center.x() < my_center.x()
+        other_entity.facing_left = my_center.x() < other_center.x()
+        start_interaction(ai)
+        other_entity.ai_sys.start_interaction()
         break
-
-
-def on_check_interactions(ai: AISystem, other_entity: Entity) -> bool:
-    """Invokes custom modder on_interact hook if defined."""
-    if ai.entity is None:
-        return False
-    behavior: Optional[BaseBehavior] = ai.entity.behavior
-    if not isinstance(behavior, BaseEntityBehavior):
-        return False
-    try:
-        entity_api: IEntity = cast("IEntity", ai.entity)
-        other_entity_api: IEntity = cast("IEntity", other_entity)
-        return behavior.on_interact(entity_api, other_entity_api)
-    except Exception as e:
-        print(f"Custom AI Error (Interact): {e}")
-    return False
 
 
 def start_interaction(ai: AISystem) -> None:

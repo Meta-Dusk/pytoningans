@@ -5,7 +5,7 @@ Launches provider OAuth in the system browser via a temporary local redirect lis
 """
 from __future__ import annotations
 
-import json, threading, time, webbrowser
+import json, threading, webbrowser
 import urllib.parse, urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
@@ -27,7 +27,13 @@ class AuthOAuthMixin(BaseAuthMixin):
     auth_state_changed, _build_local_user, _create_local_session.
     """
 
-    def start_oauth(self, provider: str = "google", callback_port: int = 54321) -> tuple[bool, str]:
+    def start_oauth(
+        self,
+        provider: str = "google",
+        callback_port: int = 54321,
+        *,
+        remember_me: bool = False,
+    ) -> tuple[bool, str]:
         """
         Launches OAuth (Google, GitHub, etc.) in the user's default browser with a
         temporary local redirect listener.
@@ -36,6 +42,7 @@ class AuthOAuthMixin(BaseAuthMixin):
         prov_key: str = provider.lower()
         prov_name: str = "GitHub" if prov_key == "github" else provider.capitalize()
         manager: AuthManager = self._auth_manager()
+        self._pending_remember_me = bool(remember_me)
 
         if not manager.is_cloud_configured:
             user: UserProfile = self._build_offline_oauth_user(prov_key, prov_name)
@@ -74,13 +81,17 @@ class AuthOAuthMixin(BaseAuthMixin):
         except Exception as e:
             return False, f"Failed to start OAuth redirect listener: {e}"
 
-    def start_google_oauth(self, callback_port: int = 54321) -> tuple[bool, str]:
+    def start_google_oauth(
+        self, callback_port: int = 54321, *, remember_me: bool = False
+    ) -> tuple[bool, str]:
         """Launches Google OAuth in the user's default browser."""
-        return self.start_oauth("google", callback_port)
+        return self.start_oauth("google", callback_port, remember_me=remember_me)
 
-    def start_github_oauth(self, callback_port: int = 54321) -> tuple[bool, str]:
+    def start_github_oauth(
+        self, callback_port: int = 54321, *, remember_me: bool = False
+    ) -> tuple[bool, str]:
         """Launches GitHub OAuth in the user's default browser."""
-        return self.start_oauth("github", callback_port)
+        return self.start_oauth("github", callback_port, remember_me=remember_me)
 
     def _build_offline_oauth_user(self, prov_key: str, prov_name: str) -> UserProfile:
         """Constructs a mock UserProfile for offline OAuth fallback."""
@@ -178,14 +189,13 @@ class AuthOAuthMixin(BaseAuthMixin):
                     badges=badges,
                 )
 
-                manager._store.current_session = AuthSession(
+                manager._create_cloud_session(
                     access_token=access_token,
                     refresh_token=refresh_token,
                     user=user,
-                    expires_at=time.time() + 3600,
+                    expires_in=3600,
+                    remember_me=getattr(self, "_pending_remember_me", False),
                 )
-                manager._store.save()
-                manager.auth_state_changed.emit(user)
         except Exception:
             pass
 

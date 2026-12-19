@@ -1,12 +1,13 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, runtime_checkable
 from ...types import IGraphicsItem
 
 if TYPE_CHECKING:
     from ...components import IComponent
+    from ...modpack import BaseModPack
     from ..core import IWorld, IModInfo
-    from ...types import AnimationName, IRect, Pos2D, StateName
+    from ...types import AnimationName, ColorType, IRect, Pos2D, Rect2D, StateName
 
 
 @runtime_checkable
@@ -14,6 +15,8 @@ class IBaseEntity(IGraphicsItem, Protocol):
     """Foundational interface for all entities and structures rendered on desktop."""
     mod_manager: Optional[IModInfo]
     world: Optional[IWorld]
+    pack: Optional[BaseModPack]
+    pack_id: Optional[str]
     facing_left: bool
     sprite_rotation: float
     velocity_y: float
@@ -27,6 +30,7 @@ class IBaseEntity(IGraphicsItem, Protocol):
     is_cursor_grabbed: bool
     is_following_cursor: bool
     components: dict[str, IComponent]
+    custom_data: dict[str, Any]
 
     @property
     def state(self) -> str:
@@ -43,8 +47,42 @@ class IBaseEntity(IGraphicsItem, Protocol):
         """Returns the active visual animation override, or None if using the state's mapped animation."""
         ...
 
-    def play_animation(self, anim_name: Optional[AnimationName]) -> None:
+    @property
+    def is_animation_locked(self) -> bool:
+        """Returns True if the active visual animation is locked against state transitions."""
+        ...
+
+    def play_animation(
+        self,
+        anim_name: Optional[AnimationName],
+        *,
+        lock: bool = False,
+        duration_ms: Optional[int] = None,
+    ) -> None:
         """Plays a named visual animation independently of the entity's logical state. Pass None to clear."""
+        ...
+
+    def lock_animation(
+        self,
+        anim_name: Optional[AnimationName] = None,
+        *,
+        duration_ms: Optional[int] = None,
+    ) -> None:
+        """Locks the active (or specified) visual animation against automatic state changes."""
+        ...
+
+    def unlock_animation(self) -> None:
+        """Releases any active animation lock/override and resumes the current state's animation."""
+        ...
+
+    def bind_animation_trigger(self, trigger: str, callback: Callable[..., Any]) -> None:
+        """Registers a callback to run whenever the named animation trigger fires."""
+        ...
+
+    def unbind_animation_trigger(
+        self, trigger: str, callback: Optional[Callable[..., Any]] = None
+    ) -> None:
+        """Removes a bound callback (or all callbacks) for the named animation trigger."""
         ...
     
     @property
@@ -68,6 +106,27 @@ class IBaseEntity(IGraphicsItem, Protocol):
         """
         ...
 
+    def spawn_floating_text(
+        self,
+        text: str,
+        *,
+        offset: Optional[Pos2D] = None,
+        color: ColorType = "#ffffff",
+        outline_color: Optional[ColorType] = (12, 12, 12, 240),
+        outline_width: float = 2.6,
+        font_size: int = 11,
+        font_family: str = "Pixel Code",
+        bold: bool = True,
+        duration_ms: int = 1000,
+        rise_distance: float = 38.0,
+        drift_x: float = 0.0,
+        random_drift_x: float = 0.0,
+        scale_pop: bool = True,
+        fade_start: float = 0.6,
+    ) -> None:
+        """Spawns customizable floating text above this entity (shifted by optional `offset`)."""
+        ...
+
     def setPos(self, x: float, y: float) -> None:
         """Directly positions the entity in world scene space."""
         ...
@@ -82,6 +141,20 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     def toFront(self) -> None:
         """Brings the entity forward in the scene visual stacking order."""
+        ...
+
+    def bring_to_front(self) -> None:
+        """Brings the entity in front of all other entities in the world."""
+        ...
+
+    def bounce(
+        self,
+        force: float = 15.0,
+        *,
+        velocity_x: Optional[float] = None,
+        restitution: Optional[float] = None,
+    ) -> None:
+        """Applies an upward bounce impulse and triggers `on_bounce()`."""
         ...
 
     def destroy(self) -> None:
@@ -102,6 +175,30 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     def sceneBoundingRect(self) -> IRect:
         """Returns the absolute scene bounding box of the entity."""
+        ...
+
+    def get_hitboxes(
+        self, tag: Optional[str] = None, *, world: bool = True
+    ) -> list[Rect2D]:
+        """Returns hitboxes matching `tag` ('body', 'attack', or custom tag), or all when None."""
+        ...
+
+    def get_hitbox_tags(self) -> set[str]:
+        """Returns all active hitbox tags on this entity."""
+        ...
+
+    def check_hitbox_collision(
+        self,
+        other: IBaseEntity,
+        *,
+        my_tag: Optional[str] = "body",
+        other_tag: Optional[str] = "body",
+    ) -> bool:
+        """Checks whether any hitbox of `my_tag` overlaps any hitbox of `other_tag` on `other`."""
+        ...
+
+    def get_colliding_hitbox_tags(self, other: IBaseEntity) -> list[tuple[str, str]]:
+        """Returns deduplicated `(my_tag, other_tag)` pairs currently overlapping."""
         ...
 
     def move_window(self, win: IRect, dx: int, dy: int) -> bool:
@@ -157,6 +254,7 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     is_force_idle: bool
     is_physics_enabled: bool
+    is_grounded: bool
     is_hovered: bool
     is_dragged: bool
     is_interactable: bool

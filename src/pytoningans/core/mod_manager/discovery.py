@@ -14,6 +14,17 @@ if TYPE_CHECKING:
 
 
 IGNORED_MOD_FOLDERS: set[str] = {"api", "__pycache__"}
+_MOD_LIST_CACHE: dict[tuple[Path, frozenset[str]], list[ModEntryInfo]] = {}
+
+
+def invalidate_mod_list_cache(mods_dir: Optional[Path] = None) -> None:
+    """Clears cached mod discovery entries for `mods_dir` (or all directories if None)."""
+    if mods_dir is None:
+        _MOD_LIST_CACHE.clear()
+        return
+    resolved: Path = mods_dir.resolve()
+    for key in [k for k in _MOD_LIST_CACHE if k[0] == resolved]:
+        _MOD_LIST_CACHE.pop(key, None)
 
 
 @dataclass(slots=True, kw_only=True)
@@ -141,7 +152,10 @@ def _parse_mod_meta(
 
 
 def get_available_mods_with_type(
-    mods_dir: Path, ignored_folders: set[str] = IGNORED_MOD_FOLDERS
+    mods_dir: Path,
+    ignored_folders: set[str] = IGNORED_MOD_FOLDERS,
+    *,
+    force_refresh: bool = False,
 ) -> dict[str, tuple[str, str]]:
     """
     Scans mods_dir and returns a dict mapping mod_id -> (display_name, entity_type).
@@ -151,7 +165,9 @@ def get_available_mods_with_type(
     if not mods_dir.exists():
         return valid_mods
 
-    entries: list[ModEntryInfo] = get_detailed_mod_list(mods_dir, ignored_folders)
+    entries: list[ModEntryInfo] = get_detailed_mod_list(
+        mods_dir, ignored_folders, force_refresh=force_refresh
+    )
     for entry in entries:
         label: str
         if entry.pack_name:
@@ -164,9 +180,23 @@ def get_available_mods_with_type(
 
 
 def get_detailed_mod_list(
-    mods_dir: Path, ignored_folders: set[str] = IGNORED_MOD_FOLDERS
+    mods_dir: Path,
+    ignored_folders: set[str] = IGNORED_MOD_FOLDERS,
+    *,
+    force_refresh: bool = False,
 ) -> list[ModEntryInfo]:
-    """Returns a full list of ModEntryInfo for all standalone mods and pack sub-entities."""
+    """
+    Returns a full list of ModEntryInfo for all standalone mods and pack sub-entities.
+    Results are cached in memory per mods_dir until `force_refresh=True` or
+    `invalidate_mod_list_cache()` is called.
+    """
+    cache_key: tuple[Path, frozenset[str]] = (
+        mods_dir.resolve(),
+        frozenset(ignored_folders),
+    )
+    if not force_refresh and cache_key in _MOD_LIST_CACHE:
+        return list(_MOD_LIST_CACHE[cache_key])
+
     results: list[ModEntryInfo] = []
     if not mods_dir.exists():
         return results
@@ -212,6 +242,12 @@ def get_detailed_mod_list(
                 )
             )
 
+    _MOD_LIST_CACHE[cache_key] = list(results)
+    try:
+        from .config_io import generate_mods_enum
+        generate_mods_enum(mods_dir, results)
+    except Exception:
+        pass
     return results
 
 

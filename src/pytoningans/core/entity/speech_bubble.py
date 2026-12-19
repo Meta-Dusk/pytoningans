@@ -1,16 +1,64 @@
 from __future__ import annotations
 
-import math
+import math, re
 from typing import TYPE_CHECKING, Optional, cast, Any, Callable
 
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsTextItem
-from PySide6.QtGui import QPainterPath, QPainter, QColor, QPen, QBrush, QFont
+from PySide6.QtGui import (
+    QPainterPath, QPainter, QColor, QPen, QBrush, QFont, QFontMetricsF, QTextOption
+)
 from PySide6.QtCore import QRectF, Qt
 
+from ..constants import RenderLayer
+
 if TYPE_CHECKING:
-    from PySide6.QtWidgets import QWidget, QStyleOptionGraphicsItem
-    from PySide6.QtGui import QTextOption, QTextDocument
+    from PySide6.QtWidgets import QWidget, QStyleOptionGraphicsItem, QGraphicsScene
+    from PySide6.QtGui import QTextDocument
     from ..entity import Entity
+
+
+WORD_JOINER: str = "\u2060"
+NBSP: str = "\u00A0"
+_GROUP_TAG_RE = re.compile(r"<(?:g|nobr)>(.*?)</(?:g|nobr)>", re.DOTALL | re.IGNORECASE)
+
+
+def protect_grouped_text(segment: str) -> str:
+    """
+    Replaces ASCII spaces with non-breaking spaces and inserts Unicode Word Joiners
+    between adjacent characters so Qt's line breaker never splits mid-kaomoji/group.
+    """
+    if not segment:
+        return ""
+    protected: str = segment.replace(" ", NBSP)
+    if len(protected) <= 1:
+        return protected
+    return WORD_JOINER.join(protected)
+
+
+def parse_dialogue_tokens(text: str) -> tuple[str, list[str], list[str]]:
+    """
+    Parses `<g>...</g>` and `<nobr>...</nobr>` tags out of dialogue text.
+
+    Returns `(full_rendered_text, typewriter_tokens, raw_groups)`:
+    - Normal characters become 1-character tokens.
+    - Each grouped span becomes a single atomic token protected against line-wrapping
+      and typewriter mid-group slicing.
+    """
+    tokens: list[str] = []
+    raw_groups: list[str] = []
+    cursor: int = 0
+    for match in _GROUP_TAG_RE.finditer(text):
+        start, end = match.span()
+        if start > cursor:
+            tokens.extend(text[cursor:start])
+        inner: str = match.group(1)
+        if inner:
+            raw_groups.append(inner)
+            tokens.append(protect_grouped_text(inner))
+        cursor = end
+    if cursor < len(text):
+        tokens.extend(text[cursor:])
+    return "".join(tokens), tokens, raw_groups
 
 
 class SpeechBubble(QGraphicsItem):
@@ -21,13 +69,19 @@ class SpeechBubble(QGraphicsItem):
         self, parent_entity: Optional[Entity], /, *,
         on_finished_speak: Optional[Callable[[], None]] = None
     ) -> None:
-        super().__init__(parent_entity)
+        super().__init__(None)
         self.entity: Optional[Entity] = parent_entity
         self._on_finished_speak = on_finished_speak
+        self.passthrough_mouse: bool = True
+        self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.setAcceptHoverEvents(False)
+        self.setZValue(RenderLayer.UI_SPEECH_BUBBLE)
         
         # Child text item moves and transforms with the speech bubble
         self.text_item: Optional[QGraphicsTextItem] = QGraphicsTextItem(self)
         self.text_item.setDefaultTextColor(QColor("#FFFFFF"))
+        self.text_item.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+        self.text_item.setAcceptHoverEvents(False)
         
         font = QFont("Pixel Code", 11); font.setStyleHint(QFont.StyleHint.Monospace)
         self.text_item.setFont(font)
@@ -38,6 +92,8 @@ class SpeechBubble(QGraphicsItem):
         
         # Typewriter animation state
         self._full_text: str = ""
+        self._tokens: list[str] = []
+        self._token_index: int = 0
         self._char_index: int = 0
         self._char_accumulator: int = 0
         self._char_delay_ms: int = 50
@@ -53,46 +109,69 @@ class SpeechBubble(QGraphicsItem):
         self.shake_duration: int = 0
         self.shake_amplitude: float = 0.0
         self._shake_offset: tuple[float, float] = (0.0, 0.0)
-        
+
+        self._sync_scene()
         self.hide()
 
-    def speak(self, text: str, duration_ms: int = 4000) -> None:
-        """Starts displaying dialogue with typewriter animation."""
-        if self.text_item is None: return
-        self._interrupt_hold_left = 0
-        self._pending_override_text = None
-        self._full_text = text
-        self._char_index = 0
-        self._char_accumulator = 0
-        self.time_left = duration_ms
-
-        # Configure document and measure full text bounds
+    def _layout_bubble_text(
+        self, display_text: str, raw_groups: Optional[list[str]] = None
+    ) -> None:
+        if self.text_item is None:
+            return
         self.text_item.setTextWidth(-1)
-        self.text_item.setPlainText(text)
-        
+        self.text_item.setPlainText(display_text)
+
         doc: QTextDocument = self.text_item.document()
         doc.setDocumentMargin(0)
-        
+
         option: QTextOption = doc.defaultTextOption()
         option.setAlignment(Qt.AlignmentFlag.AlignLeft)
+        option.setWrapMode(QTextOption.WrapMode.WordWrap)
         doc.setDefaultTextOption(option)
-        
-        if doc.idealWidth() > 200:
-            self.text_item.setTextWidth(200)
+
+        wrap_limit: float = 200.0
+        if raw_groups:
+            fm = QFontMetricsF(self.text_item.font())
+            widest_group: float = max(
+                (fm.horizontalAdvance(g) for g in raw_groups),
+                default=0.0
+            )
+            wrap_limit = max(wrap_limit, math.ceil(widest_group) + 4.0)
+
+        if doc.idealWidth() > wrap_limit:
+            self.text_item.setTextWidth(wrap_limit)
         else:
             self.text_item.setTextWidth(doc.idealWidth())
-            
+
         self.prepareGeometryChange()
         text_rect: QRectF = self.text_item.boundingRect()
         self._target = (text_rect.width(), text_rect.height())
-        
+
         # Center the text item horizontally within the bubble and position above comic tail
         # (15 tail + 10 padding = 25)
         target_w, target_h = self._target
         self.text_item.setPos(-target_w / 2.0, -target_h - 25.0)
-        
+
+    def speak(self, text: str, duration_ms: int = 4000) -> None:
+        """
+        Starts displaying dialogue with typewriter animation
+        (supports `<g>...</g>` / `<nobr>...</nobr>`).
+        """
+        if self.text_item is None: return
+        self._interrupt_hold_left = 0
+        self._pending_override_text = None
+        full_rendered, tokens, raw_groups = parse_dialogue_tokens(text)
+        self._full_text = full_rendered
+        self._tokens = tokens
+        self._token_index = 0
+        self._char_index = 0
+        self._char_accumulator = 0
+        self.time_left = duration_ms
+
+        self._layout_bubble_text(full_rendered, raw_groups)
+
         # Start typewriter animation
-        if len(text) > 0:
+        if tokens:
             self.is_typewriting = True
             self.text_item.setPlainText("")
         else:
@@ -101,7 +180,7 @@ class SpeechBubble(QGraphicsItem):
             
         self.show()
         self.update_position()
-        self.setZValue(1.0)
+        self.setZValue(RenderLayer.UI_SPEECH_BUBBLE)
 
     def interrupt_with(self, new_text: Optional[str], duration_ms: int = 4000) -> None:
         """
@@ -109,36 +188,21 @@ class SpeechBubble(QGraphicsItem):
         transitions to new_text after a dramatic pause.
         """
         if self.text_item is None: return
-        if self.is_typewriting and self._char_index < len(self._full_text):
-            # Visually cut the visible dialogue text at the interrupted character
-            current_visible: str = self._full_text[:self._char_index].rstrip()
+        if self.is_typewriting and self._token_index < len(self._tokens):
+            # Cut cleanly on token boundary so grouped kaomoji are never sliced mid-group
+            current_visible: str = "".join(self._tokens[:self._token_index]).rstrip()
             interrupted_text: str = (
                 f"{current_visible}-"
                 if not current_visible.endswith("-") else
                 current_visible
             )
             self._full_text = interrupted_text
+            self._tokens = list(interrupted_text)
+            self._token_index = len(self._tokens)
+            self._char_index = len(interrupted_text)
             self.is_typewriting = False
             
-            self.text_item.setTextWidth(-1)
-            self.text_item.setPlainText(interrupted_text)
-            
-            doc: QTextDocument = self.text_item.document()
-            doc.setDocumentMargin(0)
-            option: QTextOption = doc.defaultTextOption()
-            option.setAlignment(Qt.AlignmentFlag.AlignLeft)
-            doc.setDefaultTextOption(option)
-            
-            if doc.idealWidth() > 200:
-                self.text_item.setTextWidth(200)
-            else:
-                self.text_item.setTextWidth(doc.idealWidth())
-                
-            self.prepareGeometryChange()
-            text_rect: QRectF = self.text_item.boundingRect()
-            self._target = (text_rect.width(), text_rect.height())
-            target_w, target_h = self._target
-            self.text_item.setPos(-target_w / 2.0, -target_h - 25.0)
+            self._layout_bubble_text(interrupted_text)
             
             # Violent impact shake
             self.shake(amplitude=7.0, duration_ms=400)
@@ -226,6 +290,8 @@ class SpeechBubble(QGraphicsItem):
         if not self.isVisible() and self._interrupt_hold_left <= 0:
             return
 
+        if self.isVisible():
+            self.update_position()
         self._update_impact_shake(dt)
         if self._update_interrupt_hold_pause(dt): return
         if self.is_typewriting:
@@ -241,23 +307,28 @@ class SpeechBubble(QGraphicsItem):
         self.hide()
         
         if self._on_finished_speak is not None:
-            self._on_finished_speak()
+            try:
+                self._on_finished_speak()
+            except Exception as e:
+                print(f"Error when calling 'on_finished_speak()': {e}")
 
     def _update_typewriter_anim(self, dt: int) -> None:
         self._char_accumulator += dt
         advanced: bool = False
         while (
             self._char_accumulator >= self._char_delay_ms and
-            self._char_index < len(self._full_text)
+            self._token_index < len(self._tokens)
         ):
             self._char_accumulator -= self._char_delay_ms
-            self._char_index += 1
+            self._token_index += 1
             advanced = True
 
         if advanced and self.text_item is not None:
-            self.text_item.setPlainText(self._full_text[:self._char_index])
+            visible: str = "".join(self._tokens[:self._token_index])
+            self._char_index = len(visible)
+            self.text_item.setPlainText(visible)
 
-        if self._char_index >= len(self._full_text):
+        if self._token_index >= len(self._tokens):
             self.is_typewriting = False
             self._char_accumulator = 0
 
@@ -288,10 +359,22 @@ class SpeechBubble(QGraphicsItem):
         self.update_position()
         self.update()
 
+    def _sync_scene(self) -> None:
+        if self.entity is None:
+            return
+        target_scene: Optional[QGraphicsScene] = self.entity.scene()
+        if target_scene is None and self.entity.world is not None:
+            target_scene = self.entity.world.scene
+        if target_scene is not None and self.scene() is not target_scene:
+            if self.scene() is not None:
+                self.scene().removeItem(self)
+            target_scene.addItem(self)
+
     def update_position(self) -> None:
         if not self.isVisible() and self._interrupt_hold_left <= 0: return
         if self.entity is None: return
-        
+
+        self._sync_scene()
         entity_width: float = self.entity.boundingRect().width()
         
         # Place the bubble's local (0,0) point (the tip of the tail) 
@@ -306,7 +389,7 @@ class SpeechBubble(QGraphicsItem):
             y = -18.0
         
         shake_offset_x, shake_offset_y = self._shake_offset
-        self.setPos(x + shake_offset_x, y + shake_offset_y)
+        self.setPos(self.entity.x() + x + shake_offset_x, self.entity.y() + y + shake_offset_y)
 
     def detach(self) -> None:
         """Tears down scene attachment, child text item, and parent circular reference."""

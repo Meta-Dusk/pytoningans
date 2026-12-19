@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable, Callabl
 from .base_entity import IBaseEntity
 
 if TYPE_CHECKING:
-    from ...types import BehaviorType
+    from ...types import AnimationName, BehaviorType
     from ..core import IEntityManager
     from .base_item import IItem
 
@@ -51,6 +51,7 @@ class IEntity(IBaseEntity, Protocol):
         duration_ms: int = 4000,
         is_death: bool = False,
         *,
+        animation: Optional[AnimationName] = None,
         on_finished: Optional[Callable[[], None]] = None
     ) -> None:
         """Displays a speech bubble with the given text for `duration_ms` milliseconds."""

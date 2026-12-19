@@ -127,7 +127,9 @@ class IColor(Protocol):
         ...
 
 
-type ColorType = Union[IColor, Colors, str]
+type ColorType = Union[
+    IColor, Colors, str, tuple[int, int, int], tuple[int, int, int, int]
+]
 
 
 # =============================================================================
@@ -237,6 +239,14 @@ class BehaviorType(StrEnum):
     PASSIVE = "passive"
     NEUTRAL = "neutral"
     HOSTILE = "hostile"
+    BERSERK = "berserk"
+
+
+@unique
+class HitboxType(StrEnum):
+    """Built-in hitbox type tags (custom string tags are also supported)."""
+    BODY = "body"
+    ATTACK = "attack"
 
 
 @unique
@@ -258,6 +268,7 @@ class DeathAnimation(StrEnum):
 
 type StateName = Union[str, EntityState, StructureState, ItemState]
 type AnimationName = Union[str, StrEnum]
+type ModId = Union[str, StrEnum]
 
 
 # =============================================================================

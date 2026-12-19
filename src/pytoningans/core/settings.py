@@ -18,6 +18,12 @@ class HealthBarMode(StrEnum):
     HIDDEN = "hidden"
 
 
+@unique
+class WindowCollisionMode(StrEnum):
+    ACCURATE = "accurate"
+    UNOCCLUDED_ONLY = "unoccluded_only"
+
+
 @dataclass(slots=True, kw_only=True)
 class AppSettings:
     """Global user preferences and application configuration settings."""
@@ -25,12 +31,18 @@ class AppSettings:
     show_damage_numbers: bool = True
     show_health_numbers: bool = True
     enable_health_shake: bool = True
+    particles_in_front_of_ui: bool = False
     auto_hide_delay_ms: int = 3000
     enable_window_physics: bool = True
+    window_collision_mode: str = WindowCollisionMode.ACCURATE
+    enable_taskbar_physics: bool = True
     avoid_window_spawn: bool = True
     spawn_area_mode: str = "screen"
     enable_debug_mode: bool = False
     show_fps: bool = False
+    mod_catalog_sort_by: str = "name"
+    mod_catalog_sort_ascending: bool = True
+    mod_catalog_view_mode: str = "flat"
     creator_name: str = "Modder"
     creator_bio: str = ""
     creator_avatar_path: str = ""
@@ -64,12 +76,20 @@ class SettingsManager(QObject):
                     show_damage_numbers=data.get("show_damage_numbers", True),
                     show_health_numbers=data.get("show_health_numbers", True),
                     enable_health_shake=data.get("enable_health_shake", True),
+                    particles_in_front_of_ui=data.get("particles_in_front_of_ui", False),
                     auto_hide_delay_ms=data.get("auto_hide_delay_ms", 3000),
                     enable_window_physics=data.get("enable_window_physics", True),
+                    window_collision_mode=data.get(
+                        "window_collision_mode", WindowCollisionMode.ACCURATE
+                    ),
+                    enable_taskbar_physics=data.get("enable_taskbar_physics", True),
                     avoid_window_spawn=data.get("avoid_window_spawn", True),
                     spawn_area_mode=data.get("spawn_area_mode", "screen"),
                     enable_debug_mode=data.get("enable_debug_mode", False),
                     show_fps=data.get("show_fps", False),
+                    mod_catalog_sort_by=data.get("mod_catalog_sort_by", "name"),
+                    mod_catalog_sort_ascending=data.get("mod_catalog_sort_ascending", True),
+                    mod_catalog_view_mode=data.get("mod_catalog_view_mode", "flat"),
                     creator_name=data.get("creator_name", "Modder"),
                     creator_bio=data.get("creator_bio", ""),
                     creator_avatar_path=data.get("creator_avatar_path", ""),
@@ -96,12 +116,18 @@ class SettingsManager(QObject):
         show_damage_numbers: Optional[bool] = None,
         show_health_numbers: Optional[bool] = None,
         enable_health_shake: Optional[bool] = None,
+        particles_in_front_of_ui: Optional[bool] = None,
         auto_hide_delay_ms: Optional[int] = None,
         enable_window_physics: Optional[bool] = None,
+        window_collision_mode: Optional[str] = None,
+        enable_taskbar_physics: Optional[bool] = None,
         avoid_window_spawn: Optional[bool] = None,
         spawn_area_mode: Optional[str] = None,
         enable_debug_mode: Optional[bool] = None,
         show_fps: Optional[bool] = None,
+        mod_catalog_sort_by: Optional[str] = None,
+        mod_catalog_sort_ascending: Optional[bool] = None,
+        mod_catalog_view_mode: Optional[str] = None,
         creator_name: Optional[str] = None,
         creator_bio: Optional[str] = None,
         creator_avatar_path: Optional[str] = None,
@@ -122,11 +148,29 @@ class SettingsManager(QObject):
         if enable_health_shake is not None and self.settings.enable_health_shake != enable_health_shake:
             self.settings.enable_health_shake = enable_health_shake
             changed = True
+        if (
+            particles_in_front_of_ui is not None and
+            self.settings.particles_in_front_of_ui != particles_in_front_of_ui
+        ):
+            self.settings.particles_in_front_of_ui = particles_in_front_of_ui
+            changed = True
         if auto_hide_delay_ms is not None and self.settings.auto_hide_delay_ms != auto_hide_delay_ms:
             self.settings.auto_hide_delay_ms = auto_hide_delay_ms
             changed = True
         if enable_window_physics is not None and self.settings.enable_window_physics != enable_window_physics:
             self.settings.enable_window_physics = enable_window_physics
+            changed = True
+        if (
+            window_collision_mode is not None and
+            self.settings.window_collision_mode != window_collision_mode
+        ):
+            self.settings.window_collision_mode = window_collision_mode
+            changed = True
+        if (
+            enable_taskbar_physics is not None and
+            self.settings.enable_taskbar_physics != enable_taskbar_physics
+        ):
+            self.settings.enable_taskbar_physics = enable_taskbar_physics
             changed = True
         if avoid_window_spawn is not None and self.settings.avoid_window_spawn != avoid_window_spawn:
             self.settings.avoid_window_spawn = avoid_window_spawn
@@ -139,6 +183,24 @@ class SettingsManager(QObject):
             changed = True
         if show_fps is not None and self.settings.show_fps != show_fps:
             self.settings.show_fps = show_fps
+            changed = True
+        if (
+            mod_catalog_sort_by is not None and
+            self.settings.mod_catalog_sort_by != mod_catalog_sort_by
+        ):
+            self.settings.mod_catalog_sort_by = mod_catalog_sort_by
+            changed = True
+        if (
+            mod_catalog_sort_ascending is not None and
+            self.settings.mod_catalog_sort_ascending != mod_catalog_sort_ascending
+        ):
+            self.settings.mod_catalog_sort_ascending = mod_catalog_sort_ascending
+            changed = True
+        if (
+            mod_catalog_view_mode is not None and
+            self.settings.mod_catalog_view_mode != mod_catalog_view_mode
+        ):
+            self.settings.mod_catalog_view_mode = mod_catalog_view_mode
             changed = True
         if creator_name is not None and self.settings.creator_name != creator_name.strip():
             self.settings.creator_name = creator_name.strip()

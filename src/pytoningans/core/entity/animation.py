@@ -5,6 +5,7 @@ from PySide6.QtGui import QTransform
 from PySide6.QtCore import Qt, QPoint, QPointF, QObject, Signal, QRect
 
 from ..constants import AnimationMeta, EntityState
+from ..mod_manager.config_io import normalize_frame_triggers
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPixmap
@@ -16,6 +17,8 @@ type _EntityTransforms = tuple[int, bool, int]
 
 class AnimationSystem(QObject):
     attack_frame_hit = Signal()
+    animation_trigger = Signal(str, str, int)
+    animation_finished = Signal(str)
     
     # Class-level cache shared by EVERY entity instance
     _shared_transform_cache: dict[_EntityTransforms, QPixmap] = {}
@@ -33,31 +36,94 @@ class AnimationSystem(QObject):
         self.time_since_last_frame: int = 0
         self._last_anchor: Optional[QPoint] = None
         self._last_rot_offset: QPoint = QPoint(0, 0)
+        self._finished_emitted: bool = False
+        self.animation_locked: bool = False
+        self._animation_lock_remaining_ms: Optional[int] = None
         
-        self._update_frame(advance=False)
+        self._update_frame(advance=False, fire_triggers=False)
 
-    def play_animation(self, anim_name: Optional[str]) -> None:
+    def play_animation(
+        self,
+        anim_name: Optional[str],
+        *,
+        lock: bool = False,
+        duration_ms: Optional[int] = None,
+    ) -> None:
         """
         Plays a named visual animation independently of the entity's logical state.
-        Pass `None` to clear.
+        Pass `None` to clear and unlock.
+        When `lock=True` (or `duration_ms` is given), state transitions will not
+        interrupt this animation until `unlock_animation()` or timer expiry.
         """
         normalized: Optional[str] = str(anim_name) if anim_name else None
+        if normalized is None:
+            self.unlock_animation()
+            return
+        self.animation_locked = bool(lock or duration_ms is not None)
+        self._animation_lock_remaining_ms = (
+            max(1, int(duration_ms)) if duration_ms is not None else None
+        )
         if self.animation_override == normalized:
             return
         self.animation_override = normalized
         self.current_frame = 0
         self.time_since_last_frame = 0
-        self._update_frame(advance=False)
+        self._finished_emitted = False
+        self._update_frame(advance=False, fire_triggers=True)
+
+    def lock_animation(
+        self,
+        anim_name: Optional[str] = None,
+        *,
+        duration_ms: Optional[int] = None,
+    ) -> None:
+        """
+        Locks the visual animation so state changes do not override it.
+        If `anim_name` is provided, switches to and locks that animation.
+        """
+        if anim_name is not None:
+            self.play_animation(anim_name, lock=True, duration_ms=duration_ms)
+            return
+        if (
+            self.animation_override is None and
+            self.entity is not None and
+            self.entity.mod_manager is not None
+        ):
+            self.animation_override = self.entity.mod_manager.resolve_animation_name(
+                self.entity.state
+            )
+        self.animation_locked = True
+        self._animation_lock_remaining_ms = (
+            max(1, int(duration_ms)) if duration_ms is not None else None
+        )
+
+    def unlock_animation(self) -> None:
+        """Clears any manual animation lock/override and resumes the current state's animation."""
+        was_active: bool = self.animation_locked or (self.animation_override is not None)
+        self.animation_locked = False
+        self._animation_lock_remaining_ms = None
+        self.animation_override = None
+        if was_active:
+            self.current_frame = 0
+            self.time_since_last_frame = 0
+            self._finished_emitted = False
+            self._update_frame(advance=False, fire_triggers=True)
 
     def refresh_frame(self) -> None:
         """
         Re-applies transforms (facing_left, rotation) to the current frame without advancing.
         """
-        self._update_frame(advance=False)
+        self._update_frame(advance=False, fire_triggers=False)
 
     def update(self, dt: int) -> None:
         if self.entity is not None and self.entity.is_static:
             return
+
+        if self.animation_locked and self._animation_lock_remaining_ms is not None:
+            self._animation_lock_remaining_ms -= dt
+            if self._animation_lock_remaining_ms <= 0:
+                self.unlock_animation()
+                return
 
         self.time_since_last_frame += dt
         
@@ -84,19 +150,28 @@ class AnimationSystem(QObject):
         mm: ModManager = self.entity.mod_manager
         return state in mm.state_animations or state in mm.animations
 
-    def set_state(self, new_state: str) -> None:
+    def set_state(self, new_state: str, *, force_restart: bool = False) -> None:
         if self.entity is None: return
-        if self.entity.state == new_state: return
+        if self.entity.state == new_state and not force_restart: return
         
         old_state: str = self.entity._state
         self.entity._state = new_state
-        self.entity._on_state_change(old_state, new_state)
+        if old_state != new_state:
+            self.entity._on_state_change(old_state, new_state)
+        if self.animation_locked and not force_restart:
+            return
+        if force_restart:
+            self.animation_locked = False
+            self._animation_lock_remaining_ms = None
         self.animation_override = None
         self.current_frame = 0
         self.time_since_last_frame = 0
-        self._update_frame(advance=False)
+        self._finished_emitted = False
+        self._update_frame(advance=False, fire_triggers=True)
 
-    def _update_frame(self, advance: bool = True) -> None:
+    def _update_frame(
+        self, advance: bool = True, *, fire_triggers: Optional[bool] = None
+    ) -> None:
         if self.entity is None or self.entity.mod_manager is None: return
         meta: Optional[AnimationMeta] = self.entity.mod_manager.resolve_animation_meta(
             self.entity.state, anim_override=self.animation_override
@@ -104,17 +179,33 @@ class AnimationSystem(QObject):
         if meta is None: return
         
         total_play_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1)
+        prev_frame: int = self.current_frame
         
         if advance:
             if meta.loop:
                 self.current_frame = (self.current_frame + 1) % total_play_frames
             else:
                 self.current_frame = min(self.current_frame + 1, total_play_frames - 1)
+            frame_changed: bool = (
+                (self.current_frame != prev_frame) or (meta.loop and total_play_frames == 1)
+            )
+            reached_end: bool = bool(
+                not meta.loop and
+                self.current_frame == total_play_frames - 1 and
+                prev_frame == self.current_frame and
+                not self._finished_emitted
+            )
         else:
             if meta.loop:
                 self.current_frame = self.current_frame % total_play_frames
             else:
                 self.current_frame = min(self.current_frame, total_play_frames - 1)
+            frame_changed = False
+            reached_end = False
+
+        should_fire_triggers: bool = (
+            frame_changed if fire_triggers is None else fire_triggers
+        )
 
         frame: Optional[QPixmap] = self.entity.mod_manager.get_frame(
             self.entity.state, self.current_frame, anim_override=self.animation_override
@@ -141,6 +232,7 @@ class AnimationSystem(QObject):
         
         atk_rect = QRect(0, 0, 0, 0)
         is_attack: bool = False
+        frame_triggers: list[str] = []
         if frame_key in meta.frame_overrides:
             overrides: dict[str, Any] = meta.frame_overrides[frame_key]
             is_attack = overrides.get("is_attack_frame", False)
@@ -148,6 +240,7 @@ class AnimationSystem(QObject):
                 overrides.get("attack_x", 0), overrides.get("attack_y", 0), 
                 overrides.get("attack_w", 0), overrides.get("attack_h", 0)
             )
+            frame_triggers = normalize_frame_triggers(overrides.get("triggers"))
 
         # Enforce that rotation is only allowed during
         # active movement, drag, falling, interact, attack, climbing, or dying
@@ -264,6 +357,47 @@ class AnimationSystem(QObject):
                 )
         self.entity.current_attack_hitbox = atk_rect
 
+        # Additional / Tagged Hitboxes transformation
+        raw_extras: list[tuple[str, QRect]] = (
+            self.entity.mod_manager.get_frame_extra_hitboxes(
+                self.entity.state, self.current_frame,
+                anim_override=self.animation_override
+            )
+        )
+        transformed_extras: list[tuple[str, QRect]] = []
+        for ex_tag, ex_rect in raw_extras:
+            if ex_rect.width() <= 0 or ex_rect.height() <= 0:
+                continue
+            ex_cx: float = ex_rect.x() + ex_rect.width() / 2.0
+            ex_cy: float = ex_rect.y() + ex_rect.height() / 2.0
+            mapped_ex_c: QPointF = transform.map(QPointF(ex_cx, ex_cy))
+            final_ex_cx: float = mapped_ex_c.x() - mapped_rect.x()
+            final_ex_cy: float = mapped_ex_c.y() - mapped_rect.y()
+            if is_flying_pitch or raw_angle == 0:
+                out_rect = QRect(
+                    int(round(final_ex_cx - ex_rect.width() / 2.0)),
+                    int(round(final_ex_cy - ex_rect.height() / 2.0)),
+                    ex_rect.width(),
+                    ex_rect.height(),
+                )
+            else:
+                mapped_ex: QRect = transform.mapRect(ex_rect)
+                out_rect = QRect(
+                    mapped_ex.x() - mapped_rect.x(),
+                    mapped_ex.y() - mapped_rect.y(),
+                    mapped_ex.width(),
+                    mapped_ex.height(),
+                )
+            if scale != 1.0:
+                out_rect = QRect(
+                    int(round(out_rect.x() * scale)),
+                    int(round(out_rect.y() * scale)),
+                    int(round(out_rect.width() * scale)),
+                    int(round(out_rect.height() * scale)),
+                )
+            transformed_extras.append((ex_tag, out_rect))
+        self.entity.current_extra_hitboxes = transformed_extras
+
         # Item Hold Anchor Extraction and Transformation
         raw_hold: Optional[QPoint] = self.entity.mod_manager.get_frame_hold_point(
             self.entity.state, self.current_frame, anim_override=self.animation_override
@@ -337,3 +471,23 @@ class AnimationSystem(QObject):
             debug_overlay.update_overlay()
 
         if is_attack and advance: self.attack_frame_hit.emit()
+
+        if should_fire_triggers and frame_triggers and self.entity is not None:
+            anim_name: str = self.entity.mod_manager.resolve_animation_name(
+                self.entity.state, anim_override=self.animation_override
+            )
+            fired_frame: int = self.current_frame
+            for trigger_name in frame_triggers:
+                if self.entity is None:
+                    break
+                self.animation_trigger.emit(trigger_name, anim_name, fired_frame)
+                if self.entity is None:
+                    continue
+                self.entity._on_animation_trigger(trigger_name, anim_name, fired_frame)
+
+        if reached_end and self.entity is not None:
+            self._finished_emitted = True
+            finished_anim: str = self.entity.mod_manager.resolve_animation_name(
+                self.entity.state, anim_override=self.animation_override
+            )
+            self.animation_finished.emit(finished_anim)

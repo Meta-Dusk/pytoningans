@@ -1,0 +1,172 @@
+"""Mod Settings window hosting custom panels registered by active mods and modpacks."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Callable, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QListWidget,
+    QPushButton,
+    QScrollArea,
+    QSplitter,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..core.api import BaseModPack, IUIContainer
+from ..core.custom_ui import CustomUIContainer
+from ..core.mod_manager.modpack import ModPackRegistry
+from .mod_editor.components import CustomSizeGrip
+from .title_bar import CustomTitleBar
+from .theme import get_main_icon
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QResizeEvent
+    from ..core.entity_manager import EntityManager
+
+type ModEntry = tuple[str, str, Callable[[IUIContainer], object]]
+
+
+class ModSettingsDialog(QWidget):
+    """Frameless window displaying custom settings/actions from mods and modpacks."""
+
+    def __init__(
+        self, entity_manager: EntityManager, parent: Optional[QWidget] = None
+    ) -> None:
+        super().__init__(
+            parent,
+            windowTitle="Mod Settings",
+            windowIcon=get_main_icon(),
+        )
+        self.entity_manager: EntityManager = entity_manager
+        self._entries: list[tuple[str, str, Callable[[IUIContainer], object]]] = []
+        self._setup_ui()
+        self.refresh_panels()
+
+    def _setup_ui(self) -> None:
+        self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
+        self.resize(620, 420)
+        self.setMinimumSize(460, 300)
+
+        root = QVBoxLayout(self)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        self.title_bar = CustomTitleBar(self, "Mod Settings")
+        root.addWidget(self.title_bar)
+
+        body = QWidget(self)
+        body_layout = QVBoxLayout(body)
+        body_layout.setContentsMargins(14, 12, 14, 12)
+        body_layout.setSpacing(10)
+
+        header = QHBoxLayout()
+        hint = QLabel("Custom settings and actions provided by active mods and modpacks.")
+        hint.setObjectName("MutedHintLabel")
+        header.addWidget(hint, stretch=1)
+
+        self.refresh_btn = QPushButton("Refresh")
+        self.refresh_btn.setObjectName("CompactSecondaryBtn")
+        self.refresh_btn.clicked.connect(self.refresh_panels)
+        header.addWidget(self.refresh_btn)
+        body_layout.addLayout(header)
+
+        splitter = QSplitter(Qt.Orientation.Horizontal, body)
+        self.panel_list = QListWidget(splitter)
+        self.panel_list.setMinimumWidth(160)
+        self.panel_list.currentRowChanged.connect(self._on_panel_selected)
+
+        right_scroll = QScrollArea(splitter)
+        right_scroll.setWidgetResizable(True)
+        right_scroll.setFrameShape(QFrame.Shape.NoFrame)
+
+        right_wrapper = QWidget(right_scroll)
+        right_vbox = QVBoxLayout(right_wrapper)
+        right_vbox.setContentsMargins(10, 6, 10, 10)
+        right_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
+
+        self.panel_title_lbl = QLabel("")
+        self.panel_title_lbl.setObjectName("SectionHeader")
+        right_vbox.addWidget(self.panel_title_lbl)
+
+        self.content_container = CustomUIContainer(right_wrapper, spacing=8)
+        right_vbox.addWidget(self.content_container.widget)
+        right_scroll.setWidget(right_wrapper)
+
+        splitter.addWidget(self.panel_list)
+        splitter.addWidget(right_scroll)
+        splitter.setStretchFactor(0, 1)
+        splitter.setStretchFactor(1, 3)
+        body_layout.addWidget(splitter, stretch=1)
+
+        root.addWidget(body, stretch=1)
+        self.grip = CustomSizeGrip(self)
+        self.grip.setFixedSize(16, 16)
+
+    def _collect_entries(self) -> list[ModEntry]:
+        entries: list[ModEntry] = []
+        seen_ids: set[str] = set()
+
+        for panel in self.entity_manager.ui_manager.get_registered_panels():
+            entries.append((panel.mod_id, panel.title, panel.builder))
+            seen_ids.add(panel.mod_id)
+
+        for pack_id, pack in ModPackRegistry.get_all_packs().items():
+            controller = pack.controller
+            if controller is None:
+                continue
+            if type(controller).build_settings_ui is BaseModPack.build_settings_ui:
+                continue
+            if pack_id in seen_ids:
+                continue
+            entries.append((pack_id, pack.name, controller.build_settings_ui))
+            seen_ids.add(pack_id)
+
+        return entries
+
+    def refresh_panels(self) -> None:
+        self._entries = self._collect_entries()
+        self.panel_list.blockSignals(True)
+        self.panel_list.clear()
+        for _, title, _ in self._entries:
+            self.panel_list.addItem(title)
+        self.panel_list.blockSignals(False)
+
+        if self._entries:
+            self.panel_list.setCurrentRow(0)
+            self._on_panel_selected(0)
+        else:
+            self._on_panel_selected(-1)
+
+    def _on_panel_selected(self, row: int) -> None:
+        self.content_container.clear()
+        if not (0 <= row < len(self._entries)):
+            self.panel_title_lbl.setText("No Mod Settings Available")
+            self.content_container.add_label(
+                "No active mods or modpacks have registered custom settings panels yet.\n"
+                "Modders can override BaseModPack.build_settings_ui(ui) or call "
+                "world.ui.register_mod_panel(mod_id, title, builder).",
+                color="#94a3b8",
+            )
+            return
+
+        _, title, builder = self._entries[row]
+        self.panel_title_lbl.setText(title)
+        try:
+            builder(self.content_container)
+        except Exception as e:
+            self.content_container.add_label(
+                f"Error building mod settings panel: {e}",
+                color="#ef4444",
+                bold=True,
+            )
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self.grip.move(
+            self.width() - self.grip.width(),
+            self.height() - self.grip.height(),
+        )

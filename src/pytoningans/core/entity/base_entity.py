@@ -1,6 +1,7 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, cast, Any
+import inspect
+from typing import TYPE_CHECKING, Callable, Optional, cast, Any
 
 from PySide6.QtWidgets import (
     QGraphicsPixmapItem, QGraphicsColorizeEffect, QStyleOptionGraphicsItem, QWidget
@@ -8,11 +9,11 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import QPoint, QPointF, QRect, QRectF, QVariantAnimation
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap, QTransform
 
-from ..constants import EntityState, SystemLocks
+from ..constants import EntityState, EntityType, HitboxType, RenderLayer, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
 from ..entity.indicators import HighlightOutlineItem, DebugHitboxOverlayItem
 from ..api import (
-    BaseEntityBehavior, BaseStructureBehavior, BaseItemBehavior, Pos2D
+    BaseEntityBehavior, BaseStructureBehavior, BaseItemBehavior, Pos2D, Rect2D
 )
 from ..entity.mixins import (
     EntityCursorMixin,
@@ -22,14 +23,16 @@ from ..entity.mixins import (
     EntityTagMixin,
     EntityComponentMixin,
 )
+from .physics.helpers import get_effective_hitbox
 
 if TYPE_CHECKING:
-    from ..api import BaseBehavior, IEntity, IItem, IStructure, BaseModPack
+    from ..api import BaseBehavior, IBaseEntity, IEntity, IItem, IStructure, BaseModPack
     from ..mod_manager import ModManager
     from ..world import WorldOverlay
     from ..entity import EntityContextMenu
 
 
+# TODO: Refactor other large features of BaseEntity into a mixin instead
 class BaseEntity(
     EntityCursorMixin,
     EntityDragMixin,
@@ -40,6 +43,8 @@ class BaseEntity(
     QGraphicsPixmapItem,
 ):
     """The foundational class for all rendered objects in the game world."""
+
+    _is_living_entity: bool = False
 
     def __init__(
         self, start_x: float, start_y: float,
@@ -69,8 +74,12 @@ class BaseEntity(
         
         self.current_hitbox: QRect = QRect()
         self.current_attack_hitbox: QRect = QRect()
+        self.current_extra_hitboxes: list[tuple[str, QRect]] = []
+        self.custom_data: dict[str, Any] = {}
+        self._suppressed_default_collisions: set[int] = set()
         
         self.locks: SystemLocks = SystemLocks()
+        self._animation_trigger_callbacks: dict[str, list[Callable[..., Any]]] = {}
         self.anim_sys: Optional[AnimationSystem] = AnimationSystem(self)
         self.physics_sys: Optional[PhysicsSystem] = PhysicsSystem(self)
         
@@ -199,13 +208,39 @@ class BaseEntity(
         """
         return self.anim_sys.animation_override if self.anim_sys is not None else None
 
-    def play_animation(self, anim_name: Optional[str]) -> None:
+    @property
+    def is_animation_locked(self) -> bool:
+        """Returns True if the active visual animation is locked against state transitions."""
+        return self.anim_sys.animation_locked if self.anim_sys is not None else False
+
+    def play_animation(
+        self,
+        anim_name: Optional[str],
+        *,
+        lock: bool = False,
+        duration_ms: Optional[int] = None,
+    ) -> None:
         """
         Plays a named visual animation without changing the entity's logical state.
-        Pass `None` to clear.
+        Pass `None` to clear and unlock.
         """
         if self.anim_sys is not None:
-            self.anim_sys.play_animation(anim_name)
+            self.anim_sys.play_animation(anim_name, lock=lock, duration_ms=duration_ms)
+
+    def lock_animation(
+        self,
+        anim_name: Optional[str] = None,
+        *,
+        duration_ms: Optional[int] = None,
+    ) -> None:
+        """Locks the active (or specified) visual animation against automatic state changes."""
+        if self.anim_sys is not None:
+            self.anim_sys.lock_animation(anim_name, duration_ms=duration_ms)
+
+    def unlock_animation(self) -> None:
+        """Releases any active animation lock/override and syncs to the current logical state."""
+        if self.anim_sys is not None:
+            self.anim_sys.unlock_animation()
 
     @property
     def target_pos(self) -> Optional[QPointF]:
@@ -267,6 +302,205 @@ class BaseEntity(
         """Returns True if the entity is currently eligible for interactions."""
         return not self.is_dragged and not self.is_force_idle and not self.is_paused
 
+    @property
+    def is_grounded(self) -> bool:
+        """Returns True if the entity is currently resting on a floor or window platform."""
+        return self.physics_sys.is_grounded if self.physics_sys is not None else False
+
+    def _dispatch_behavior_hook(self, hook_name: str) -> None:
+        behavior: Optional[BaseBehavior] = self.behavior
+        if behavior is None:
+            return
+        try:
+            if isinstance(behavior, BaseEntityBehavior):
+                getattr(behavior, hook_name)(cast("IEntity", self))
+            elif isinstance(behavior, BaseStructureBehavior):
+                getattr(behavior, hook_name)(cast("IStructure", self))
+            elif isinstance(behavior, BaseItemBehavior):
+                getattr(behavior, hook_name)(cast("IItem", self))
+        except Exception as e:
+            print(f"Custom Behavior {hook_name} Error: {e}")
+
+    def _on_land(self) -> None:
+        self._dispatch_behavior_hook("on_land")
+
+    def _on_bounce(self) -> None:
+        self._dispatch_behavior_hook("on_bounce")
+
+    def _on_settle(self) -> None:
+        self._dispatch_behavior_hook("on_settle")
+
+    def get_world_hitbox(self) -> QRectF:
+        """Returns the entity's primary effective physics hitbox in world scene coordinates."""
+        return QRectF(get_effective_hitbox(self)).translated(self.pos())
+
+    def get_body_hitboxes(self, *, world: bool = True) -> list[QRectF]:
+        """Returns the primary hitbox plus any extra 'body' hitboxes as a compound shape."""
+        pos: QPointF = self.pos()
+        rects: list[QRectF] = [QRectF(get_effective_hitbox(self))]
+        for tag, rect in self.current_extra_hitboxes:
+            if tag == HitboxType.BODY and rect.width() > 0 and rect.height() > 0:
+                rects.append(QRectF(rect))
+        if world:
+            return [r.translated(pos) for r in rects]
+        return rects
+
+    def get_attack_hitboxes(self, *, world: bool = True) -> list[QRectF]:
+        """Returns the primary attack hitbox plus any extra 'attack' hitboxes."""
+        pos: QPointF = self.pos()
+        rects: list[QRectF] = []
+        if self.current_attack_hitbox.width() > 0 and self.current_attack_hitbox.height() > 0:
+            rects.append(QRectF(self.current_attack_hitbox))
+        for tag, rect in self.current_extra_hitboxes:
+            if tag == HitboxType.ATTACK and rect.width() > 0 and rect.height() > 0:
+                rects.append(QRectF(rect))
+        if world:
+            return [r.translated(pos) for r in rects]
+        return rects
+
+    def _get_hitbox_qrects(
+        self, tag: Optional[str] = None, *, world: bool = True
+    ) -> list[QRectF]:
+        if tag is None:
+            pos: QPointF = self.pos()
+            rects: list[QRectF] = self.get_body_hitboxes(world=False)
+            rects.extend(self.get_attack_hitboxes(world=False))
+            for hb_tag, rect in self.current_extra_hitboxes:
+                if (
+                    hb_tag not in (HitboxType.BODY, HitboxType.ATTACK)
+                    and rect.width() > 0
+                    and rect.height() > 0
+                ):
+                    rects.append(QRectF(rect))
+            return [r.translated(pos) for r in rects] if world else rects
+
+        norm_tag: str = str(tag).strip().lower()
+        if norm_tag == HitboxType.BODY:
+            return self.get_body_hitboxes(world=world)
+        if norm_tag == HitboxType.ATTACK:
+            return self.get_attack_hitboxes(world=world)
+
+        pos: QPointF = self.pos()
+        matched: list[QRectF] = [
+            QRectF(rect)
+            for hb_tag, rect in self.current_extra_hitboxes
+            if hb_tag == norm_tag and rect.width() > 0 and rect.height() > 0
+        ]
+        return [r.translated(pos) for r in matched] if world else matched
+
+    def get_hitboxes(
+        self, tag: Optional[str] = None, *, world: bool = True
+    ) -> list[Rect2D]:
+        """
+        Returns hitboxes matching `tag` ('body', 'attack', or any custom tag),
+        or all hitboxes when `tag` is None.
+        """
+        return [
+            Rect2D(r.x(), r.y(), r.width(), r.height())
+            for r in self._get_hitbox_qrects(tag, world=world)
+        ]
+
+    def get_hitbox_tags(self) -> set[str]:
+        """Returns all active hitbox tags on this entity."""
+        tags: set[str] = {HitboxType.BODY.value}
+        if self.current_attack_hitbox.width() > 0 and self.current_attack_hitbox.height() > 0:
+            tags.add(HitboxType.ATTACK.value)
+        for hb_tag, rect in self.current_extra_hitboxes:
+            if rect.width() > 0 and rect.height() > 0:
+                tags.add(hb_tag)
+        return tags
+
+    def check_hitbox_collision(
+        self,
+        other: BaseEntity,
+        *,
+        my_tag: Optional[str] = HitboxType.BODY,
+        other_tag: Optional[str] = HitboxType.BODY,
+    ) -> bool:
+        """Checks whether any hitbox of `my_tag` overlaps any hitbox of `other_tag` on `other`."""
+        my_rects: list[QRectF] = self._get_hitbox_qrects(my_tag, world=True)
+        other_rects: list[QRectF] = other._get_hitbox_qrects(other_tag, world=True)
+        if not my_rects or not other_rects:
+            return False
+        return any(r1.intersects(r2) for r1 in my_rects for r2 in other_rects)
+
+    def get_colliding_hitbox_tags(self, other: BaseEntity) -> list[tuple[str, str]]:
+        """Returns deduplicated `(my_tag, other_tag)` pairs that currently overlap."""
+        my_tags: set[str] = self.get_hitbox_tags()
+        other_tags: set[str] = other.get_hitbox_tags()
+        pairs: list[tuple[str, str]] = []
+        for my_t in sorted(my_tags):
+            my_rects: list[QRectF] = self._get_hitbox_qrects(my_t, world=True)
+            if not my_rects:
+                continue
+            for other_t in sorted(other_tags):
+                other_rects: list[QRectF] = other._get_hitbox_qrects(other_t, world=True)
+                if other_rects and any(
+                    r1.intersects(r2) for r1 in my_rects for r2 in other_rects
+                ):
+                    pairs.append((my_t, other_t))
+        return pairs
+
+    def _can_collide(self) -> bool:
+        return not self.is_paused and not self.is_dragged
+
+    def _ignores_collision_with(self, other: BaseEntity) -> bool:
+        return False
+
+    def _should_collide_with(self, other: BaseEntity) -> bool:
+        return (
+            other is not self
+            and other._can_collide()
+            and not self._ignores_collision_with(other)
+            and not other._ignores_collision_with(self)
+        )
+
+    def _on_collision(self, other: BaseEntity) -> bool:
+        behavior: Optional[BaseBehavior] = self.behavior
+        if behavior is None:
+            return False
+        try:
+            other_api: IBaseEntity = cast("IBaseEntity", other)
+            if isinstance(behavior, BaseEntityBehavior):
+                return bool(behavior.on_collision(cast("IEntity", self), other_api))
+            if isinstance(behavior, BaseStructureBehavior):
+                return bool(behavior.on_collision(cast("IStructure", self), other_api))
+            if isinstance(behavior, BaseItemBehavior):
+                return bool(behavior.on_collision(cast("IItem", self), other_api))
+        except Exception as e:
+            print(f"Custom Behavior on_collision Error: {e}")
+        return False
+
+    def _handle_default_collision(self, other: BaseEntity) -> bool:
+        return False
+
+    def _check_collisions(self) -> None:
+        self._suppressed_default_collisions.clear()
+        if self.world is None or not self._can_collide():
+            return
+        my_rects: list[QRectF] = self.get_body_hitboxes(world=True)
+        candidates: list[BaseEntity] = [
+            *self.world.active_entities,
+            *self.world.active_items,
+            *self.world.active_structures,
+        ]
+        for other in candidates:
+            if not self._should_collide_with(other):
+                continue
+            other_rects: list[QRectF] = other.get_body_hitboxes(world=True)
+            if not any(r1.intersects(r2) for r1 in my_rects for r2 in other_rects):
+                continue
+            handled: bool = self._on_collision(other)
+            if self.world is None:
+                return
+            if handled:
+                self._suppressed_default_collisions.add(id(other))
+                continue
+            if id(self) in other._suppressed_default_collisions:
+                continue
+            if self._handle_default_collision(other):
+                break
+
     def _on_state_change(self, old_state: str, new_state: str) -> None:
         behavior: Optional[BaseBehavior] = self.behavior
         if behavior is None: return
@@ -279,6 +513,79 @@ class BaseEntity(
                 behavior.on_state_change(cast("IItem", self), old_state, new_state)
         except Exception as e:
             print(f"Custom Behavior on_state_change Error: {e}")
+
+    def bind_animation_trigger(self, trigger: str, callback: Callable[..., Any]) -> None:
+        """Registers a callback to run whenever the named animation trigger fires."""
+        key: str = str(trigger).strip()
+        if not key:
+            return
+        callbacks: list[Callable[..., Any]] = self._animation_trigger_callbacks.setdefault(key, [])
+        if callback not in callbacks:
+            callbacks.append(callback)
+
+    def unbind_animation_trigger(
+        self, trigger: str, callback: Optional[Callable[..., Any]] = None
+    ) -> None:
+        """Removes a bound callback (or all callbacks) for the named animation trigger."""
+        key: str = str(trigger).strip()
+        if not key or key not in self._animation_trigger_callbacks:
+            return
+        if callback is None:
+            self._animation_trigger_callbacks.pop(key, None)
+            return
+        callbacks: list[Callable[..., Any]] = self._animation_trigger_callbacks[key]
+        if callback in callbacks:
+            callbacks.remove(callback)
+        if not callbacks:
+            self._animation_trigger_callbacks.pop(key, None)
+
+    def _invoke_trigger_callback(
+        self, callback: Callable[..., Any], trigger: str, animation: str, frame: int
+    ) -> None:
+        try:
+            sig = inspect.signature(callback)
+            params = list(sig.parameters.values())
+            positional = [
+                p for p in params
+                if p.kind in (
+                    inspect.Parameter.POSITIONAL_ONLY,
+                    inspect.Parameter.POSITIONAL_OR_KEYWORD,
+                )
+            ]
+            has_varargs: bool = any(
+                p.kind == inspect.Parameter.VAR_POSITIONAL for p in params
+            )
+            if has_varargs or len(positional) >= 4:
+                callback(self, trigger, animation, frame)
+            elif len(positional) == 3:
+                callback(self, animation, frame)
+            elif len(positional) == 1:
+                callback(self)
+            elif len(positional) == 0:
+                callback()
+            else:
+                callback(self, trigger)
+        except Exception as e:
+            print(f"Animation Trigger Callback Error ({trigger}): {e}")
+
+    def _on_animation_trigger(self, trigger: str, animation: str, frame: int) -> None:
+        for callback in list(self._animation_trigger_callbacks.get(trigger, ())):
+            self._invoke_trigger_callback(callback, trigger, animation, frame)
+            if self.mod_manager is None and self.world is None:
+                return
+
+        behavior: Optional[BaseBehavior] = self.behavior
+        if behavior is None:
+            return
+        try:
+            if isinstance(behavior, BaseEntityBehavior):
+                behavior.on_animation_trigger(cast("IEntity", self), trigger, animation, frame)
+            elif isinstance(behavior, BaseStructureBehavior):
+                behavior.on_animation_trigger(cast("IStructure", self), trigger, animation, frame)
+            elif isinstance(behavior, BaseItemBehavior):
+                behavior.on_animation_trigger(cast("IItem", self), trigger, animation, frame)
+        except Exception as e:
+            print(f"Custom Behavior on_animation_trigger Error: {e}")
 
     def flip(self) -> None:
         """
@@ -302,6 +609,19 @@ class BaseEntity(
             dx, self.current_hitbox.y(),
             self.current_hitbox.width(), self.current_hitbox.height()
         )
+        if self.current_extra_hitboxes:
+            self.current_extra_hitboxes = [
+                (
+                    tag,
+                    QRect(
+                        w - (r.x() + r.width()),
+                        r.y(),
+                        r.width(),
+                        r.height(),
+                    ),
+                )
+                for tag, r in self.current_extra_hitboxes
+            ]
 
     def _setup_ui(self, x: float, y: float) -> None:
         self.setPos(x, y)
@@ -404,9 +724,102 @@ class BaseEntity(
         """Height from the boundingRect but in pixels."""
         return int(self.boundingRect().height())
         
+    def bring_to_front(self) -> None:
+        """
+        Brings this entity in front of all other entities, structures, and items
+        in its world, staying strictly below the particle and UI render layers.
+        """
+        if self.world is None:
+            new_z: float = min(
+                self.zValue() + RenderLayer.ENTITY_STEP,
+                RenderLayer.ENTITY_MAX - RenderLayer.ENTITY_STEP,
+            )
+            self.setZValue(new_z)
+            return
+
+        all_items: list[BaseEntity] = [
+            *self.world.active_entities,
+            *self.world.active_structures,
+            *self.world.active_items,
+        ]
+        others: list[BaseEntity] = [item for item in all_items if item is not self]
+        max_z: float = max(
+            (item.zValue() for item in others),
+            default=RenderLayer.ENTITY_BASE - RenderLayer.ENTITY_STEP,
+        )
+
+        if max_z + RenderLayer.ENTITY_STEP >= RenderLayer.ENTITY_MAX:
+            sorted_others: list[BaseEntity] = sorted(others, key=lambda item: item.zValue())
+            for idx, other in enumerate(sorted_others):
+                repacked_z: float = RenderLayer.ENTITY_BASE + (idx * RenderLayer.ENTITY_STEP)
+                other.setZValue(repacked_z)
+                other_held = getattr(other, "held_item", None)
+                if other_held is not None:
+                    other_held.setZValue(repacked_z + 0.05)
+            max_z = (
+                RenderLayer.ENTITY_BASE + ((len(sorted_others) - 1) * RenderLayer.ENTITY_STEP)
+                if sorted_others else
+                RenderLayer.ENTITY_BASE - RenderLayer.ENTITY_STEP
+            )
+
+        if (
+            self.zValue() > max_z and
+            self.zValue() >= RenderLayer.ENTITY_BASE and
+            self.zValue() < RenderLayer.ENTITY_MAX
+        ):
+            new_z = self.zValue()
+        else:
+            new_z = max(RenderLayer.ENTITY_BASE, max_z + RenderLayer.ENTITY_STEP)
+
+        self.setZValue(new_z)
+        held_item = getattr(self, "held_item", None)
+        if held_item is not None:
+            held_item.setZValue(new_z + 0.05)
+
     def toFront(self) -> None:
-        """Increases the z-value by 0.1."""
-        self.setZValue(self.zValue() + 0.1)
+        """Brings this entity in front of other entities in the scene."""
+        self.bring_to_front()
+
+    def bounce(
+        self,
+        force: float = 15.0,
+        *,
+        velocity_x: Optional[float] = None,
+        restitution: Optional[float] = None,
+    ) -> None:
+        """
+        Applies an upward bounce impulse to the entity (e.g. from a trampoline),
+        clearing grounded/climbing state and triggering `on_bounce()`.
+        """
+        if getattr(self, "is_dead", False) or self.is_dragged:
+            return
+        if self.physics_sys is not None:
+            if self.physics_sys.is_climbing:
+                self.physics_sys.stop_climb()
+            self.physics_sys.is_grounded = False
+            self.physics_sys._ground_state_initialized = True
+
+        up_speed: float
+        if restitution is not None:
+            up_speed = max(abs(force), abs(self.velocity_y) * max(0.0, float(restitution)))
+        else:
+            up_speed = abs(force)
+
+        self.velocity_y = -up_speed
+        if velocity_x is not None:
+            self.velocity_x = float(velocity_x)
+        self.target_pos = None
+
+        if (
+            self.anim_sys is not None
+            and self.mod_manager is not None
+            and self.mod_manager.entity_type == EntityType.ENTITY
+        ):
+            self.anim_sys.set_state(
+                EntityState.JUMPING if up_speed > 0.0 else EntityState.FALLING
+            )
+
+        self._on_bounce()
     
     def position(self) -> Pos2D:
         """
@@ -418,6 +831,50 @@ class BaseEntity(
     def setPosition(self, pos: Pos2D) -> None:
         """Calls `QGraphicsItem.setPos()` by constructing `QPointF` from `Pos2D`."""
         self.setPos(QPointF(*pos))
+
+    def spawn_floating_text(
+        self,
+        text: str,
+        *,
+        offset: Optional[Pos2D] = None,
+        color: Any = "#ffffff",
+        outline_color: Optional[Any] = (12, 12, 12, 240),
+        outline_width: float = 2.6,
+        font_size: int = 11,
+        font_family: str = "Pixel Code",
+        bold: bool = True,
+        duration_ms: int = 1000,
+        rise_distance: float = 38.0,
+        drift_x: float = 0.0,
+        random_drift_x: float = 0.0,
+        scale_pop: bool = True,
+        fade_start: float = 0.6,
+    ) -> None:
+        """Spawns customizable floating text above this entity (shifted by optional `offset`)."""
+        if self.world is None:
+            return
+        rect: QRectF = self.sceneBoundingRect()
+        anchor_x: float = rect.center().x()
+        anchor_y: float = rect.top()
+        if offset is not None:
+            anchor_x += float(offset.x)
+            anchor_y += float(offset.y)
+        self.world.spawn_floating_text(
+            text=text,
+            pos=QPointF(anchor_x, anchor_y),
+            color=color,
+            outline_color=outline_color,
+            outline_width=outline_width,
+            font_size=font_size,
+            font_family=font_family,
+            bold=bold,
+            duration_ms=duration_ms,
+            rise_distance=rise_distance,
+            drift_x=drift_x,
+            random_drift_x=random_drift_x,
+            scale_pop=scale_pop,
+            fade_start=fade_start,
+        )
 
     def update_systems(
         self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None
@@ -441,9 +898,17 @@ class BaseEntity(
             self.anim_sys.update(dt)
 
         self._update_components(dt)
+        self._check_collisions()
 
     def destroy(self) -> None:
         self._on_destroy()
+        if self.world is not None:
+            ui_mgr = getattr(self.world, "ui", None)
+            if ui_mgr is not None:
+                ui_mgr.close_owned(self)
+        self._animation_trigger_callbacks.clear()
+        self.custom_data.clear()
+        self._suppressed_default_collisions.clear()
         
         self.release_cursor()
         self.follow_cursor(False)

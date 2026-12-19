@@ -2,6 +2,22 @@ from dataclasses import dataclass, field
 from enum import StrEnum, unique
 from typing import Any, Union
 
+class RenderLayer:
+    """Deterministic Z-value bands for QGraphicsScene stacking order."""
+    CAPTURE_BACKING: float = -1_000.0
+    ENTITY_BASE: float = 0.0
+    ENTITY_STEP: float = 0.1
+    ENTITY_MAX: float = 9_000.0
+    PARTICLE_BEHIND_UI: float = 10_000.0
+    UI_SPEECH_BUBBLE: float = 20_000.0
+    UI_HEALTH_BAR: float = 20_100.0
+    UI_DAMAGE_NUMBER: float = 20_200.0
+    PARTICLE_FRONT_UI: float = 30_000.0
+    STATS_OVERLAY: float = 99_999.0
+    SPAWN_PREVIEW: float = 999_998.0
+    SPAWN_RETICLE: float = 999_999.0
+
+
 @unique
 class VerificationStatus(StrEnum):
     PENDING = "pending"
@@ -59,6 +75,12 @@ class BehaviorType(StrEnum):
     PASSIVE = "passive"
     NEUTRAL = "neutral"
     HOSTILE = "hostile"
+    BERSERK = "berserk"
+
+@unique
+class HitboxType(StrEnum):
+    BODY = "body"
+    ATTACK = "attack"
 
 type StateName = Union[str, EntityState, StructureState, ItemState]
 type AnimationName = Union[str, StrEnum]
@@ -72,17 +94,26 @@ class AnimationMeta:
     reverse: bool = False
     
     override_width: int = 0
-    """0 means \"use global grid width\""""
+    """0 means \"use cell/global grid width\""""
     
     override_height: int = 0
-    """0 means \"use global grid width\""""
+    """0 means \"use cell/global grid height\""""
+
+    cell_width: int = 0
+    """0 means \"use global grid width as horizontal stride\""""
+
+    cell_height: int = 0
+    """0 means \"use global grid height as vertical row stride\""""
     
     offset_x: int = 0
     offset_y: int = 0
     fps: int = 10
     
     # Engine runtime cache
+    base_w: int = 0
     base_h: int = 0
+    computed_stride_x: int = 0
+    computed_stride_y: int = 0
     computed_w: int = 0
     computed_h: int = 0
     
@@ -101,6 +132,12 @@ class AnimationMeta:
     
     frame_overrides: dict[str, dict[str, Any]] = field(default_factory=dict)
     """Dictionary mapping string frame indices (for JSON) to override data dicts"""
+
+    extra_hitboxes: list[dict[str, Any]] = field(default_factory=list)
+    """
+    Additional compound ('body'/'attack') or
+    custom tagged hitboxes: `{tag, x, y, w, h}`
+    """
 
 @dataclass(slots=True, kw_only=True, frozen=True)
 class AppConfig:

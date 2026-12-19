@@ -15,7 +15,6 @@ from .decision import on_ai_decision_tick as _do_on_ai_decision_tick
 from .environment import check_environment as _do_check_environment
 from .environment import trigger_dialogue as _do_trigger_dialogue
 from .interaction import check_interactions as _do_check_interactions
-from .interaction import on_check_interactions as _do_on_check_interactions
 from .interaction import start_interaction as _do_start_interaction
 from .item_seeking import check_item_seeking as _do_check_item_seeking
 from .item_seeking import default_survival_seeking as _do_default_survival_seeking
@@ -135,9 +134,6 @@ class AISystem:
     def start_interaction(self) -> None:
         """Starts social interaction state."""
         _do_start_interaction(self)
-
-    def _on_check_interactions(self, other_entity: Entity) -> bool:
-        return _do_on_check_interactions(self, other_entity)
 
     # --- Decision and Wandering API ---
 

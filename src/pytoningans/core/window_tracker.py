@@ -2,11 +2,15 @@ from __future__ import annotations
 
 import ctypes, os
 from ctypes import Array, wintypes
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast, Union
 
 from PySide6.QtCore import QObject, QRect
+from PySide6.QtGui import QRegion
+
+from .settings import SettingsManager, WindowCollisionMode
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable
     from .api import Pos2D
 
 
@@ -17,8 +21,11 @@ DWMWA_EXTENDED_FRAME_BOUNDS = 9
 DWMWA_CLOAKED = 14
 WS_MAXIMIZE = 0x01000000
 WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_TRANSPARENT = 0x00000020
 GWL_STYLE = -16
 GWL_EXSTYLE = -20
+
+_MIN_VISIBLE_SLICE = 24
 
 SWP_NOSIZE = 0x0001
 SWP_NOZORDER = 0x0004
@@ -41,6 +48,13 @@ user32.SetWindowPos.argtypes = [
     wintypes.UINT,
 ]
 user32.SetWindowPos.restype = wintypes.BOOL
+
+user32.FindWindowW.argtypes = [wintypes.LPCWSTR, wintypes.LPCWSTR]
+user32.FindWindowW.restype = wintypes.HWND
+user32.FindWindowExW.argtypes = [
+    wintypes.HWND, wintypes.HWND, wintypes.LPCWSTR, wintypes.LPCWSTR
+]
+user32.FindWindowExW.restype = wintypes.HWND
 
 MONITOR_DEFAULTTONEAREST = 2
 
@@ -78,10 +92,55 @@ class TrackedWindow:
         return f"TrackedWindow(hwnd={self.hwnd}, title={self.title!r}, rect={self.rect})"
 
 
-def query_interactive_windows() -> list[TrackedWindow]:
+def resolve_occluded_windows(
+    raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]],
+    collision_mode: str = WindowCollisionMode.ACCURATE,
+) -> list[TrackedWindow]:
+    """
+    Filters and optionally clips front-to-back desktop windows against occluding
+    windows in front of them (such as maximized windows or overlapping foreground apps).
+    """
+    visible_windows: list[TrackedWindow] = []
+    covered_region = QRegion()
+
+    for hwnd, title, win_rect, is_occluder_only, clamp_rect in raw_windows:
+        occluder_rect: QRect = (
+            win_rect.intersected(clamp_rect)
+            if clamp_rect is not None and not clamp_rect.isEmpty()
+            else win_rect
+        )
+
+        if is_occluder_only:
+            if not occluder_rect.isEmpty():
+                covered_region = covered_region.united(QRegion(occluder_rect))
+            continue
+
+        win_region = QRegion(win_rect)
+        if collision_mode == WindowCollisionMode.UNOCCLUDED_ONLY:
+            if win_region.intersected(covered_region).isEmpty():
+                visible_windows.append(TrackedWindow(hwnd, title, win_rect))
+        else:
+            visible_region: QRegion = win_region.subtracted(covered_region)
+            if not visible_region.isEmpty():
+                for sub_rect in cast("Iterable[QRect]", visible_region):
+                    if (
+                        sub_rect.width() >= _MIN_VISIBLE_SLICE and
+                        sub_rect.height() >= _MIN_VISIBLE_SLICE
+                    ):
+                        visible_windows.append(TrackedWindow(hwnd, title, sub_rect))
+
+        if not occluder_rect.isEmpty():
+            covered_region = covered_region.united(QRegion(occluder_rect))
+
+    return visible_windows
+
+
+def query_interactive_windows(
+    collision_mode: str = WindowCollisionMode.ACCURATE,
+) -> list[TrackedWindow]:
     """
     Queries all visible, non-maximized, interactive application
-    windows in virtual screen coordinates.
+    windows in virtual screen coordinates, ignoring or clipping occluded regions.
     """
     try:
         hdesk = user32.OpenInputDesktop(0, False, 0x10000000)
@@ -91,7 +150,7 @@ def query_interactive_windows() -> list[TrackedWindow]:
         hdesk = 0
 
     my_pid: int = os.getpid()
-    windows: list[TrackedWindow] = []
+    raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]] = []
 
     def enum_cb(hwnd: wintypes.HWND, lparam: wintypes.LPARAM) -> bool:
         if not user32.IsWindowVisible(hwnd) or user32.IsIconic(hwnd):
@@ -111,14 +170,9 @@ def query_interactive_windows() -> list[TrackedWindow]:
         if cloaked.value != 0:
             return True
 
-        # Check maximized
         style = user32.GetWindowLongW(hwnd, GWL_STYLE)
-        if style & WS_MAXIMIZE:
-            return True
-
-        # Check tool window
         ex_style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        if ex_style & WS_EX_TOOLWINDOW:
+        if ex_style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT):
             return True
 
         # Check title
@@ -140,33 +194,84 @@ def query_interactive_windows() -> list[TrackedWindow]:
         if hr != 0:
             user32.GetWindowRect(hwnd, ctypes.byref(rect))
 
-        # Check if window is in fullscreen mode or covers the screen
+        w: int = rect.right - rect.left
+        h: int = rect.bottom - rect.top
+        if w <= 100 or h <= 80:
+            return True
+
+        is_maximized_or_covering: bool = bool(style & WS_MAXIMIZE)
+        monitor_clamp_rect: Optional[QRect] = None
+
         hmon = user32.MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST)
         if hmon:
             mi = MONITORINFO()
             mi.cbSize = ctypes.sizeof(MONITORINFO)
             if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
-                if (rect.left <= mi.rcMonitor.left and rect.top <= mi.rcMonitor.top and
-                        rect.right >= mi.rcMonitor.right and rect.bottom >= mi.rcMonitor.bottom):
-                    return True
-                if (rect.left <= mi.rcWork.left and rect.top <= mi.rcWork.top and
-                        rect.right >= mi.rcWork.right and rect.bottom >= mi.rcWork.bottom):
-                    return True
+                mon_w: int = mi.rcMonitor.right - mi.rcMonitor.left
+                mon_h: int = mi.rcMonitor.bottom - mi.rcMonitor.top
+                monitor_clamp_rect = QRect(
+                    mi.rcMonitor.left, mi.rcMonitor.top, mon_w, mon_h
+                )
+                if (
+                    rect.left <= mi.rcMonitor.left
+                    and rect.top <= mi.rcMonitor.top
+                    and rect.right >= mi.rcMonitor.right
+                    and rect.bottom >= mi.rcMonitor.bottom
+                ):
+                    is_maximized_or_covering = True
+                elif (
+                    rect.left <= mi.rcWork.left
+                    and rect.top <= mi.rcWork.top
+                    and rect.right >= mi.rcWork.right
+                    and rect.bottom >= mi.rcWork.bottom
+                ):
+                    is_maximized_or_covering = True
 
-        w: int = rect.right - rect.left
-        h: int = rect.bottom - rect.top
-        if w > 100 and h > 80:
-            windows.append(TrackedWindow(hwnd, title, QRect(rect.left, rect.top, w, h)))
-
+        raw_windows.append((
+            int(hwnd),
+            title,
+            QRect(rect.left, rect.top, w, h),
+            is_maximized_or_covering,
+            monitor_clamp_rect,
+        ))
         return True
 
-    cb = WNDENUMPROC(enum_cb)
+    cb: ctypes._CFunctionType = WNDENUMPROC(enum_cb)
     if hdesk:
         user32.EnumDesktopWindows(hdesk, cb, 0)
     else:
         user32.EnumWindows(cb, 0)
 
-    return windows
+    return resolve_occluded_windows(raw_windows, collision_mode=collision_mode)
+
+
+def query_taskbar_rects() -> list[QRect]:
+    """Queries screen-space bounds for primary and secondary Windows taskbars."""
+    rects: list[QRect] = []
+    try:
+        hwnds: list[int] = []
+        primary = user32.FindWindowW("Shell_TrayWnd", None)
+        if primary is not None:
+            hwnds.append(int(primary))
+
+        sec = user32.FindWindowExW(None, None, "Shell_SecondaryTrayWnd", None)
+        while sec:
+            hwnds.append(int(sec))
+            sec = user32.FindWindowExW(None, sec, "Shell_SecondaryTrayWnd", None)
+
+        for hwnd in hwnds:
+            if not user32.IsWindowVisible(hwnd):
+                continue
+            wr = wintypes.RECT()
+            if not user32.GetWindowRect(hwnd, ctypes.byref(wr)):
+                continue
+            w: int = wr.right - wr.left
+            h: int = wr.bottom - wr.top
+            if w > 0 and h > 0:
+                rects.append(QRect(wr.left, wr.top, w, h))
+    except Exception:
+        return []
+    return rects
 
 
 class WindowTracker(QObject):
@@ -175,10 +280,46 @@ class WindowTracker(QObject):
     def __init__(self) -> None:
         super().__init__()
         self.active_global_windows: list[TrackedWindow] = []
+        self.active_global_taskbars: list[QRect] = []
 
-    def update(self) -> list[TrackedWindow]:
+    def update_taskbars(self) -> list[QRect]:
+        """Refreshes global taskbar window bounds."""
+        self.active_global_taskbars = query_taskbar_rects()
+        return self.active_global_taskbars
+
+    def get_local_taskbar_rects_for_screen(
+        self, screen_geom: QRect, *, min_intrusion: int = 4
+    ) -> list[QRect]:
+        """
+        Maps global taskbar rects into screen-local coordinates and filters out
+        thin auto-hide trigger slivers smaller than `min_intrusion` pixels.
+        """
+        local_bars: list[QRect] = []
+        screen_bounds = QRect(0, 0, screen_geom.width(), screen_geom.height())
+        for global_rect in self.active_global_taskbars:
+            local_rect = QRect(
+                global_rect.x() - screen_geom.x(),
+                global_rect.y() - screen_geom.y(),
+                global_rect.width(),
+                global_rect.height(),
+            )
+            clipped: QRect = local_rect.intersected(screen_bounds)
+            if (
+                not clipped.isEmpty() and
+                clipped.width() >= min_intrusion and
+                clipped.height() >= min_intrusion
+            ):
+                local_bars.append(clipped)
+        return local_bars
+
+    def update(self, collision_mode: Optional[str] = None) -> list[TrackedWindow]:
         """Refreshes the active desktop window list."""
-        self.active_global_windows = query_interactive_windows()
+        mode: str = (
+            collision_mode
+            if collision_mode is not None else
+            SettingsManager.get().settings.window_collision_mode
+        )
+        self.active_global_windows = query_interactive_windows(collision_mode=mode)
         return self.active_global_windows
 
     def get_local_windows_for_screen(self, screen_geom: QRect) -> list[tuple[TrackedWindow, QRect]]:
@@ -256,9 +397,9 @@ class WindowTracker(QObject):
         success = bool(user32.SetWindowPos(hwnd, 0, clamped_x, clamped_y, 0, 0, flags))
         if success:
             for tw in self.active_global_windows:
-                if tw.hwnd != hwnd: continue
-                tw.rect = QRect(clamped_x, clamped_y, w, h)
-                break
+                if tw.hwnd != hwnd:
+                    continue
+                tw.rect.translate(actual_dx, actual_dy)
         return success, actual_dx, actual_dy
     
     def check_point_collision(

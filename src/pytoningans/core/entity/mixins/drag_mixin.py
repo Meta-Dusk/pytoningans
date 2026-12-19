@@ -9,7 +9,7 @@ from ...api import Pos2D
 from ...constants import EntityState, EntityType
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QPointF, QRectF
+    from PySide6.QtCore import QPointF, QRectF, QPoint
     from PySide6.QtWidgets import (
         QGraphicsSceneMouseEvent, QGraphicsSceneContextMenuEvent
     )
@@ -19,10 +19,13 @@ if TYPE_CHECKING:
     from ...entity import AnimationSystem, PhysicsSystem, BaseEntity
 
 
-_MAX_DRAG_TILT_DEG: float = 20.0
-_FLING_THRESHOLD: float = 4.5
-_MAX_FLING_SPEED: float = 38.0
-_DRAG_WINDOW_SEC: float = 0.08
+_MAX_DRAG_TILT_DEG: float = 22.0
+_FLING_THRESHOLD: float = 3.5
+_MAX_FLING_SPEED: float = 72.0
+_DRAG_WINDOW_SEC: float = 0.10
+_PEAK_FLING_WINDOW_SEC: float = 0.065
+_RELEASE_STILL_CUTOFF_SEC: float = 0.09
+_RECENCY_TAU_SEC: float = 0.035
 
 
 class EntityDragMixin(BaseEntityMixin):
@@ -65,6 +68,7 @@ class EntityDragMixin(BaseEntityMixin):
 
             entity.release_cursor()
             self.is_dragged = True
+            entity.bring_to_front()
             if self.physics_sys is not None and self.physics_sys.is_climbing:
                 self.physics_sys.stop_climb()
             self.sprite_rotation = 0.0
@@ -78,24 +82,92 @@ class EntityDragMixin(BaseEntityMixin):
             self.velocity_x = 0.0
             self.velocity_y = 0.0
             self._drag_samples.clear()
+            screen_pos = event.screenPos()
+            self._drag_samples.append(
+                (time.perf_counter(), float(screen_pos.x()), float(screen_pos.y()))
+            )
             event.accept()
 
-    def _compute_drag_velocity(self) -> tuple[float, float]:
-        """Returns recent drag velocity in pixels per 16ms frame tick."""
+    def _compute_drag_velocity(self, *, for_release: bool = False) -> tuple[float, float]:
+        """
+        Computes recent drag velocity in pixels per 16ms frame tick from raw
+        cursor screen positions using recency weighting and short-window peak
+        flick retention so fast flicks aren't diluted by release latency.
+        """
         now: float = time.perf_counter()
         cutoff: float = now - _DRAG_WINDOW_SEC
-        recent = [(t, dx, dy) for t, dx, dy in self._drag_samples if t >= cutoff]
+        recent: list[tuple[float, float, float]] = [
+            s for s in self._drag_samples if s[0] >= cutoff
+        ]
+        if len(recent) < 2 and len(self._drag_samples) >= 2:
+            # Keep the sample immediately preceding the window boundary if needed
+            older: list[tuple[float, float, float]] = [
+                s for s in self._drag_samples if s[0] < cutoff
+            ]
+            if older:
+                recent = [older[-1], *recent]
         self._drag_samples = recent
-        if not recent:
+        if len(recent) < 2:
             return 0.0, 0.0
 
-        elapsed: float = max(now - recent[0][0], 0.016)
-        total_dx: float = sum(dx for _, dx, _ in recent)
-        total_dy: float = sum(dy for _, _, dy in recent)
+        if for_release and (now - recent[-1][0]) > _RELEASE_STILL_CUTOFF_SEC:
+            return 0.0, 0.0
 
-        scale: float = 0.016 / elapsed
-        vx: float = total_dx * scale
-        vy: float = total_dy * scale
+        segments: list[tuple[float, float, float]] = []
+        acc_dx: float = 0.0
+        acc_dy: float = 0.0
+        acc_dt: float = 0.0
+        for prev, curr in zip(recent, recent[1:]):
+            dt: float = curr[0] - prev[0]
+            if dt < 0.0:
+                continue
+            acc_dx += curr[1] - prev[1]
+            acc_dy += curr[2] - prev[2]
+            acc_dt += dt
+            if acc_dt >= 0.002:
+                scale: float = 0.016 / acc_dt
+                segments.append((curr[0], acc_dx * scale, acc_dy * scale))
+                acc_dx = 0.0
+                acc_dy = 0.0
+                acc_dt = 0.0
+
+        if not segments:
+            return 0.0, 0.0
+
+        weight_sum: float = 0.0
+        weighted_vx: float = 0.0
+        weighted_vy: float = 0.0
+        for t_end, svx, svy in segments:
+            w: float = math.exp(-max(0.0, now - t_end) / _RECENCY_TAU_SEC)
+            weighted_vx += svx * w
+            weighted_vy += svy * w
+            weight_sum += w
+
+        if weight_sum <= 0.0:
+            return 0.0, 0.0
+
+        vx: float = weighted_vx / weight_sum
+        vy: float = weighted_vy / weight_sum
+        avg_speed: float = math.hypot(vx, vy)
+
+        if for_release and avg_speed > 0.5:
+            ux: float = vx / avg_speed
+            uy: float = vy / avg_speed
+            peak_cutoff: float = now - _PEAK_FLING_WINDOW_SEC
+            peak_speed: float = avg_speed
+            for t_end, svx, svy in segments:
+                if t_end < peak_cutoff:
+                    continue
+                seg_speed: float = math.hypot(svx, svy)
+                if seg_speed <= peak_speed:
+                    continue
+                dot: float = (svx * ux + svy * uy) / max(seg_speed, 1e-6)
+                if dot > 0.35:
+                    peak_speed = seg_speed
+            if peak_speed > avg_speed:
+                target_speed: float = (avg_speed * 0.35) + (peak_speed * 0.65)
+                vx = ux * target_speed
+                vy = uy * target_speed
 
         speed: float = math.hypot(vx, vy)
         if speed > _MAX_FLING_SPEED:
@@ -117,8 +189,11 @@ class EntityDragMixin(BaseEntityMixin):
             new_x = max(bounds.left(), min(new_x, bounds.right() - entity.width()))
             new_y = max(bounds.top(), min(new_y, bounds.bottom() - entity.height()))
 
-        self._drag_samples.append((time.perf_counter(), delta.x(), delta.y()))
-        vx_tick, _ = self._compute_drag_velocity()
+        screen_pos: QPoint = event.screenPos()
+        self._drag_samples.append(
+            (time.perf_counter(), float(screen_pos.x()), float(screen_pos.y()))
+        )
+        vx_tick, _ = self._compute_drag_velocity(for_release=False)
         target_tilt: float = max(
             -_MAX_DRAG_TILT_DEG,
             min(_MAX_DRAG_TILT_DEG, vx_tick * 1.15),
@@ -126,6 +201,9 @@ class EntityDragMixin(BaseEntityMixin):
         self.sprite_rotation = (self.sprite_rotation * 0.6) + (target_tilt * 0.4)
 
         entity.setPos(new_x, new_y)
+        if self.physics_sys is not None:
+            self.physics_sys.is_grounded = False
+            self.physics_sys._ground_state_initialized = True
         if self.anim_sys is not None:
             self.anim_sys.refresh_frame()
         self.on_moved()
@@ -147,7 +225,14 @@ class EntityDragMixin(BaseEntityMixin):
                 return
 
             self.is_dragged = False
-            vx, vy = self._compute_drag_velocity()
+            screen_pos = event.screenPos()
+            gx: float = float(screen_pos.x())
+            gy: float = float(screen_pos.y())
+            if self._drag_samples:
+                _, last_gx, last_gy = self._drag_samples[-1]
+                if math.hypot(gx - last_gx, gy - last_gy) > 0.5:
+                    self._drag_samples.append((time.perf_counter(), gx, gy))
+            vx, vy = self._compute_drag_velocity(for_release=True)
             self._drag_samples.clear()
             fling_speed: float = math.hypot(vx, vy)
             is_living: bool = (
@@ -156,6 +241,7 @@ class EntityDragMixin(BaseEntityMixin):
                 self.mod_manager.entity_type == EntityType.ENTITY
             )
             is_dead: bool = getattr(entity, "is_dead", False)
+            can_fly: bool = self.mod_manager.can_fly if self.mod_manager is not None else False
 
             self.locks.physics = self.is_physics_enabled
             if not self.is_physics_enabled:
@@ -170,12 +256,13 @@ class EntityDragMixin(BaseEntityMixin):
                 if is_living:
                     entity.state = EntityState.FALLING
                 entity._on_flung(Pos2D(vx, vy))
-                entity._check_window_drop_seat()
             else:
                 self.velocity_x = 0.0
+                self.velocity_y = 0.0
                 if is_living:
-                    entity.state = EntityState.FALLING
-                entity._check_window_drop_seat()
+                    entity.state = EntityState.IDLE if can_fly else EntityState.FALLING
+                if not can_fly:
+                    entity._check_window_drop_seat()
             event.accept()
 
         if entity.is_hovered:

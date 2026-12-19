@@ -1,5 +1,26 @@
-"""UI Theme styling system with typed tokens and modular components."""
+"""UI Theme styling system with typed tokens, JSON overrides, icon registry, and QSS builders."""
 from .builder import build_theme
+from .icons import (
+    clear_icon_cache,
+    get_discord_icon,
+    get_github_icon,
+    get_google_icon,
+    get_icon,
+    get_main_icon,
+    get_tray_quit_icon,
+    get_tray_show_icon,
+    set_icon_override_dir,
+)
+from .loader import (
+    apply_theme,
+    get_active_palette,
+    get_active_theme_name,
+    get_themes_dir,
+    list_available_themes,
+    load_palette_from_json,
+    repolish,
+    resolve_theme,
+)
 from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
 
 LIGHT_THEME: str = build_theme(LIGHT_PALETTE)
@@ -7,10 +28,14 @@ DARK_THEME: str = build_theme(DARK_PALETTE)
 
 
 def get_theme(name: str = "dark") -> str:
-    """Returns the rendered QSS stylesheet for the named theme ('dark' or 'light')."""
-    if name.lower() == "light":
+    """Returns the rendered QSS stylesheet for the named theme ('dark', 'light', or custom JSON)."""
+    lower: str = name.lower()
+    if lower == "light":
         return LIGHT_THEME
-    return DARK_THEME
+    if lower == "dark":
+        return DARK_THEME
+    _, qss, _ = resolve_theme(name)
+    return qss
 
 
 __all__ = [
@@ -21,5 +46,22 @@ __all__ = [
     "DARK_PALETTE",
     "build_theme",
     "get_theme",
+    "get_themes_dir",
+    "get_active_theme_name",
+    "get_active_palette",
+    "list_available_themes",
+    "load_palette_from_json",
+    "resolve_theme",
+    "apply_theme",
+    "repolish",
+    "get_icon",
+    "get_main_icon",
+    "get_google_icon",
+    "get_github_icon",
+    "get_discord_icon",
+    "get_tray_show_icon",
+    "get_tray_quit_icon",
+    "set_icon_override_dir",
+    "clear_icon_cache",
 ]
 

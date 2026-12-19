@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QGraphicsRectItem, QGraphicsSimpleTextItem
 )
 
+from .api import Pos2D
 from .constants import EntityState
 from .mod_manager import ModManager
 
@@ -391,7 +392,7 @@ class SpawningSystem(QObject):
                     return True
 
                 self.manager.spawn_entity(
-                    gx, gy, self.placement_mod_folder, target_world=world
+                    self.placement_mod_folder, Pos2D(gx, gy), target_world=world
                 )
 
                 self.remaining_count -= 1
@@ -488,7 +489,7 @@ class SpawningSystem(QObject):
                 avoid_windows=avoid_windows,
             )
             entity: Optional[BaseEntity] = self.manager.spawn_entity(
-                x, y, mod_folder, target_world=world
+                mod_folder, Pos2D(x, y), target_world=world
             )
             if entity is not None:
                 spawned.append(entity)
