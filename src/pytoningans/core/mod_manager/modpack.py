@@ -257,6 +257,11 @@ class ModPackRegistry:
         return cls._active_packs.get(pack_id)
 
     @classmethod
+    def get_all_packs(cls) -> dict[str, ModPack]:
+        """Returns a shallow copy of all currently loaded ModPack instances."""
+        return dict(cls._active_packs)
+
+    @classmethod
     def clear(cls) -> None:
         """Clears all cached active modpack runtime instances."""
         for pack in cls._active_packs.values():

@@ -149,6 +149,7 @@ class WorldOverlay(QMainWindow):
         self.capture_item.setVisible(False)
         
         self.particle_manager = ParticleManager(self.scene)
+        self.ui = manager.ui_manager
 
         self.view = WorldView(self.scene, self)
         

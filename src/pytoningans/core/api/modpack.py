@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 
 if TYPE_CHECKING:
     from .protocol import IBaseEntity
+    from .ui import IUIContainer
 
 
 @dataclass(slots=True, kw_only=True)
@@ -60,3 +61,10 @@ class BaseModPack:
         an entity belonging to this pack.
         """
         return []
+
+    def build_settings_ui(self, ui: IUIContainer) -> None:
+        """
+        Optional hook to populate this modpack's section inside the Control Panel's
+        **Mod Settings** window with custom buttons, toggles, sliders, and inputs.
+        """
+        pass

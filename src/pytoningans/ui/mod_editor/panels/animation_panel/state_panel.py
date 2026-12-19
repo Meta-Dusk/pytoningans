@@ -107,16 +107,15 @@ class StateConfigPanel(QWidget):
 
         crop_actions = QHBoxLayout()
         self.crop_check = QCheckBox("Interactive Crop")
-        self.crop_check.setStyleSheet("font-weight: bold; color: #ff4444;")
+        self.crop_check.setObjectName("CropCheck")
         crop_check_info = create_info_widget(
             self.crop_check,
             "Shows a red crop box over a padded live preview with the cell boundary outlined."
         )
         self.reset_crop_btn = QPushButton("Reset Crop")
         self.apply_all_btn = QPushButton("Apply to All")
-        self.apply_all_btn.setStyleSheet("font-weight: bold;")
         self.bake_btn = QPushButton("Bake to File")
-        self.bake_btn.setStyleSheet("background-color: #aa0000; color: white; font-weight: bold;")
+        self.bake_btn.setObjectName("BakeBtn")
 
         crop_actions.addWidget(crop_check_info)
         crop_actions.addStretch()

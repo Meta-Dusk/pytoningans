@@ -59,13 +59,7 @@ class AuthDialog(QDialog):
 
         # Current Active Session Banner
         self.session_banner = QFrame()
-        self.session_banner.setStyleSheet("""
-            QFrame {
-                background-color: rgba(30, 30, 46, 0.85);
-                border: 1px solid #89b4fa;
-                border-radius: 6px;
-            }
-        """)
+        self.session_banner.setObjectName("SessionBanner")
         sb_layout = QHBoxLayout(self.session_banner)
         sb_layout.setContentsMargins(10, 8, 10, 8); sb_layout.setSpacing(10)
 
@@ -75,16 +69,15 @@ class AuthDialog(QDialog):
         sb_text_layout = QVBoxLayout()
         sb_text_layout.setSpacing(2)
         self.banner_title_lbl = QLabel()
-        self.banner_title_lbl.setStyleSheet("font-size: 12px; font-weight: bold; color: #cdd6f4;")
+        self.banner_title_lbl.setObjectName("SessionBannerTitle")
         self.banner_sub_lbl = QLabel()
-        self.banner_sub_lbl.setStyleSheet("font-size: 11px; color: #a6adc8;")
+        self.banner_sub_lbl.setObjectName("SessionBannerSub")
         sb_text_layout.addWidget(self.banner_title_lbl)
         sb_text_layout.addWidget(self.banner_sub_lbl)
         sb_layout.addLayout(sb_text_layout, stretch=1)
 
         self.banner_signout_btn = QPushButton("Sign Out")
-        self.banner_signout_btn.setObjectName("SecondaryBtn")
-        self.banner_signout_btn.setStyleSheet("padding: 3px 8px; font-size: 10px;")
+        self.banner_signout_btn.setObjectName("CompactSecondaryBtn")
         self.banner_signout_btn.clicked.connect(self._on_banner_signout_clicked)
         sb_layout.addWidget(self.banner_signout_btn)
 
@@ -116,7 +109,7 @@ class AuthDialog(QDialog):
         si_layout.addWidget(self.si_remember_check)
 
         self.si_status_lbl = QLabel("")
-        self.si_status_lbl.setStyleSheet("color: #f38ba8; font-size: 11px;")
+        self.si_status_lbl.setObjectName("InlineErrorLabel")
         self.si_status_lbl.setVisible(False)
         si_layout.addWidget(self.si_status_lbl)
 
@@ -178,7 +171,7 @@ class AuthDialog(QDialog):
         su_layout.addWidget(self.su_confirm_input)
 
         self.su_status_lbl = QLabel("")
-        self.su_status_lbl.setStyleSheet("color: #f38ba8; font-size: 11px;")
+        self.su_status_lbl.setObjectName("InlineErrorLabel")
         self.su_status_lbl.setVisible(False)
         su_layout.addWidget(self.su_status_lbl)
 
@@ -199,7 +192,7 @@ class AuthDialog(QDialog):
             "If left blank, PyToNingans runs seamlessly in offline local mode."
         )
         info_lbl.setWordWrap(True)
-        info_lbl.setStyleSheet("color: #a6adc8; font-size: 11px;")
+        info_lbl.setObjectName("MutedHintLabel")
         cfg_layout.addWidget(info_lbl)
 
         cfg_layout.addWidget(QLabel("Supabase Project URL:"))

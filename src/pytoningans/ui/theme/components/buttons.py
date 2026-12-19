@@ -180,5 +180,78 @@ QPushButton#TitleBarCloseBtn:hover {{
     background-color: #e81123; 
     color: white; 
 }}
+
+QPushButton#AuthBtnDev {{
+    background-color: rgba(203, 166, 247, 0.2);
+    color: #cba6f7;
+    border: 1px solid #cba6f7;
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#AuthBtnDev:hover {{
+    background-color: rgba(203, 166, 247, 0.35);
+}}
+
+QPushButton#AuthBtnUser {{
+    background-color: {p.badge_info_bg};
+    color: {p.badge_info_text};
+    border: 1px solid {p.badge_info_border};
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#AuthBtnUser:hover {{
+    border-color: {p.accent};
+}}
+
+QPushButton#AuthBtnProfile {{
+    background-color: {p.secondary_btn_bg};
+    color: {p.secondary_btn_text};
+    border: 1px solid {p.secondary_btn_border};
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#AuthBtnProfile:hover {{
+    background-color: {p.secondary_btn_hover_bg};
+}}
+
+QPushButton#CompactSecondaryBtn {{
+    background-color: {p.secondary_btn_bg};
+    color: {p.secondary_btn_text};
+    border: 1px solid {p.secondary_btn_border};
+    border-radius: 4px;
+    padding: 3px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QPushButton#CompactSecondaryBtn:hover {{
+    background-color: {p.secondary_btn_hover_bg};
+}}
+
+QPushButton#BakeBtn {{
+    background-color: #aa0000;
+    border: 1px solid #880000;
+    color: white;
+    font-weight: bold;
+}}
+
+QPushButton#BakeBtn:hover {{
+    background-color: #cc0000;
+}}
+
+QPushButton#MagicPropagateBtn {{
+    color: #a855f7;
+    font-weight: bold;
+    font-family: {p.font_family};
+}}
 """
 

@@ -3,12 +3,15 @@ from __future__ import annotations
 import collections
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import QRectF, Qt
+from PySide6.QtCore import QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import QGraphicsItem
+from PySide6.QtWidgets import QGraphicsItem, QMenu, QWidget
+
+from ...settings import SettingsManager
 
 if TYPE_CHECKING:
-    from PySide6.QtWidgets import QStyleOptionGraphicsItem, QWidget
+    from PySide6.QtGui import QContextMenuEvent, QMouseEvent, QPaintEvent
+    from PySide6.QtWidgets import QStyleOptionGraphicsItem
     from ...entity_manager import EntityManager
 
 
@@ -136,3 +139,120 @@ class StatsOverlayItem(QGraphicsItem):
         self.setCacheMode(QGraphicsItem.CacheMode.NoCache)   # bust cache
         self.update()
         self.setCacheMode(QGraphicsItem.CacheMode.DeviceCoordinateCache)
+
+
+class StatsOverlayWindow(QWidget):
+    """
+    A standalone, frameless, always-on-top FPS / System Stats window that can be
+    dragged freely across multiple monitors.
+    """
+
+    def __init__(self, entity_manager: EntityManager) -> None:
+        super().__init__(None)
+        self.entity_manager: EntityManager = entity_manager
+        self._fps_samples: collections.deque[float] = collections.deque(maxlen=60)
+        self._repaint_acc: int = 0
+        self._display_fps: float = 0.0
+        self._display_entities: int = 0
+        self._drag_offset: Optional[QPoint] = None
+
+        self.setWindowTitle("System Stats")
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint |
+            Qt.WindowType.WindowStaysOnTopHint |
+            Qt.WindowType.Tool
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self.setFixedSize(int(_WIDTH) + 4, int(_HEIGHT) + 2)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setToolTip(
+            "FPS / System Stats — drag to move across monitors (right-click to hide)"
+        )
+
+    def paintEvent(self, _: QPaintEvent) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+
+        rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
+        path = QPainterPath()
+        path.addRoundedRect(rect, _CORNER_RADIUS, _CORNER_RADIUS)
+        painter.fillPath(path, _BG_COLOR)
+        painter.setPen(QPen(_BORDER_COLOR, 1.0))
+        painter.drawPath(path)
+
+        x: float = _PADDING
+        w: float = rect.width() - x * 2.0
+
+        painter.setFont(_FONT_TITLE)
+        painter.setPen(_TEXT_COLOR)
+        painter.drawText(
+            QRectF(x, 7.0, w, 12.0),
+            Qt.AlignmentFlag.AlignCenter,
+            "SYSTEM STATS"
+        )
+
+        painter.setFont(_FONT_VALUE)
+        painter.setPen(_fps_color(self._display_fps))
+        painter.drawText(
+            QRectF(x, 21.0, w, 18.0),
+            Qt.AlignmentFlag.AlignCenter,
+            f"{self._display_fps:.1f} FPS",
+        )
+
+        painter.setFont(_FONT_LABEL)
+        painter.setPen(_TEXT_COLOR)
+        painter.drawText(
+            QRectF(x, 43.0, w, 14.0),
+            Qt.AlignmentFlag.AlignCenter,
+            f"Entities: {self._display_entities}",
+        )
+        painter.end()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if (
+            self._drag_offset is not None and
+            (event.buttons() & Qt.MouseButton.LeftButton)
+        ):
+            self.move(event.globalPosition().toPoint() - self._drag_offset)
+            event.accept()
+            return
+        super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if self._drag_offset is not None:
+            self._drag_offset = None
+            self.setCursor(Qt.CursorShape.OpenHandCursor)
+            event.accept()
+            return
+        super().mouseReleaseEvent(event)
+
+    def contextMenuEvent(self, event: QContextMenuEvent) -> None:
+        menu = QMenu(self)
+        hide_action = menu.addAction("Hide FPS Overlay")
+        chosen = menu.exec(event.globalPos())
+        if chosen is hide_action:
+            SettingsManager.get().update_settings(show_fps=False)
+
+    def update_stats(self, dt: int) -> None:
+        """Called every global tick with elapsed milliseconds since last tick."""
+        if dt > 0:
+            self._fps_samples.append(1000.0 / dt)
+
+        self._repaint_acc += dt
+        if self._repaint_acc < _UPDATE_INTERVAL_MS:
+            return
+
+        self._repaint_acc = 0
+        if self._fps_samples:
+            self._display_fps = sum(self._fps_samples) / len(self._fps_samples)
+        self._display_entities = len(self.entity_manager.active_entities)
+        self.update()

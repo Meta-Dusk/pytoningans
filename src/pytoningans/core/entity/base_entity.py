@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from ..entity import EntityContextMenu
 
 
+# TODO: Refactor other large features of BaseEntity into a mixin instead
 class BaseEntity(
     EntityCursorMixin,
     EntityDragMixin,
@@ -901,6 +902,10 @@ class BaseEntity(
 
     def destroy(self) -> None:
         self._on_destroy()
+        if self.world is not None:
+            ui_mgr = getattr(self.world, "ui", None)
+            if ui_mgr is not None:
+                ui_mgr.close_owned(self)
         self._animation_trigger_callbacks.clear()
         self.custom_data.clear()
         self._suppressed_default_collisions.clear()

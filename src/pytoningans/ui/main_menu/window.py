@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, QTimer
 
 from ..mod_manager_hub import ModManagerHub
 from ..mod_browser import ModBrowserDialog
+from ..mod_settings_dialog import ModSettingsDialog
 from ..settings_dialog import SettingsDialog
 from ..title_bar import CustomTitleBar
 from ..mod_editor.components import CustomSizeGrip
@@ -20,7 +21,7 @@ from ...utils import get_main_icon
 if TYPE_CHECKING:
     from PySide6.QtCore import QSize
     from PySide6.QtGui import QResizeEvent, QShowEvent, QHideEvent, QKeyEvent
-    from pytoningans.core.entity_manager import EntityManager
+    from ...core.entity_manager import EntityManager
 
 
 class MainMenu(QWidget):
@@ -33,6 +34,7 @@ class MainMenu(QWidget):
         self.manager: EntityManager = manager
         self.hub_window: Optional[ModManagerHub] = None
         self.browser_dialog: Optional[ModBrowserDialog] = None
+        self.mod_settings_dialog: Optional[ModSettingsDialog] = None
         self.settings_dialog: Optional[SettingsDialog] = None
         self._setup_ui()
 
@@ -74,6 +76,7 @@ class MainMenu(QWidget):
         self.system_controls_panel = SystemControlsPanel(right_widget)
         self.system_controls_panel.open_browser_requested.connect(self.open_browser)
         self.system_controls_panel.open_hub_requested.connect(self._open_hub)
+        self.system_controls_panel.open_mod_settings_requested.connect(self.open_mod_settings)
         self.system_controls_panel.open_settings_requested.connect(self.open_settings)
         right_layout.addWidget(self.system_controls_panel)
 
@@ -140,6 +143,19 @@ class MainMenu(QWidget):
 
     def _on_hub_destroyed(self) -> None:
         self.hub_window = None
+
+    def open_mod_settings(self) -> None:
+        if self.mod_settings_dialog is None or not self.mod_settings_dialog.isVisible():
+            self.mod_settings_dialog = ModSettingsDialog(self.manager, self)
+            self.mod_settings_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.mod_settings_dialog.destroyed.connect(self._on_mod_settings_destroyed)
+            self.mod_settings_dialog.show()
+        else:
+            self.mod_settings_dialog.refresh_panels()
+            self.mod_settings_dialog.activateWindow()
+
+    def _on_mod_settings_destroyed(self) -> None:
+        self.mod_settings_dialog = None
 
     def open_settings(self) -> None:
         if self.settings_dialog is None or not self.settings_dialog.isVisible():

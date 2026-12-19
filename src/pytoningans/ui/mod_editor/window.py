@@ -19,6 +19,7 @@ from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
 
 from ...ui.title_bar import CustomTitleBar
+from ...ui.theme import repolish
 from ...ui.mod_editor.components import CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
 from ...ui.mod_editor.resize_dialog import ResizeSpriteDialog
@@ -31,18 +32,6 @@ if TYPE_CHECKING:
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QScreen, QCloseEvent, QResizeEvent
     from ...core.mod_manager import ModPack
-
-
-_VERSION_PILL_NORMAL = (
-    "color: #94a3b8; background-color: rgba(148, 163, 184, 0.10); "
-    "border: 1px solid rgba(148, 163, 184, 0.28); border-radius: 10px; "
-    "padding: 2px 8px; font-size: 11px; font-style: italic;"
-)
-_VERSION_PILL_LEGACY = (
-    "color: #fbbf24; background-color: rgba(217, 119, 6, 0.16); "
-    "border: 1px solid #d97706; border-radius: 10px; "
-    "padding: 2px 8px; font-size: 11px; font-weight: bold;"
-)
 
 
 class ModEditorWindow(QWidget):
@@ -89,23 +78,21 @@ class ModEditorWindow(QWidget):
         self._on_mod_changed(mod_folder)
 
     def _set_version_pill_style(self, *, is_legacy: bool) -> None:
-        self.version_label.setStyleSheet(
-            _VERSION_PILL_LEGACY if is_legacy else _VERSION_PILL_NORMAL
+        self.version_label.setObjectName(
+            "PillVersionLegacy" if is_legacy else "PillVersion"
         )
+        repolish(self.version_label)
 
     def _update_header_display(self) -> None:
         mod_name: str = self.controller.get_mod_name() or self._current_loaded_mod or "Mod"
         pack: Optional[ModPack] = self.controller.manager.pack
         if pack is not None:
             self.mod_context_label.setText(f"MODPACK  ·  {pack.name}")
-            self.mod_context_label.setStyleSheet(
-                "font-size: 10px; font-weight: bold; color: #c084fc;"
-            )
+            self.mod_context_label.setObjectName("ModContextPack")
         else:
             self.mod_context_label.setText("STANDALONE MOD")
-            self.mod_context_label.setStyleSheet(
-                "font-size: 10px; font-weight: bold; color: #94a3b8;"
-            )
+            self.mod_context_label.setObjectName("ModContextStandalone")
+        repolish(self.mod_context_label)
         self.target_mod_label.setText(mod_name)
         self.target_mod_label.setToolTip(f"Mod ID: {self._current_loaded_mod or ''}")
         window_title: str = f"Mod Editor — {mod_name}"
@@ -183,9 +170,7 @@ class ModEditorWindow(QWidget):
 
         top_row = QHBoxLayout()
         self.mod_context_label = QLabel("STANDALONE MOD")
-        self.mod_context_label.setStyleSheet(
-            "font-size: 10px; font-weight: bold; color: #94a3b8;"
-        )
+        self.mod_context_label.setObjectName("ModContextStandalone")
         top_row.addWidget(self.mod_context_label)
         top_row.addStretch()
 
@@ -197,20 +182,12 @@ class ModEditorWindow(QWidget):
         pill_row = QHBoxLayout()
         pill_row.setSpacing(6)
         self.target_mod_label = QLabel("No mod selected")
-        self.target_mod_label.setStyleSheet(
-            "color: #f8fafc; background-color: rgba(148, 163, 184, 0.14); "
-            "border: 1px solid rgba(148, 163, 184, 0.35); border-radius: 10px; "
-            "padding: 2px 10px; font-weight: bold; font-size: 12px;"
-        )
+        self.target_mod_label.setObjectName("PillModName")
         pill_row.addWidget(self.target_mod_label)
         
         # Entity type badge
         self.type_badge = QLabel()
-        self.type_badge.setStyleSheet(
-            "color: #60a5fa; background-color: rgba(59, 130, 246, 0.14); "
-            "border: 1px solid #3b82f6; border-radius: 10px; "
-            "padding: 2px 9px; font-weight: bold; font-size: 11px;"
-        )
+        self.type_badge.setObjectName("PillEntityType")
         pill_row.addWidget(self.type_badge)
 
         # Version indicator

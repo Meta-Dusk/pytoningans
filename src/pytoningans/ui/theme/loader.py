@@ -1,0 +1,148 @@
+"""JSON-based theme loader, discovery, and runtime application helper."""
+from __future__ import annotations
+
+import dataclasses, json
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Optional
+
+from PySide6.QtWidgets import QApplication
+
+from ...utils.paths import get_settings_path
+from .builder import build_theme
+from .icons import set_icon_override_dir
+from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QWidget, QStyle
+
+
+_PALETTE_FIELDS: frozenset[str] = frozenset(f.name for f in dataclasses.fields(ThemePalette))
+
+_active_theme_name: str = "dark"
+_active_palette: ThemePalette = DARK_PALETTE
+
+
+def get_themes_dir() -> Path:
+    """Returns the user themes directory (`<app_data>/themes`)."""
+    return get_settings_path().parent / "themes"
+
+
+def get_active_theme_name() -> str:
+    return _active_theme_name
+
+
+def get_active_palette() -> ThemePalette:
+    return _active_palette
+
+
+def repolish(widget: QWidget) -> None:
+    """Re-applies QSS after dynamically changing a widget's objectName or property."""
+    style: QStyle = widget.style()
+    if style is not None:
+        style.unpolish(widget)
+        style.polish(widget)
+    widget.update()
+
+
+def load_palette_from_json(path: Path) -> tuple[ThemePalette, Optional[Path]]:
+    """
+    Loads a custom JSON theme override file.
+
+    Supported schema:
+    ```json
+    {
+        "base": "dark",
+        "tokens": { "accent": "#f59e0b", "bg_base": "#11111b" }
+    }
+    ```
+    
+    If placed at `<themes_dir>/<name>/theme.json`, a sibling `icons/` directory
+    is automatically detected as the theme's icon override folder.
+    """
+    raw_data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    base_name: str = str(raw_data.get("base", "dark")).strip().lower()
+    base_palette: ThemePalette = LIGHT_PALETTE if base_name == "light" else DARK_PALETTE
+
+    tokens_raw: Any = raw_data.get("tokens", {})
+    overrides: dict[str, str] = {}
+    if isinstance(tokens_raw, dict):
+        for key, value in tokens_raw.items():
+            if key in _PALETTE_FIELDS and isinstance(value, str):
+                overrides[key] = value
+
+    palette: ThemePalette = (
+        dataclasses.replace(base_palette, **overrides) if overrides else base_palette
+    )
+
+    icons_dir: Optional[Path] = None
+    sibling_icons: Path = path.parent / "icons"
+    named_icons: Path = path.parent / f"{path.stem}_icons"
+    if path.name == "theme.json" and sibling_icons.is_dir():
+        icons_dir = sibling_icons
+    elif named_icons.is_dir():
+        icons_dir = named_icons
+
+    return palette, icons_dir
+
+
+def list_available_themes(themes_dir: Optional[Path] = None) -> list[str]:
+    """Lists built-in ('dark', 'light') and discovered user JSON theme names."""
+    names: list[str] = ["dark", "light"]
+    target_dir: Path = themes_dir if themes_dir is not None else get_themes_dir()
+    if not target_dir.is_dir():
+        return names
+
+    extras: set[str] = set()
+    for entry in target_dir.iterdir():
+        if entry.is_file() and entry.suffix.lower() == ".json":
+            if entry.stem.lower() not in ("dark", "light"):
+                extras.add(entry.stem)
+        elif entry.is_dir() and (entry / "theme.json").is_file():
+            if entry.name.lower() not in ("dark", "light"):
+                extras.add(entry.name)
+
+    names.extend(sorted(extras, key=str.lower))
+    return names
+
+
+def resolve_theme(
+    name: str = "dark",
+    themes_dir: Optional[Path] = None,
+) -> tuple[ThemePalette, str, Optional[Path]]:
+    """Resolves a built-in or JSON theme into `(palette, qss, icons_dir)`."""
+    clean: str = name.strip() or "dark"
+    lower: str = clean.lower()
+    if lower == "light":
+        return LIGHT_PALETTE, build_theme(LIGHT_PALETTE), None
+    if lower == "dark":
+        return DARK_PALETTE, build_theme(DARK_PALETTE), None
+
+    target_dir: Path = themes_dir if themes_dir is not None else get_themes_dir()
+    candidates: tuple[Path, Path] = (
+        target_dir / clean / "theme.json",
+        target_dir / f"{clean}.json",
+    )
+    for candidate in candidates:
+        if not candidate.is_file(): continue
+        try:
+            palette, icons_dir = load_palette_from_json(candidate)
+            return palette, build_theme(palette), icons_dir
+        except Exception as e:
+            print(f"Warning: Failed to load theme '{clean}' from {candidate}: {e}")
+            break
+
+    return DARK_PALETTE, build_theme(DARK_PALETTE), None
+
+
+def apply_theme(name: str = "dark", themes_dir: Optional[Path] = None) -> str:
+    """Applies a built-in or JSON theme to the active QApplication and icon registry."""
+    global _active_theme_name, _active_palette
+    palette, qss, icons_dir = resolve_theme(name, themes_dir=themes_dir)
+    _active_theme_name = name
+    _active_palette = palette
+    set_icon_override_dir(icons_dir)
+
+    app = QApplication.instance()
+    if isinstance(app, QApplication):
+        app.setStyleSheet(qss)
+    return qss

@@ -12,7 +12,8 @@ from .settings import SettingsManager
 from .discord_rpc import DiscordRPCManager
 
 from .entity import BaseStructure, BaseItem, Entity, AnimationSystem
-from .entity.indicators import StatsOverlayItem
+from .entity.indicators import StatsOverlayWindow
+from .custom_ui import CustomUIManager
 
 from .world import WorldOverlay
 from .mod_manager import ModManager
@@ -21,9 +22,8 @@ from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, Mo
 from .constants import EntityType
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect, QRectF
+    from PySide6.QtCore import QPoint, QRect, QRectF
     from PySide6.QtGui import QScreen
-    from PySide6.QtWidgets import QGraphicsScene
     from .api import BaseBehavior, IEntity, IItem, IStructure
     from .entity import BaseEntity
     
@@ -47,8 +47,10 @@ class EntityManager:
         self.window_track_accumulator: int = 0
         
         self.spawning_system: SpawningSystem = SpawningSystem(self)
+        self.ui_manager: CustomUIManager = CustomUIManager()
         
-        self._stats_overlay: Optional[StatsOverlayItem] = None
+        self._stats_overlay: Optional[StatsOverlayWindow] = None
+        self._last_stats_pos: Optional[QPoint] = None
         self._last_rpc_count: int = -1
         
         self.clock = QElapsedTimer()
@@ -142,22 +144,19 @@ class EntityManager:
 
     def _show_stats_overlay(self, dt: int) -> None:
         if SettingsManager.get().settings.show_fps:
-            if self._stats_overlay is None and self.active_worlds:
-                world: WorldOverlay = self.active_worlds[0]
-                self._stats_overlay = StatsOverlayItem(self)
-                world.scene.addItem(self._stats_overlay)
-                
-                #? Position at top-right corner of the first world
-                geom: QRect = world.geometry()
-                self._stats_overlay.setPos(geom.width() - 190, 12)
-                
-            if self._stats_overlay is not None:
-                self._stats_overlay.update_stats(dt)
-                
+            if self._stats_overlay is None:
+                self._stats_overlay = StatsOverlayWindow(self)
+                if self._last_stats_pos is not None:
+                    self._stats_overlay.move(self._last_stats_pos)
+                elif self.active_worlds:
+                    geom: QRect = self.active_worlds[0].geometry()
+                    self._stats_overlay.move(geom.right() - 196, geom.top() + 12)
+                self._stats_overlay.show()
+            self._stats_overlay.update_stats(dt)
         elif self._stats_overlay is not None:
-            scene: Optional[QGraphicsScene] = self._stats_overlay.scene()
-            if scene is not None:
-                scene.removeItem(self._stats_overlay)
+            self._last_stats_pos = self._stats_overlay.pos()
+            self._stats_overlay.close()
+            self._stats_overlay.deleteLater()
             self._stats_overlay = None
 
     def spawn_entity(

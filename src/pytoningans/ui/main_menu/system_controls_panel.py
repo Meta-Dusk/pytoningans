@@ -3,19 +3,21 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QPushButton, QApplication, QLabel, QFrame, QHBoxLayout
+    QWidget, QVBoxLayout, QPushButton, QApplication, QLabel, QFrame, QHBoxLayout,
+    QGridLayout,
 )
 from PySide6.QtCore import Signal
 
-from pytoningans.ui.theme import LIGHT_THEME, DARK_THEME
+from ..theme import apply_theme
 
 
 class SystemControlsPanel(QWidget):
-    """Panel managing mod hub, settings dialog, theme toggling, and shutdown."""
+    """Panel managing mod hub, mod settings, settings dialog, theme toggling, and shutdown."""
 
-    open_hub_requested: Signal = Signal()
-    open_browser_requested: Signal = Signal()
-    open_settings_requested: Signal = Signal()
+    open_hub_requested = Signal()
+    open_browser_requested = Signal()
+    open_mod_settings_requested = Signal()
+    open_settings_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -36,7 +38,8 @@ class SystemControlsPanel(QWidget):
         mod_label.setObjectName("SectionHeader")
         layout.addWidget(mod_label)
 
-        mgmt_layout = QHBoxLayout(); mgmt_layout.setSpacing(8)
+        mgmt_grid = QGridLayout()
+        mgmt_grid.setSpacing(8)
 
         self.browse_btn = QPushButton("Mod Browser")
         self.browse_btn.setToolTip(
@@ -48,16 +51,23 @@ class SystemControlsPanel(QWidget):
         self.manage_btn.setToolTip("Open the local Mod Manager Hub")
         self.manage_btn.clicked.connect(self.open_hub_requested.emit)
 
+        self.mod_settings_btn = QPushButton("Mod Settings")
+        self.mod_settings_btn.setToolTip(
+            "Open custom settings and actions provided by active mods and modpacks"
+        )
+        self.mod_settings_btn.clicked.connect(self.open_mod_settings_requested.emit)
+
         self.settings_btn = QPushButton("Settings")
         self.settings_btn.setToolTip(
             "Configure application preferences, combat visuals, and developer settings"
         )
         self.settings_btn.clicked.connect(self.open_settings_requested.emit)
 
-        mgmt_layout.addWidget(self.browse_btn, stretch=1)
-        mgmt_layout.addWidget(self.manage_btn, stretch=1)
-        mgmt_layout.addWidget(self.settings_btn, stretch=1)
-        layout.addLayout(mgmt_layout)
+        mgmt_grid.addWidget(self.browse_btn, 0, 0)
+        mgmt_grid.addWidget(self.manage_btn, 0, 1)
+        mgmt_grid.addWidget(self.mod_settings_btn, 1, 0)
+        mgmt_grid.addWidget(self.settings_btn, 1, 1)
+        layout.addLayout(mgmt_grid)
 
         layout.addWidget(self._create_separator())
 
@@ -78,14 +88,10 @@ class SystemControlsPanel(QWidget):
 
     def _toggle_theme(self) -> None:
         self._is_dark_mode = not self._is_dark_mode
-        app = QApplication.instance()
-        if not isinstance(app, QApplication):
-            return
-
         if self._is_dark_mode:
-            app.setStyleSheet(DARK_THEME)
+            apply_theme("dark")
             self.theme_btn.setText("Switch to Light Mode")
         else:
-            app.setStyleSheet(LIGHT_THEME)
+            apply_theme("light")
             self.theme_btn.setText("Switch to Dark Mode")
 

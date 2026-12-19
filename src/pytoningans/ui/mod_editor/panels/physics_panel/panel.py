@@ -59,9 +59,7 @@ class PhysicsPanel(BasePanel):
         self.paste_btn = QPushButton("🗁↦ Paste")
         self.paste_btn.setEnabled(False)
         self.static_indicator = QLabel("Static Collision (Shared)")
-        self.static_indicator.setStyleSheet(
-            "color: #60a5fa; font-weight: bold; font-size: 11px;"
-        )
+        self.static_indicator.setObjectName("StaticIndicator")
         self.static_indicator.hide()
 
         row_1.addWidget(self.state_label)
@@ -235,7 +233,7 @@ class PhysicsPanel(BasePanel):
         hold_vbox.setSpacing(6)
 
         self.hold_check = QCheckBox("Enable Custom Hold Point")
-        self.hold_check.setStyleSheet("color: #fbbf24; font-weight: bold;")
+        self.hold_check.setObjectName("HoldCheck")
         hold_vbox.addWidget(self.hold_check)
 
         self.hold_fields_widget = QWidget()
@@ -267,7 +265,7 @@ class PhysicsPanel(BasePanel):
 
         combat_flags_row = QHBoxLayout()
         self.attack_frame_check = QCheckBox("Is Attack Frame")
-        self.attack_frame_check.setStyleSheet("color: #ef4444; font-weight: bold;")
+        self.attack_frame_check.setObjectName("AttackFrameCheck")
         self.attack_frame_check.setToolTip("If checked, deals damage on this frame.")
         self.show_range_check = QCheckBox("Show Aggro Range (Red Circle)")
         combat_flags_row.addWidget(self.attack_frame_check)
@@ -326,9 +324,7 @@ class PhysicsPanel(BasePanel):
 
         self.apply_base_btn = QPushButton("Apply to Entire Animation")
         self.magic_btn = QPushButton("Magic Propagate Hitbox")
-        self.magic_btn.setStyleSheet(
-            "color: #a855f7; font-weight: bold; font-family: 'Pixel Code', monospace;"
-        )
+        self.magic_btn.setObjectName("MagicPropagateBtn")
         self.magic_btn.setToolTip(
             "Applies the current Hitbox's Width and Height to all frames, "
             "keeping them bottom-centered on each frame's Anchor."

@@ -25,6 +25,7 @@ from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.settings import SettingsManager
 from ...utils import get_main_icon
 
+from ...ui.theme import repolish
 from ...ui.title_bar import CustomTitleBar
 from ...ui.mod_editor.components import CustomSizeGrip
 from ...ui.mod_inspector import ModInspectorDialog
@@ -254,53 +255,15 @@ class ModBrowserDialog(QDialog):
         if user is not None and not user.id.startswith("local_"):
             if user.is_developer:
                 self.auth_btn.setText(f"★ {user.username} (Dev)")
-                self.auth_btn.setStyleSheet("""
-                    QPushButton {
-                        background-color: rgba(203, 166, 247, 0.2);
-                        color: #cba6f7;
-                        border: 1px solid #cba6f7;
-                        border-radius: 4px;
-                        padding: 4px 10px;
-                        font-size: 11px;
-                        font-weight: bold;
-                    }
-                    QPushButton:hover {
-                        background-color: rgba(203, 166, 247, 0.35);
-                    }
-                """)
+                self.auth_btn.setObjectName("AuthBtnDev")
             else:
                 prov_icon = "✓ " if ("github" in user.providers or "google" in user.providers) else ""
                 self.auth_btn.setText(f"{prov_icon}{user.username}")
-                self.auth_btn.setStyleSheet("""
-                    QPushButton {
-                        background-color: rgba(59, 130, 246, 0.2);
-                        color: #93c5fd;
-                        border: 1px solid #3b82f6;
-                        border-radius: 4px;
-                        padding: 4px 10px;
-                        font-size: 11px;
-                        font-weight: bold;
-                    }
-                    QPushButton:hover {
-                        background-color: rgba(59, 130, 246, 0.35);
-                    }
-                """)
+                self.auth_btn.setObjectName("AuthBtnUser")
         else:
             self.auth_btn.setText(f"{creator} (Profile)")
-            self.auth_btn.setStyleSheet("""
-                QPushButton {
-                    background-color: #313244;
-                    color: #cdd6f4;
-                    border: 1px solid #45475a;
-                    border-radius: 4px;
-                    padding: 4px 10px;
-                    font-size: 11px;
-                    font-weight: bold;
-                }
-                QPushButton:hover {
-                    background-color: #45475a;
-                }
-            """)
+            self.auth_btn.setObjectName("AuthBtnProfile")
+        repolish(self.auth_btn)
 
     def _on_auth_btn_clicked(self) -> None:
         """Opens user account options menu or launches Profile settings."""

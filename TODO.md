@@ -21,10 +21,7 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P2] Make the FPS display a window instead, or make it be able to be dragged into different monitors.
-- [P3] Transfer most of the UI styling and icons to `theme/` so that it can be optionally changed (by mod devs) easier.
 - [P4] Optional Audio Systems.
-- [P4] Extend API to support creating custom UI.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Make some unit tests if possible.
@@ -32,22 +29,22 @@ but around medium effort required.
 
 ### [P6] Immersive Conversations Modpack
 
-- Add AI conversations for the pets (shared conversation to save performance).
-- "Dumb Mode": disable AI, and leave only player interactions to it.
+- [ ] Add AI conversations for the pets (shared conversation to save performance).
+- [ ] "Dumb Mode": disable AI, and leave only player interactions to it.
 
 ### [P4] Idler Modpack
 
-- Find a better name for the modpack.
-- Add a "Town Hall" where it represents as the house, where the pets can go in/out of.
-- Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
-- Add an affection meter for pets.
+- [ ] Find a better name for the modpack.
+- [ ] Add a "Town Hall" where it represents as the house, where the pets can go in/out of.
+- [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
+- [ ] Add an affection meter for pets.
 
 ### [P2] Christmas Modpack
 
-- Item: Presents (may contain coal, or a random item).
-- Custom behavior for opening presents (entities may react towards what they get).
-- Make some procedural fireworks (particles).
-- Make it snow (particles). This could be perfect as like a toggle in a new menu, for the mod.
+- [x] Item: Presents (may contain coal, or a random item).
+- [ ] Custom behavior for opening presents (entities may react towards what they get).
+- [ ] Make some procedural fireworks (particles).
+- [ ] Make it snow (particles). This could be perfect as like a toggle in a new menu, for the mod.
 
 ## Important Fixes
 

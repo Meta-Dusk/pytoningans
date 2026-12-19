@@ -84,10 +84,7 @@ class ModManagerHub(QWidget):
             "Select a mod below and click Edit (or double-click) to switch in Mod Editor."
         )
         self.switch_hint_label.setWordWrap(True)
-        self.switch_hint_label.setStyleSheet(
-            "color: #93c5fd; background-color: rgba(59, 130, 246, 0.14); "
-            "border: 1px solid rgba(59, 130, 246, 0.45); border-radius: 6px; padding: 6px 10px;"
-        )
+        self.switch_hint_label.setObjectName("SwitchHintText")
         self.switch_hint_label.hide()
         left_layout.addWidget(self.switch_hint_label)
 
@@ -175,7 +172,7 @@ class ModManagerHub(QWidget):
         
         self.browser_btn = QPushButton("Browse Online Mods")
         self.browser_btn.setToolTip("Explore, install, and rate community mods and modpacks")
-        self.browser_btn.setStyleSheet("background-color: #3b82f6; color: white; font-weight: bold;")
+        self.browser_btn.setObjectName("PrimaryBtn")
         self.browser_btn.clicked.connect(self.main_menu.open_browser)
         btn_layout.addWidget(self.browser_btn)
 
