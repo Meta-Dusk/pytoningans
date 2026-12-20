@@ -6,7 +6,7 @@ if TYPE_CHECKING:
     from .entity_manager import IEntityManager
     from ..particle import IParticleManager
     from ..entity import IEntity, IItem, IStructure
-    from ...types import ColorType, IRect, Pos2D
+    from ...types import ColorType, IRect, Pos2D, Rect2D
     from ...ui import IUIManager
 
 
@@ -20,6 +20,25 @@ class IWorld(Protocol):
     active_structures: list[IStructure]
     active_items: list[IItem]
     active_window_rects: list[IRect]
+
+    @property
+    def screen_name(self) -> str:
+        """Human-readable label for the monitor hosting this world overlay."""
+        ...
+
+    @property
+    def bounds(self) -> Rect2D:
+        """Local world scene bounds `(0, 0, width, height)` for this monitor."""
+        ...
+
+    @property
+    def screen_rect(self) -> Rect2D:
+        """Global desktop geometry `(x, y, width, height)` of this monitor overlay."""
+        ...
+
+    def scene_to_global(self, pos: Pos2D) -> Pos2D:
+        """Converts a world scene coordinate to global desktop screen coordinates."""
+        ...
 
     def move_window(self, win_rect: IRect, dx: int, dy: int) -> bool:
         """Moves the desktop window associated with win_rect by (dx, dy) pixels."""

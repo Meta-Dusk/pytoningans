@@ -18,7 +18,8 @@ from .behavior_loader import register_api_aliases
 
 if TYPE_CHECKING:
     from ..entity import BaseEntity
-    from ..api import BaseModPack, PackMenuAction, IBaseEntity
+    from ..entity_manager import EntityManager
+    from ..api import BaseModPack, PackMenuAction, IBaseEntity, IEntityManager
 
 
 class ModPack:
@@ -62,6 +63,8 @@ class ModPack:
     def on_entity_spawned(self, entity: BaseEntity) -> None:
         """Notifies the pack controller when one of its child entities is spawned."""
         if self.controller is None: return
+        if self.controller.entity_manager is None and entity.world is not None:
+            self.controller.entity_manager = cast("IEntityManager", entity.world.entity_manager)
         try:
             self.controller.on_entity_spawned(cast("IBaseEntity", entity))
         except Exception as e:
@@ -384,6 +387,18 @@ class ModPackRegistry:
     """Global registry maintaining shared ModPack runtime instances in memory."""
 
     _active_packs: dict[str, ModPack] = {}
+    _entity_manager: Optional[EntityManager] = None
+
+    @classmethod
+    def set_entity_manager(cls, manager: Optional[EntityManager]) -> None:
+        """Binds the active EntityManager to all loaded and future pack controllers."""
+        cls._entity_manager = manager
+        api_manager: Optional[IEntityManager] = (
+            cast("IEntityManager", manager) if manager is not None else None
+        )
+        for pack in cls._active_packs.values():
+            if pack.controller is not None:
+                pack.controller.entity_manager = api_manager
 
     @classmethod
     def get_or_load(cls, pack_dir: Path) -> Optional[ModPack]:
@@ -408,6 +423,8 @@ class ModPackRegistry:
         if loaded.controller is not None:
             pack.controller = loaded.controller
             pack.shared_state = loaded.controller.shared_state
+            if cls._entity_manager is not None:
+                loaded.controller.entity_manager = cast("IEntityManager", cls._entity_manager)
 
         cls._active_packs[manifest.id] = pack
         return pack

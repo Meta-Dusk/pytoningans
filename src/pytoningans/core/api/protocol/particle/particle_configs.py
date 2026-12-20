@@ -7,7 +7,7 @@ from ...types import Pos2D
 
 if TYPE_CHECKING:
     from ...types import (
-        ITexture, IGraphicsItem,
+        IGraphicsItem, ResolvableTexture,
         OptionalOnHitEntityCallback, OptionalOnHitWindowCallback, OptionalOnExpireCallback,
         OptionalOnParticleSpawnEmitterCallback, OptionalOnParticleExpireEmitterCallback
     )
@@ -20,7 +20,7 @@ class ParticleEmitterConfigDTO:
     Single source of truth for emitted particles' visual, physical, and collision properties.
     """
     
-    pixmap: ITexture
+    pixmap: ResolvableTexture
     pos: Pos2D = field(default_factory=lambda: Pos2D(0.0, 0.0))
     """Initial position."""
     target: Optional[IGraphicsItem] = None

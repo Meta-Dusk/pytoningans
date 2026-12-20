@@ -22,6 +22,7 @@ but around medium effort required.
 ## Planned Features
 
 - [P4] Optional Audio Systems.
+- [P6] Add the ability to control time (like slowing down the tick speed).
 - [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.

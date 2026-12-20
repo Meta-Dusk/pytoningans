@@ -53,6 +53,7 @@ class CustomUIManager:
         margin_x: int = 16,
         margin_y: int = 16,
         draggable: bool = True,
+        click_through: bool = False,
         owner: Optional[Any] = None,
     ) -> CustomModHUD:
         hud = CustomModHUD(
@@ -60,6 +61,7 @@ class CustomUIManager:
             margin_x=margin_x,
             margin_y=margin_y,
             draggable=draggable,
+            click_through=click_through,
             on_destroy_notify=self._on_hud_closed,
         )
         self._huds.append((owner, hud))

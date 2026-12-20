@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from dataclasses import asdict, dataclass, field
 
 if TYPE_CHECKING:
-    from .protocol import IBaseEntity
+    from .protocol import IBaseEntity, IEntityManager
     from .ui import IUIContainer
 
 
@@ -47,6 +47,7 @@ class BaseModPack:
     def __init__(self, pack_info: Optional[ModPackConfig] = None) -> None:
         self.pack_info: Optional[ModPackConfig] = pack_info
         self.shared_state: dict[str, Any] = {}
+        self.entity_manager: Optional[IEntityManager] = None
 
     def on_pack_loaded(self) -> None:
         """Called when the modpack manifest and controller are loaded into memory."""

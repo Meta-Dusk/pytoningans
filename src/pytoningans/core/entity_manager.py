@@ -17,6 +17,7 @@ from .custom_ui import CustomUIManager
 
 from .world import WorldOverlay
 from .mod_manager import ModManager
+from .mod_manager.modpack import ModPackRegistry
 from .spawning import SpawningSystem
 from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
 from .constants import EntityType
@@ -49,6 +50,7 @@ class EntityManager:
         
         self.spawning_system: SpawningSystem = SpawningSystem(self)
         self.ui_manager: CustomUIManager = CustomUIManager()
+        ModPackRegistry.set_entity_manager(self)
         
         self._stats_overlay: Optional[StatsOverlayWindow] = None
         self._last_stats_pos: Optional[QPoint] = None

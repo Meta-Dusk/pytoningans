@@ -1,7 +1,7 @@
 """Mod Settings window hosting custom panels registered by active mods and modpacks."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional, cast
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 
 from ..core.api import BaseModPack, IUIContainer
 from ..core.custom_ui import CustomUIContainer
+from ..core.mod_manager.discovery import get_available_packs
 from ..core.mod_manager.modpack import ModPackRegistry
 from .mod_editor.components import CustomSizeGrip
 from .title_bar import CustomTitleBar
@@ -25,6 +26,7 @@ from .theme import get_main_icon
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QResizeEvent
+    from ..core.api import IEntityManager
     from ..core.entity_manager import EntityManager
 
 type ModEntry = tuple[str, str, Callable[[IUIContainer], object]]
@@ -118,10 +120,14 @@ class ModSettingsDialog(QWidget):
             entries.append((panel.mod_id, panel.title, panel.builder))
             seen_ids.add(panel.mod_id)
 
+        ModPackRegistry.set_entity_manager(self.entity_manager)
+        get_available_packs(self.entity_manager.mod_manager.mods_dir)
+
         for pack_id, pack in ModPackRegistry.get_all_packs().items():
             controller = pack.controller
             if controller is None:
                 continue
+            controller.entity_manager = cast("IEntityManager", self.entity_manager)
             if type(controller).build_settings_ui is BaseModPack.build_settings_ui:
                 continue
             if pack_id in seen_ids:

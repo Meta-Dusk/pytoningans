@@ -5,10 +5,10 @@ from ctypes import wintypes
 from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QRect
-from PySide6.QtGui import QColor, QBrush
+from PySide6.QtGui import QColor, QBrush, QGuiApplication
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
-from .api.types import Pos2D
+from .api.types import Pos2D, Rect2D
 from .constants import EntityState, RenderLayer
 from .entity.indicators import DamageNumberItem, FloatingTextItem
 from .entity.physics.helpers import get_body_hitboxes_local
@@ -161,6 +161,35 @@ class WorldOverlay(QMainWindow):
         self.target_screen.geometryChanged.connect(
             lambda _r: self._apply_screen_geometry()
         )
+
+    @property
+    def screen_name(self) -> str:
+        """Human-readable label matching the Control Panel monitor selector."""
+        screens: list[QScreen] = QGuiApplication.screens()
+        idx: int = 1
+        for i, screen in enumerate(screens):
+            if screen == self.target_screen:
+                idx = i + 1
+                break
+        is_primary: bool = (self.target_screen == QGuiApplication.primaryScreen())
+        return f"Monitor {idx} ({'Primary' if is_primary else 'Secondary'})"
+
+    @property
+    def bounds(self) -> Rect2D:
+        """Local world scene rectangle."""
+        r: QRectF = self.scene.sceneRect()
+        return Rect2D(float(r.x()), float(r.y()), float(r.width()), float(r.height()))
+
+    @property
+    def screen_rect(self) -> Rect2D:
+        """Global desktop rectangle of this overlay window."""
+        g: QRect = self.geometry()
+        return Rect2D(float(g.x()), float(g.y()), float(g.width()), float(g.height()))
+
+    def scene_to_global(self, pos: Pos2D) -> Pos2D:
+        """Maps a local scene coordinate into global desktop coordinates."""
+        g: QRect = self.geometry()
+        return Pos2D(float(g.x()) + float(pos.x), float(g.y()) + float(pos.y))
 
     @staticmethod
     def _compute_overlay_geometry(screen: QScreen) -> QRect:
