@@ -127,6 +127,8 @@ class ModPreviewCard(QFrame):
 
         self._set_warning(folder.outdated_reason if folder.is_outdated else "")
         details: list[str] = []
+        if folder.is_disabled:
+            details.append("Status: Disabled (excluded on startup)")
         if not folder.is_standalone and folder.folder_path is not None:
             script_name: str = get_pack_script_path(folder.folder_path).name
             details.append(
@@ -156,6 +158,10 @@ class ModPreviewCard(QFrame):
 
         self._set_warning(entry.outdated_reason if entry.is_outdated else "")
         details: list[str] = []
+        if entry.disabled_by_pack:
+            details.append("Status: Disabled (parent modpack is disabled)")
+        elif entry.is_disabled:
+            details.append("Status: Disabled")
         if entry.tags:
             details.append("Tags: " + ", ".join(entry.tags[:8]))
         self._set_details(details)

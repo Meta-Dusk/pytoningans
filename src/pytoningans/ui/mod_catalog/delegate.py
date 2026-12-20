@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QStyledItemDelegate
 from ..theme import UiIcon, paint_themed_icon
 from .models import (
     COUNT_BADGE_COLOR,
+    DISABLED_BADGE_COLOR,
     OUTDATED_BADGE_COLOR,
     PACK_BADGE_COLOR,
     ROLE_ENTRY,
@@ -144,7 +145,14 @@ class ModCatalogDelegate(QStyledItemDelegate):
         pack_label: str = entry.pack_name or ""
         pack_w: int = (badge_fm.horizontalAdvance(pack_label) + 12) if pack_label else 0
 
-        pills_total_w: int = type_w + ver_w + 6 + (pack_w + 6 if pack_label else 0) + 8
+        dis_label: str = "Disabled" if entry.is_disabled else ""
+        dis_w: int = (badge_fm.horizontalAdvance(dis_label) + 12) if dis_label else 0
+
+        pills_total_w: int = (
+            type_w + ver_w + 6 +
+            (pack_w + 6 if pack_label else 0) +
+            (dis_w + 6 if dis_label else 0) + 8
+        )
         name_max_w: int = max(60, avail_w - pills_total_w)
         elided_name: str = title_fm.elidedText(
             entry.display_name, Qt.TextElideMode.ElideRight, name_max_w
@@ -152,18 +160,32 @@ class ModCatalogDelegate(QStyledItemDelegate):
 
         top_y: int = rect.top() + 7
         top_h: int = 20
+        if entry.is_disabled:
+            painter.setOpacity(0.6)
         painter.setPen(title_color)
         painter.drawText(
             QRect(text_left, top_y, name_max_w, top_h),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             elided_name,
         )
+        if entry.is_disabled:
+            painter.setOpacity(1.0)
 
-        # Draw right-aligned pills (Pack first on right, then Type, then Version)
+        # Draw right-aligned pills (Disabled, Pack, Type, Version)
         pill_x: int = text_right
         pill_h: int = 18
         pill_y: int = top_y + (top_h - pill_h) // 2
         painter.setFont(badge_font)
+
+        if dis_label:
+            pill_x -= dis_w
+            dis_rect = QRect(pill_x, pill_y, dis_w, pill_h)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(DISABLED_BADGE_COLOR))
+            painter.drawRoundedRect(dis_rect, 4, 4)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(dis_rect, Qt.AlignmentFlag.AlignCenter, dis_label)
+            pill_x -= 6
 
         if pack_label:
             pill_x -= pack_w
@@ -286,10 +308,14 @@ class ModCatalogDelegate(QStyledItemDelegate):
         ver_label: str = f"v{folder.version}" if folder.version else ""
         ver_w: int = (badge_fm.horizontalAdvance(ver_label) + 12) if ver_label else 0
 
+        dis_label: str = "Disabled" if folder.is_disabled else ""
+        dis_w: int = (badge_fm.horizontalAdvance(dis_label) + 12) if dis_label else 0
+
         pills_total_w: int = (
             count_w
             + (app_ver_w + 6 if app_ver_label else 0)
             + (ver_w + 6 if ver_label else 0)
+            + (dis_w + 6 if dis_label else 0)
             + 8
         )
         folder_icon_gap: int = 18
@@ -300,6 +326,8 @@ class ModCatalogDelegate(QStyledItemDelegate):
 
         top_y: int = rect.top() + 7
         top_h: int = 20
+        if folder.is_disabled:
+            painter.setOpacity(0.6)
         paint_themed_icon(
             painter,
             QRect(text_left, top_y, 14, top_h),
@@ -313,11 +341,23 @@ class ModCatalogDelegate(QStyledItemDelegate):
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             elided_name,
         )
+        if folder.is_disabled:
+            painter.setOpacity(1.0)
 
         pill_x: int = text_right
         pill_h: int = 18
         pill_y: int = top_y + (top_h - pill_h) // 2
         painter.setFont(badge_font)
+
+        if dis_label:
+            pill_x -= dis_w
+            dis_rect = QRect(pill_x, pill_y, dis_w, pill_h)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(DISABLED_BADGE_COLOR))
+            painter.drawRoundedRect(dis_rect, 4, 4)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(dis_rect, Qt.AlignmentFlag.AlignCenter, dis_label)
+            pill_x -= 6
 
         pill_x -= count_w
         count_rect = QRect(pill_x, pill_y, count_w, pill_h)

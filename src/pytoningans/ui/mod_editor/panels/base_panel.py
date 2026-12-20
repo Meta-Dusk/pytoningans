@@ -1,15 +1,17 @@
 from pathlib import Path
 from PySide6.QtWidgets import QWidget, QFormLayout, QVBoxLayout, QPushButton
+from typing import Optional
 
 from ..controller import ModEditorController
 from ..components import CollapsibleSection
+from pytoningans.core.mod_manager.script_imports import resolve_behavior_script_path
 from pytoningans.utils import open_script_in_editor
 
 class BasePanel(QWidget):
     """Contains the shared methods of all Mod Editor Panels."""
     def __init__(self, controller: ModEditorController) -> None:
         super().__init__()
-        self.controller = controller
+        self.controller: ModEditorController = controller
     
     def _setup_ui(self) -> None: ...
     def _connect_signals(self) -> None: ...
@@ -67,7 +69,11 @@ class BaseBehaviorPanel(BasePanel):
         self.delete_btn.setEnabled(exists)
     
     def _get_script_path(self) -> Path:
-        return self.controller.manager.current_mod_path / "behavior.py"
+        mod_path: Path = self.controller.manager.current_mod_path
+        resolved: Optional[Path] = resolve_behavior_script_path(
+            mod_path, self.controller.manager.behavior_script
+        )
+        return resolved if resolved is not None else (mod_path / "behavior.py")
     
     def _open_script(self) -> None:
         path: Path = self._get_script_path()

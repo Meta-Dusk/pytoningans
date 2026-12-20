@@ -225,15 +225,26 @@ class LogManager(QObject):
             stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
             self._session_log_path = target_dir / f"pytoningans_{stamp}.log"
             self._latest_log_path = target_dir / "latest.log"
+        except OSError:
+            self._close_log_files()
+            return
+
+        try:
             self._session_fh = open(
                 self._session_log_path, "a", encoding="utf-8", buffering=1
             )
+        except OSError:
+            self._session_fh = None
+
+        try:
             self._latest_fh = open(
                 self._latest_log_path, "w", encoding="utf-8", buffering=1
             )
+        except OSError:
+            self._latest_fh = None
+
+        if self._session_fh is not None or self._latest_fh is not None:
             self._prune_old_logs(target_dir)
-        except Exception:
-            self._close_log_files()
 
     def _close_log_files(self) -> None:
         for fh in (self._session_fh, self._latest_fh):

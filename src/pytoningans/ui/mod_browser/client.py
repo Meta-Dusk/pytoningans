@@ -180,7 +180,9 @@ class ModBrowserClient:
         local_items: list[CommunityModItem] = []
 
         # Local Modpacks
-        installed_packs: dict[str, ModPack] = get_available_packs(self.mods_dir)
+        installed_packs: dict[str, ModPack] = get_available_packs(
+            self.mods_dir, include_disabled=True
+        )
         for pack_id, pack in installed_packs.items():
             if pack_id in catalog_ids:
                 continue
@@ -274,7 +276,9 @@ class ModBrowserClient:
             )
 
         # Local Standalone Mods
-        installed_standalone: dict[str, tuple[str, str]] = get_available_mods_with_type(self.mods_dir)
+        installed_standalone: dict[str, tuple[str, str]] = (
+            get_available_mods_with_type(self.mods_dir, include_disabled=True)
+        )
         for mod_id, (name, entity_type) in installed_standalone.items():
             if ":" in mod_id or mod_id in catalog_ids:
                 continue
@@ -420,8 +424,12 @@ class ModBrowserClient:
                 item.has_update = False
             return
 
-        installed_standalone: dict[str, tuple[str, str]] = get_available_mods_with_type(self.mods_dir)
-        installed_packs: dict[str, Any] = get_available_packs(self.mods_dir)
+        installed_standalone: dict[str, tuple[str, str]] = (
+            get_available_mods_with_type(self.mods_dir, include_disabled=True)
+        )
+        installed_packs: dict[str, Any] = get_available_packs(
+            self.mods_dir, include_disabled=True
+        )
 
         for item in items:
             folder: Path = self.mods_dir / item.id

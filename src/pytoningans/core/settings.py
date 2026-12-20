@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from enum import StrEnum, unique
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Optional, Any
 
@@ -50,6 +50,8 @@ class AppSettings:
     online_mode: bool = False
     enable_discord_rpc: bool = False
     discord_client_id: str = ""
+    disabled_mods: list[str] = field(default_factory=list)
+    disabled_packs: list[str] = field(default_factory=list)
 
 
 class SettingsManager(QObject):
@@ -100,6 +102,8 @@ class SettingsManager(QObject):
                 online_mode=data.get("online_mode", False),
                 enable_discord_rpc=data.get("enable_discord_rpc", False),
                 discord_client_id=data.get("discord_client_id", ""),
+                disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
+                disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
         except Exception as e:
             print(f"Warning: Failed to load settings from {path}: {e}")
@@ -111,6 +115,64 @@ class SettingsManager(QObject):
             path.write_text(json.dumps(asdict(self.settings), indent=2), encoding="utf-8")
         except Exception as e:
             print(f"Warning: Failed to save settings to {path}: {e}")
+
+    @staticmethod
+    def _normalize_id_list(raw: Any) -> list[str]:
+        if not isinstance(raw, list):
+            return []
+        return sorted({
+            str(item).strip()
+            for item in raw
+            if isinstance(item, str) and item.strip()
+        })
+
+    def is_pack_disabled(self, pack_id: str) -> bool:
+        """Returns True if `pack_id` is marked disabled in settings."""
+        return pack_id in self.settings.disabled_packs
+
+    def is_mod_disabled(
+        self, mod_id: str, pack_id: Optional[str] = None
+    ) -> bool:
+        """Returns True if `mod_id` or its owning `pack_id` is disabled."""
+        if mod_id in self.settings.disabled_mods:
+            return True
+        if pack_id and pack_id in self.settings.disabled_packs:
+            return True
+        return False
+
+    def set_pack_disabled(self, pack_id: str, disabled: bool) -> bool:
+        """Enables or disables a modpack by ID, persisting immediately."""
+        cleaned: str = pack_id.strip()
+        if not cleaned:
+            return False
+        current: set[str] = set(self.settings.disabled_packs)
+        if disabled:
+            if cleaned in current:
+                return False
+            current.add(cleaned)
+        else:
+            if cleaned not in current:
+                return False
+            current.remove(cleaned)
+        self.update_settings(disabled_packs=sorted(current))
+        return True
+
+    def set_mod_disabled(self, mod_id: str, disabled: bool) -> bool:
+        """Enables or disables a standalone or sub-mod by ID."""
+        cleaned: str = mod_id.strip()
+        if not cleaned:
+            return False
+        current: set[str] = set(self.settings.disabled_mods)
+        if disabled:
+            if cleaned in current:
+                return False
+            current.add(cleaned)
+        else:
+            if cleaned not in current:
+                return False
+            current.remove(cleaned)
+        self.update_settings(disabled_mods=sorted(current))
+        return True
 
     def update_settings(
         self,
@@ -137,6 +199,8 @@ class SettingsManager(QObject):
         online_mode: Optional[bool] = None,
         enable_discord_rpc: Optional[bool] = None,
         discord_client_id: Optional[str] = None,
+        disabled_mods: Optional[list[str]] = None,
+        disabled_packs: Optional[list[str]] = None,
     ) -> None:
         changed: bool = False
         if (
@@ -268,6 +332,16 @@ class SettingsManager(QObject):
         ):
             self.settings.discord_client_id = discord_client_id.strip()
             changed = True
+        if disabled_mods is not None:
+            norm_mods = self._normalize_id_list(disabled_mods)
+            if self.settings.disabled_mods != norm_mods:
+                self.settings.disabled_mods = norm_mods
+                changed = True
+        if disabled_packs is not None:
+            norm_packs = self._normalize_id_list(disabled_packs)
+            if self.settings.disabled_packs != norm_packs:
+                self.settings.disabled_packs = norm_packs
+                changed = True
 
         if changed:
             self.save()

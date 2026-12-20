@@ -27,6 +27,11 @@ from .event_filters import (
     StrictClickWheelFilter
 )
 
+from .app_restart import (
+    RESTART_EXIT_CODE,
+    handle_post_exit_restart,
+    restart_application,
+)
 from .script_launcher import open_script_in_editor
 
 __all__ = [
@@ -58,4 +63,7 @@ __all__ = [
 
     # Script Launching
     "open_script_in_editor",
+    "RESTART_EXIT_CODE",
+    "handle_post_exit_restart",
+    "restart_application",
 ]

@@ -21,6 +21,8 @@ but around medium effort required.
 
 ## Planned Features
 
+- [P2] Rework the Mod Editor window; transfer all categories to the right panel instead, and only keep the sprite preview in the left.
+- [P2] Rework admin approval, making each released version (such as updates) are required to be approved again, even after the initial approval for first publishing it.
 - [P4] Optional Audio Systems.
 - [P6] Add the ability to control time (like slowing down the tick speed).
 - [P6] Make a GitHub banner for the repo.
@@ -54,8 +56,8 @@ None for now.
 
 ## Main Features
 
+- [P2] Add setting for limiting the amount of log files created (or just add an indicator for total size, and add an option for clearing it).
 - [P2] Finish the Christmas Modpack
-- [P4] Add option to be able to organize the contents of a mod/pack better, by letting modders segregate the contents of the scripts into separate files/folders for better maintainability.
 - [P4] Improve the Mod Inspector Window, and make it more modern, while keeping a minimal look. A good reference would be like VSCode, and don't forget to update it to support the multi-folder mod/pack structure feature.
 
 ## Mod Editor Improvements

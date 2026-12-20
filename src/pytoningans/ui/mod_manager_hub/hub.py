@@ -96,6 +96,14 @@ class ModManagerHub(QWidget):
         self.rename_btn.clicked.connect(self._on_rename_clicked)
         btn_layout.addWidget(self.rename_btn)
 
+        self.toggle_enabled_btn = QPushButton("Disable Selected")
+        self.toggle_enabled_btn.setToolTip(
+            "Enable or disable the selected mod or modpack"
+        )
+        self.toggle_enabled_btn.setEnabled(False)
+        self.toggle_enabled_btn.clicked.connect(self._on_toggle_enabled_clicked)
+        btn_layout.addWidget(self.toggle_enabled_btn)
+
         self.delete_btn = QPushButton("Delete Selected")
         self.delete_btn.setObjectName("DangerBtn")
         self.delete_btn.setToolTip("Permanently remove selected mod or modpack")
@@ -205,8 +213,10 @@ class ModManagerHub(QWidget):
     def _refresh_list(self, *, force_refresh: bool = False) -> None:
         """Reloads mods into the catalog list, preserving sort and selection."""
         self.catalog_table.populate(
-            self.mod_manager.get_detailed_mod_list(force_refresh=force_refresh),
-            packs=self.mod_manager.get_available_packs(),
+            self.mod_manager.get_detailed_mod_list(
+                force_refresh=force_refresh, include_disabled=True
+            ),
+            packs=self.mod_manager.get_available_packs(include_disabled=True),
         )
         self._on_selection_changed()
 
@@ -234,15 +244,28 @@ class ModManagerHub(QWidget):
             self.edit_btn.setText("Open Pack" if is_pack else "Open Standalone")
             self.edit_btn.setEnabled(True)
             self.rename_btn.setEnabled(is_pack)
+            self.toggle_enabled_btn.setText(
+                ("Enable Pack" if folder.is_disabled else "Disable Pack")
+                if is_pack
+                else "Disable Selected"
+            )
+            self.toggle_enabled_btn.setEnabled(is_pack)
             self.delete_btn.setText("Delete Pack" if is_pack else "Delete Selected")
             self.delete_btn.setEnabled(is_pack)
             return
 
         self.edit_btn.setText("Edit Selected")
         self.delete_btn.setText("Delete Selected")
-        has_selection: bool = self._get_selected_folder() is not None
+        entry: Optional[ModEntryInfo] = self.catalog_table.get_selected_entry()
+        has_selection: bool = entry is not None
         self.edit_btn.setEnabled(has_selection)
         self.rename_btn.setEnabled(has_selection)
+        self.toggle_enabled_btn.setText(
+            ("Enable Mod" if entry.is_disabled else "Disable Mod")
+            if entry is not None
+            else "Disable Selected"
+        )
+        self.toggle_enabled_btn.setEnabled(has_selection)
         self.delete_btn.setEnabled(has_selection)
 
     def _build_catalog_context_menu(self) -> QMenu:
@@ -305,6 +328,9 @@ class ModManagerHub(QWidget):
 
     def _on_rename_clicked(self) -> None:
         actions.rename_selected(self)
+
+    def _on_toggle_enabled_clicked(self) -> None:
+        actions.toggle_selected_enabled(self)
 
     def _on_inspect_clicked(self) -> None:
         actions.inspect_selected(self)

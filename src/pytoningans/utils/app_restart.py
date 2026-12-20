@@ -1,0 +1,88 @@
+"""Cross-platform helper for relaunching PyToNingans cleanly."""
+from __future__ import annotations
+
+import os, subprocess, sys
+from pathlib import Path
+
+from PySide6.QtWidgets import QApplication
+
+
+RESTART_EXIT_CODE: int = 75
+_RESTART_CHILD_ENV: str = "_PYTONINGANS_RESTART_CHILD"
+
+_PYTHON_NAMES: frozenset[str] = frozenset(
+    {"python", "python3", "python.exe", "pythonw.exe", "python3.exe"}
+)
+
+
+def is_frozen_executable() -> bool:
+    """Returns True when running as a packaged/compiled executable."""
+    exe_path: Path = Path(sys.executable)
+    return bool(getattr(sys, "frozen", False)) or (
+        exe_path.name.lower() not in _PYTHON_NAMES
+    )
+
+
+def build_relaunch_command() -> tuple[str, list[str]]:
+    """Returns `(program, args)` to launch a fresh PyToNingans instance."""
+    if is_frozen_executable():
+        return sys.executable, list(sys.argv[1:])
+    return sys.executable, ["-m", "pytoningans"]
+
+
+def restart_application() -> bool:
+    """
+    Requests a clean exit with `RESTART_EXIT_CODE` so `main()` can finish
+    teardown before launching a fresh PyToNingans instance.
+    """
+    app = QApplication.instance()
+    if app is None:
+        return False
+    app.exit(RESTART_EXIT_CODE)
+    return True
+
+
+def handle_post_exit_restart(exit_code: int) -> int:
+    """
+    Launches a new PyToNingans process after teardown completes when exiting
+    with `RESTART_EXIT_CODE`.
+
+    - Packaged builds spawn detached and return `0`.
+    - Terminal dev runs supervise child restarts synchronously so stdout/stderr
+      stay attached and Ctrl+C / Shutdown always terminate cleanly.
+    """
+    if exit_code != RESTART_EXIT_CODE:
+        return exit_code
+
+    program, args = build_relaunch_command()
+    if is_frozen_executable():
+        try:
+            subprocess.Popen(
+                [program, *args],
+                cwd=os.getcwd(),
+                close_fds=True,
+            )
+            return 0
+        except OSError:
+            return 1
+
+    # Child dev instances propagate RESTART_EXIT_CODE back to the supervisor.
+    if os.environ.get(_RESTART_CHILD_ENV) == "1":
+        return RESTART_EXIT_CODE
+
+    env = os.environ.copy()
+    env[_RESTART_CHILD_ENV] = "1"
+    code: int = RESTART_EXIT_CODE
+    while code == RESTART_EXIT_CODE:
+        try:
+            proc = subprocess.run(
+                [program, *args],
+                cwd=os.getcwd(),
+                env=env,
+            )
+            code = proc.returncode
+        except KeyboardInterrupt:
+            return 0
+        except OSError:
+            return 1
+    return code

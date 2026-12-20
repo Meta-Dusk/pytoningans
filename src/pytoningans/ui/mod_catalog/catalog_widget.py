@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from ...core.mod_manager.discovery import ModEntryInfo
     from ...core.mod_manager.modpack import ModPack
 
-
+# TODO: Refactor; cleanup large methods
 class ModCatalogTableWidget(QWidget):
     """
     Searchable, filterable, sortable Catalogue-style viewer for installed mods and packs.
@@ -112,6 +112,8 @@ class ModCatalogTableWidget(QWidget):
         self.type_filter.addItem("Items Only", EntityType.ITEM)
         self.type_filter.addItem("Packs Only", "pack")
         self.type_filter.addItem("Standalone Only", "standalone")
+        self.type_filter.addItem("Enabled Only", "enabled")
+        self.type_filter.addItem("Disabled Only", "disabled")
         self.type_filter.currentIndexChanged.connect(lambda _i: self._rebuild_list())
 
         self.sort_combo = QComboBox()
@@ -371,6 +373,10 @@ class ModCatalogTableWidget(QWidget):
             matches_type = bool(pack_id)
         elif selected_type == "standalone":
             matches_type = not bool(pack_id)
+        elif selected_type == "enabled":
+            matches_type = not entry.is_disabled
+        elif selected_type == "disabled":
+            matches_type = entry.is_disabled
         else:
             matches_type = raw_type == selected_type
 
@@ -445,6 +451,7 @@ class ModCatalogTableWidget(QWidget):
                     entries=children,
                     is_outdated=is_outdated,
                     outdated_reason=outdated_reason,
+                    is_disabled=SettingsManager.get().is_pack_disabled(pack_id),
                 )
             )
 
@@ -500,9 +507,16 @@ class ModCatalogTableWidget(QWidget):
                     query in folder.description.lower() or
                     query in " ".join(folder.tags).lower()
                 )
+                if selected_type == "disabled" and folder.is_disabled:
+                    matching_children = list(folder.entries)
+                elif selected_type == "enabled" and folder.is_disabled:
+                    continue
+
                 if query or selected_type not in ("all", "pack", "standalone"):
                     if not matching_children and not (
-                        folder_meta_match and selected_type in ("all", "pack", "standalone")
+                        folder_meta_match and selected_type in (
+                            "all", "pack", "standalone"
+                        )
                     ):
                         continue
 
@@ -525,6 +539,7 @@ class ModCatalogTableWidget(QWidget):
                     entries=display_entries,
                     is_outdated=folder.is_outdated,
                     outdated_reason=folder.outdated_reason,
+                    is_disabled=folder.is_disabled,
                 )
                 item = QListWidgetItem(display_folder.name)
                 item.setData(ROLE_KIND, "folder")

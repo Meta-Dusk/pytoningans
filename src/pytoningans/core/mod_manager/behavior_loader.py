@@ -4,13 +4,25 @@ import importlib
 import importlib.util
 import inspect, pkgutil, sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional, cast
+from typing import TYPE_CHECKING, Optional, cast
 
 from ..constants import EntityType
+from .script_imports import (
+    ensure_package_chain,
+    is_module_under_roots,
+    load_mods_enum_module,
+    resolve_behavior_script_path,
+    sanitize_module_ident,
+    scoped_script_import_context,
+)
 
 if TYPE_CHECKING:
+    from types import ModuleType
     from ..api import BaseBehavior
     from .modpack import ModPack
+
+
+_LOADED_MOD_MODULES: dict[str, list[str]] = {}
 
 
 _KNOWN_API_SUBMODULES: tuple[str, ...] = (
@@ -68,64 +80,135 @@ def register_api_aliases() -> None:
             pass
 
 
+def unload_mod_behavior_modules(mod_folder_name: Optional[str] = None) -> None:
+    """Removes tracked mod-local behavior modules from `sys.modules`."""
+    if mod_folder_name is not None:
+        for mod_name in _LOADED_MOD_MODULES.pop(mod_folder_name, []):
+            sys.modules.pop(mod_name, None)
+        return
+    for names in _LOADED_MOD_MODULES.values():
+        for mod_name in names:
+            sys.modules.pop(mod_name, None)
+    _LOADED_MOD_MODULES.clear()
+
+
+def _load_animations_module(
+    mod_folder_name: str, mod_path: Path
+) -> Optional[ModuleType]:
+    animations_path: Path = mod_path / "animations.py"
+    if not animations_path.is_file():
+        return None
+    anim_spec = importlib.util.spec_from_file_location(
+        f"mod_animations_{sanitize_module_ident(mod_folder_name)}",
+        str(animations_path),
+    )
+    if anim_spec is None or anim_spec.loader is None:
+        return None
+    anim_module = importlib.util.module_from_spec(anim_spec)
+    anim_spec.loader.exec_module(anim_module)
+    return anim_module
+
+
+def _build_behavior_extra_modules(
+    mod_folder_name: str,
+    mod_path: Path,
+    pack: Optional[ModPack],
+) -> dict[str, ModuleType]:
+    extras: dict[str, ModuleType] = {}
+    mods_dir: Path = pack.folder_path.parent if pack is not None else mod_path.parent
+    mods_mod = load_mods_enum_module(mods_dir)
+    if mods_mod is not None:
+        extras["mods"] = mods_mod
+    anim_mod = _load_animations_module(mod_folder_name, mod_path)
+    if anim_mod is not None:
+        extras["animations"] = anim_mod
+
+    if pack is None or pack.script_module is None:
+        return extras
+
+    script_stem: str = Path(pack.manifest.shared_script or "pack.py").stem
+    extras["pack"] = pack.script_module
+    if script_stem and script_stem != "pack":
+        extras[script_stem] = pack.script_module
+    return extras
+
+
 def compile_behavior_mod(
     mod_folder_name: str,
     mod_path: Path,
     entity_type: str,
     pack: Optional[ModPack] = None,
+    *,
+    behavior_script: str = "",
 ) -> Optional[BaseBehavior]:
-    """Compiles and instantiates the custom behavior class from a mod's behavior.py."""
-    behavior_path: Path = mod_path / "behavior.py"
-    if not behavior_path.exists():
+    """
+    Compiles and instantiates the custom behavior class from a mod's behavior
+    script (`behavior.py`, `behavior/__init__.py`, or `config.json` path).
+    Supports sibling helper modules and nested subfolders without collisions.
+    """
+    behavior_path: Optional[Path] = resolve_behavior_script_path(
+        mod_path, behavior_script
+    )
+    if behavior_path is None:
         return None
 
     try:
         register_api_aliases()
+        unload_mod_behavior_modules(mod_folder_name)
 
-        prev_animations = sys.modules.get("animations")
-        animations_path: Path = mod_path / "animations.py"
-        if animations_path.is_file():
-            anim_spec = importlib.util.spec_from_file_location(
-                f"mod_animations_{mod_folder_name}", str(animations_path)
-            )
-            if anim_spec is not None and anim_spec.loader is not None:
-                anim_module = importlib.util.module_from_spec(anim_spec)
-                anim_spec.loader.exec_module(anim_module)
-                sys.modules["animations"] = anim_module
+        registered_names: list[str] = []
+        root_pkg: str = f"_pyt_mod_{sanitize_module_ident(mod_folder_name)}"
+        full_mod_name: str = ensure_package_chain(
+            root_pkg, mod_path, behavior_path, registered_names
+        )
+        search_locs: Optional[list[str]] = (
+            [str(behavior_path.parent)]
+            if behavior_path.name == "__init__.py"
+            else None
+        )
+        spec = importlib.util.spec_from_file_location(
+            full_mod_name,
+            str(behavior_path),
+            submodule_search_locations=search_locs,
+        )
+        if spec is None or spec.loader is None:
+            return None
 
-        prev_pack_mods: dict[str, object] = {}
-        bound_pack_names: list[str] = []
-        if pack is not None and pack.script_module is not None:
-            script_stem: str = Path(pack.manifest.shared_script or "pack.py").stem
-            names_to_bind: list[str] = ["pack"]
-            if script_stem and script_stem != "pack":
-                names_to_bind.append(script_stem)
-            for name in names_to_bind:
-                if name in sys.modules:
-                    prev_pack_mods[name] = sys.modules[name]
-                sys.modules[name] = pack.script_module
-                bound_pack_names.append(name)
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[full_mod_name] = module
+        if full_mod_name not in registered_names:
+            registered_names.append(full_mod_name)
 
-        try:
-            spec = importlib.util.spec_from_file_location(
-                f"mod_behavior_{mod_folder_name}", str(behavior_path)
-            )
-            if spec is None or spec.loader is None:
-                return None
+        search_dirs: list[Path] = [behavior_path.parent, mod_path]
+        owned_roots: list[Path] = [mod_path]
+        if pack is not None:
+            search_dirs.append(pack.folder_path)
+            owned_roots.append(pack.folder_path)
 
-            module = importlib.util.module_from_spec(spec)
+        extras = _build_behavior_extra_modules(mod_folder_name, mod_path, pack)
+        with scoped_script_import_context(
+            search_dirs,
+            owned_roots=owned_roots,
+            extra_modules=extras,
+            isolated_roots=[mod_path],
+        ) as newly_owned:
             spec.loader.exec_module(module)
-        finally:
-            if prev_animations is None:
-                sys.modules.pop("animations", None)
-            else:
-                sys.modules["animations"] = prev_animations
-            for name in bound_pack_names:
-                if name in prev_pack_mods:
-                    sys.modules[name] = cast(Any, prev_pack_mods[name])
-                else:
-                    sys.modules.pop(name, None)
-        
+
+        pack_roots: tuple[Path, ...] = (
+            (pack.folder_path.resolve(),) if pack is not None else ()
+        )
+        for owned_name in newly_owned:
+            loaded_mod = sys.modules.get(owned_name)
+            if pack is not None and loaded_mod is not None:
+                if is_module_under_roots(loaded_mod, pack_roots):
+                    if owned_name not in pack._registered_module_names:
+                        pack._registered_module_names.append(owned_name)
+                    continue
+            if owned_name not in registered_names:
+                registered_names.append(owned_name)
+
+        _LOADED_MOD_MODULES[mod_folder_name] = registered_names
+
         target_base_name: str = "BaseEntityBehavior"
         if entity_type == EntityType.STRUCTURE:
             target_base_name = "BaseStructureBehavior"
@@ -138,7 +221,7 @@ def compile_behavior_mod(
                 return cast("BaseBehavior", obj())
 
     except Exception as e:
-        print(f"Failed to load behavior.py for {mod_folder_name}: {e}")
+        print(f"Failed to load behavior script for {mod_folder_name}: {e}")
 
     return None
 

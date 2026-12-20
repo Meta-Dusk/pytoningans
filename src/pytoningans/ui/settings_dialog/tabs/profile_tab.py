@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
@@ -45,12 +46,15 @@ class ProfileTab(BaseSettingsTab):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self._alive: bool = True
         self._setup_ui()
         self._auth_state_connection = AuthManager.get().auth_state_changed.connect(
             self._on_auth_state_changed
         )
 
     def _on_auth_state_changed(self, _user: Optional[UserProfile]) -> None:
+        if not self._alive or not isValid(self):
+            return
         self.update_profile_status_ui()
 
     def _setup_ui(self) -> None:
@@ -239,6 +243,7 @@ class ProfileTab(BaseSettingsTab):
         self._is_loading = False
 
     def cleanup(self) -> None:
+        self._alive = False
         try:
             AuthManager.get().auth_state_changed.disconnect(self._auth_state_connection)
         except (TypeError, RuntimeError):

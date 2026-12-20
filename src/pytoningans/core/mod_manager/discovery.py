@@ -1,21 +1,30 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from ..api.modpack import ModPackConfig
 from ..constants import EntityType
-from .modpack import ModPackRegistry, load_pack_manifest
+from ..settings import SettingsManager
+from .modpack import ModPack, ModPackRegistry, load_pack_manifest
 from .versioning import get_mod_compatibility
 
 if TYPE_CHECKING:
-    from .modpack import ModPack
+    from ..api.modpack import ModPackConfig
 
+
+type StartupProgressCallback = Callable[[int, int, str], None]
+type _ModListCacheKey = tuple[
+    Path, frozenset[str], bool, tuple[tuple[str, ...], tuple[str, ...]]
+]
 
 IGNORED_MOD_FOLDERS: set[str] = {"api", "__pycache__"}
-_MOD_LIST_CACHE: dict[tuple[Path, frozenset[str]], list[ModEntryInfo]] = {}
+SCRIPT_HELPER_FOLDERS: frozenset[str] = frozenset(
+    {"scripts", "helpers", "utils", "lib", "src"}
+)
+_MOD_LIST_CACHE: dict[_ModListCacheKey, list[ModEntryInfo]] = {}
 
 
 def invalidate_mod_list_cache(mods_dir: Optional[Path] = None) -> None:
@@ -53,6 +62,8 @@ class ModEntryInfo:
     config_version: int = 1
     is_outdated: bool = False
     outdated_reason: str = ""
+    is_disabled: bool = False
+    disabled_by_pack: bool = False
 
 
 def _iter_pack_sub_mod_dirs(pack_dir: Path) -> list[tuple[Path, str, EntityType]]:
@@ -86,11 +97,14 @@ def _iter_pack_sub_mod_dirs(pack_dir: Path) -> list[tuple[Path, str, EntityType]
             discovered.append((sub_dir, f"{cat_dir.name}/{sub_dir.name}", default_type))
 
     # Also search direct subdirectories with config.json/sprite_sheet.png
+    excluded_direct: frozenset[str] = SCRIPT_HELPER_FOLDERS | frozenset(
+        {"entities", "items", "structures", "__pycache__", "assets"}
+    )
     for sub_dir in sorted(pack_dir.iterdir(), key=lambda p: p.name.lower()):
         if (
             not sub_dir.is_dir()
             or sub_dir.name.startswith(("_", "."))
-            or sub_dir.name in ("entities", "items", "structures", "__pycache__", "assets")
+            or sub_dir.name in excluded_direct
         ):
             continue
         if sub_dir.resolve() in found_dirs:
@@ -196,6 +210,7 @@ def get_available_mods_with_type(
     ignored_folders: set[str] = IGNORED_MOD_FOLDERS,
     *,
     force_refresh: bool = False,
+    include_disabled: bool = False,
 ) -> dict[str, tuple[str, str]]:
     """
     Scans mods_dir and returns a dict mapping mod_id -> (display_name, entity_type).
@@ -206,7 +221,10 @@ def get_available_mods_with_type(
         return valid_mods
 
     entries: list[ModEntryInfo] = get_detailed_mod_list(
-        mods_dir, ignored_folders, force_refresh=force_refresh
+        mods_dir,
+        ignored_folders,
+        force_refresh=force_refresh,
+        include_disabled=include_disabled,
     )
     for entry in entries:
         label: str
@@ -219,20 +237,63 @@ def get_available_mods_with_type(
     return valid_mods
 
 
+def _load_pack_entries(
+    item: Path,
+    *,
+    include_disabled: bool,
+    settings_mgr: SettingsManager,
+) -> tuple[str, list[ModEntryInfo]]:
+    pack_manifest = load_pack_manifest(item)
+    pack_id: str = pack_manifest.id if pack_manifest else item.name
+    pack_name: str = pack_manifest.name if pack_manifest else pack_id
+    pack_disabled: bool = settings_mgr.is_pack_disabled(pack_id)
+
+    if pack_disabled and not include_disabled:
+        return pack_name, []
+
+    sub_entries = _scan_sub_entities_in_pack(item, pack_id, pack_name)
+    visible: list[ModEntryInfo] = []
+    for sub in sub_entries:
+        sub_self_disabled: bool = settings_mgr.is_mod_disabled(sub.mod_id)
+        sub.disabled_by_pack = pack_disabled
+        sub.is_disabled = pack_disabled or sub_self_disabled
+        if include_disabled or not sub.is_disabled:
+            visible.append(sub)
+
+    if not pack_disabled:
+        pack_obj = ModPackRegistry.get_or_load(item)
+        if pack_obj is not None:
+            for sub in sub_entries:
+                if not sub.is_disabled:
+                    pack_obj.entities[sub.mod_id] = (
+                        sub.display_name, sub.entity_type
+                    )
+
+    return pack_name, visible
+
+
 def get_detailed_mod_list(
     mods_dir: Path,
     ignored_folders: set[str] = IGNORED_MOD_FOLDERS,
     *,
     force_refresh: bool = False,
+    include_disabled: bool = False,
+    on_progress: Optional[StartupProgressCallback] = None,
 ) -> list[ModEntryInfo]:
     """
-    Returns a full list of ModEntryInfo for all standalone mods and pack sub-entities.
-    Results are cached in memory per mods_dir until `force_refresh=True` or
-    `invalidate_mod_list_cache()` is called.
+    Returns a full list of ModEntryInfo for standalone mods and pack sub-entities.
+    Disabled mods and modpacks are excluded unless `include_disabled=True`.
     """
-    cache_key: tuple[Path, frozenset[str]] = (
+    settings_mgr: SettingsManager = SettingsManager.get()
+    disabled_key: tuple[tuple[str, ...], tuple[str, ...]] = (
+        tuple(settings_mgr.settings.disabled_mods),
+        tuple(settings_mgr.settings.disabled_packs),
+    )
+    cache_key: _ModListCacheKey = (
         mods_dir.resolve(),
         frozenset(ignored_folders),
+        include_disabled,
+        disabled_key,
     )
     if not force_refresh and cache_key in _MOD_LIST_CACHE:
         return list(_MOD_LIST_CACHE[cache_key])
@@ -241,33 +302,34 @@ def get_detailed_mod_list(
     if not mods_dir.exists():
         return results
 
-    for item in sorted(mods_dir.iterdir(), key=lambda p: p.name.lower()):
+    candidates: list[Path] = [
+        item for item in sorted(mods_dir.iterdir(), key=lambda p: p.name.lower())
         if (
-            not item.is_dir() or
-            item.name.startswith(("_", ".")) or
-            item.name.lower() in ignored_folders
-        ):
-            continue
+            item.is_dir()
+            and not item.name.startswith(("_", "."))
+            and item.name.lower() not in ignored_folders
+        )
+    ]
+    total: int = len(candidates)
 
-        # Case 1: Tier 2 Modpack (Contains pack.json)
+    for idx, item in enumerate(candidates, start=1):
         if (item / "pack.json").exists():
-            pack_manifest = load_pack_manifest(item)
-            pack_id: str = pack_manifest.id if pack_manifest else item.name
-            pack_name: str = pack_manifest.name if pack_manifest else pack_id
-
-            sub_entries = _scan_sub_entities_in_pack(item, pack_id, pack_name)
+            pack_name, sub_entries = _load_pack_entries(
+                item,
+                include_disabled=include_disabled,
+                settings_mgr=settings_mgr,
+            )
             results.extend(sub_entries)
-
-            # Register sub-entities into ModPack registry cache
-            pack_obj = ModPackRegistry.get_or_load(item)
-            if pack_obj is not None:
-                for sub in sub_entries:
-                    pack_obj.entities[sub.mod_id] = (sub.display_name, sub.entity_type)
-
+            if on_progress is not None:
+                on_progress(idx, total, f"Pack: {pack_name}")
             continue
 
-        # Case 2: Tier 1 Standalone Mod (Contains sprite_sheet.png or config.json)
         if (item / "sprite_sheet.png").exists() or (item / "config.json").exists():
+            mod_disabled: bool = settings_mgr.is_mod_disabled(item.name)
+            if mod_disabled and not include_disabled:
+                if on_progress is not None:
+                    on_progress(idx, total, f"Skipped: {item.name}")
+                continue
             meta = _parse_mod_meta(item, EntityType.ENTITY)
             compat = get_mod_compatibility(meta.app_version, meta.config_version)
             results.append(
@@ -284,38 +346,61 @@ def get_detailed_mod_list(
                     config_version=meta.config_version,
                     is_outdated=compat.is_outdated,
                     outdated_reason=compat.reason,
+                    is_disabled=mod_disabled,
+                    disabled_by_pack=False,
                 )
             )
+            if on_progress is not None:
+                on_progress(idx, total, meta.display_name)
+        elif on_progress is not None:
+            on_progress(idx, total, item.name)
 
     _MOD_LIST_CACHE[cache_key] = list(results)
-    try:
-        from .config_io import generate_mods_enum
-        generate_mods_enum(mods_dir, results)
-    except Exception:
-        pass
+    if not include_disabled:
+        try:
+            from .config_io import generate_mods_enum
+            generate_mods_enum(mods_dir, results)
+        except Exception:
+            pass
     return results
 
 
 def get_available_packs(
-    mods_dir: Path, ignored_folders: set[str] = IGNORED_MOD_FOLDERS
+    mods_dir: Path,
+    ignored_folders: set[str] = IGNORED_MOD_FOLDERS,
+    *,
+    include_disabled: bool = False,
 ) -> dict[str, ModPack]:
-    """Returns a dict mapping pack_id -> ModPack for all modpacks found in mods_dir."""
+    """
+    Returns a dict mapping pack_id -> ModPack for all modpacks in `mods_dir`.
+    Disabled packs are skipped unless `include_disabled=True`, in which case a
+    lightweight manifest-only `ModPack` is returned without executing `pack.py`.
+    """
     packs: dict[str, ModPack] = {}
     if not mods_dir.exists():
         return packs
 
+    settings_mgr: SettingsManager = SettingsManager.get()
     for item in mods_dir.iterdir():
         if (
-            not item.is_dir() or
-            item.name.startswith(("_", ".")) or
-            item.name.lower() in ignored_folders
+            not item.is_dir()
+            or item.name.startswith(("_", "."))
+            or item.name.lower() in ignored_folders
+            or not (item / "pack.json").exists()
         ):
             continue
 
-        if (item / "pack.json").exists():
-            pack = ModPackRegistry.get_or_load(item)
-            if pack is not None:
-                packs[pack.id] = pack
+        manifest: Optional[ModPackConfig] = load_pack_manifest(item)
+        if manifest is None:
+            continue
+        if settings_mgr.is_pack_disabled(manifest.id):
+            if include_disabled:
+                packs[manifest.id] = ModPack(manifest=manifest, folder_path=item)
+            continue
+
+        pack = ModPackRegistry.get_or_load(item)
+        if pack is not None:
+            packs[pack.id] = pack
 
     return packs
 

@@ -337,3 +337,16 @@ class EntityManager:
             ModManager.clear_shared_cache()
             QPixmapCache.clear()
             gc.collect()
+
+    def shutdown(self) -> None:
+        """Stops timers, closes overlays/windows, and waits for workers."""
+        if self.timer.isActive():
+            self.timer.stop()
+        if self._stats_overlay is not None:
+            self._stats_overlay.close()
+            self._stats_overlay = None
+        self.ui_manager.close_all()
+        for world in list(self.active_worlds):
+            world.close()
+        self.active_worlds.clear()
+        QThreadPool.globalInstance().waitForDone(1000)

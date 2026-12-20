@@ -15,6 +15,13 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 
 from ..api.modpack import ModPackConfig
 from .behavior_loader import register_api_aliases
+from .script_imports import (
+    ensure_package_chain,
+    load_mods_enum_module,
+    resolve_relative_script_path,
+    sanitize_module_ident,
+    scoped_script_import_context,
+)
 
 if TYPE_CHECKING:
     from ..entity import BaseEntity
@@ -214,10 +221,11 @@ def get_pack_script_path(pack_dir: Path) -> Path:
     """Returns the resolved path to a modpack's controller script (default `pack.py`)."""
     manifest: Optional[ModPackConfig] = load_pack_manifest(pack_dir)
     raw_name: str = (
-        manifest.shared_script if manifest is not None and manifest.shared_script else "pack.py"
+        manifest.shared_script
+        if manifest is not None and manifest.shared_script
+        else "pack.py"
     )
-    safe_name: str = Path(raw_name).name or "pack.py"
-    return pack_dir / safe_name
+    return resolve_relative_script_path(pack_dir, raw_name, "pack.py")
 
 
 def has_pack_script(pack_dir: Path) -> bool:
@@ -301,74 +309,121 @@ def remove_pack_script(pack_dir: Path) -> PackScriptResult:
         )
 
 
+def _instantiate_pack_controller(
+    module: ModuleType, manifest: ModPackConfig
+) -> Optional[BaseModPack]:
+    target_base_name: str = "BaseModPack"
+    for _, obj in inspect.getmembers(module, inspect.isclass):
+        mro_names: list[str] = [base.__name__ for base in inspect.getmro(obj)]
+        if target_base_name not in mro_names or obj.__name__ == target_base_name:
+            continue
+        pack_cls = cast(type["BaseModPack"], obj)
+        instance: BaseModPack
+        try:
+            instance = pack_cls(pack_info=manifest)
+        except TypeError:
+            instance = pack_cls()
+        instance.pack_info = manifest
+        instance.on_pack_loaded()
+        return instance
+    return None
+
+
+def _register_pack_aliases(
+    pack_dir: Path,
+    manifest: ModPackConfig,
+    script_stem: str,
+    module: ModuleType,
+    registered_names: list[str],
+) -> None:
+    for pkg_name in (pack_dir.name, manifest.id):
+        if not pkg_name or not pkg_name.isidentifier():
+            continue
+        pkg_mod: Optional[ModuleType] = sys.modules.get(pkg_name)
+        if pkg_mod is None:
+            pkg_mod = ModuleType(pkg_name)
+            pkg_mod.__path__ = [str(pack_dir)]
+            sys.modules[pkg_name] = pkg_mod
+            if pkg_name not in registered_names:
+                registered_names.append(pkg_name)
+        setattr(pkg_mod, script_stem, module)
+
+        qualified_name: str = f"{pkg_name}.{script_stem}"
+        sys.modules[qualified_name] = module
+        if qualified_name not in registered_names:
+            registered_names.append(qualified_name)
+
+
 def load_pack_script(
     manifest: ModPackConfig, pack_dir: Path
 ) -> LoadedPackScript:
     """
     Dynamically loads `pack.py` (or `manifest.shared_script`), registers it in
     `sys.modules` so sub-mods share the same live module/globals, and instantiates
-    any `BaseModPack` subclass found inside it.
+    any `BaseModPack` subclass found inside it. Supports helper modules/subfolders.
     """
-    script_name: str = manifest.shared_script or "pack.py"
-    script_path: Path = pack_dir / script_name
-    if not script_path.exists():
+    raw_script: str = manifest.shared_script or "pack.py"
+    script_path: Path = resolve_relative_script_path(pack_dir, raw_script, "pack.py")
+    if not script_path.is_file():
         return LoadedPackScript()
 
     registered_names: list[str] = []
     try:
         register_api_aliases()
 
-        module_name: str = f"modpack_controller_{manifest.id}"
-        spec = importlib.util.spec_from_file_location(module_name, str(script_path))
+        root_pkg: str = f"_pyt_pack_{sanitize_module_ident(manifest.id)}"
+        module_name: str = ensure_package_chain(
+            root_pkg, pack_dir, script_path, registered_names
+        )
+        search_locs: Optional[list[str]] = (
+            [str(script_path.parent)] if script_path.name == "__init__.py" else None
+        )
+        spec = importlib.util.spec_from_file_location(
+            module_name,
+            str(script_path),
+            submodule_search_locations=search_locs,
+        )
         if spec is None or spec.loader is None:
-            return LoadedPackScript()
+            return LoadedPackScript(registered_names=registered_names)
 
         module: ModuleType = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = module
-        registered_names.append(module_name)
+        if module_name not in registered_names:
+            registered_names.append(module_name)
 
-        script_stem: str = script_path.stem or "pack"
-        for pkg_name in (pack_dir.name, manifest.id):
-            if not pkg_name or not pkg_name.isidentifier():
-                continue
-            pkg_mod: Optional[ModuleType] = sys.modules.get(pkg_name)
-            if pkg_mod is None:
-                pkg_mod = ModuleType(pkg_name)
-                pkg_mod.__path__ = [str(pack_dir)]
-                sys.modules[pkg_name] = pkg_mod
-                if pkg_name not in registered_names:
-                    registered_names.append(pkg_name)
-            setattr(pkg_mod, script_stem, module)
+        script_stem: str = (
+            script_path.parent.name
+            if script_path.name == "__init__.py"
+            else (script_path.stem or "pack")
+        )
+        _register_pack_aliases(
+            pack_dir, manifest, script_stem, module, registered_names
+        )
 
-            qualified_name: str = f"{pkg_name}.{script_stem}"
-            sys.modules[qualified_name] = module
-            if qualified_name not in registered_names:
-                registered_names.append(qualified_name)
+        extras: dict[str, ModuleType] = {}
+        mods_mod = load_mods_enum_module(pack_dir.parent)
+        if mods_mod is not None:
+            extras["mods"] = mods_mod
 
-        spec.loader.exec_module(module)
+        search_dirs: list[Path] = [script_path.parent, pack_dir]
+        with scoped_script_import_context(
+            search_dirs, owned_roots=[pack_dir], extra_modules=extras
+        ) as newly_owned:
+            spec.loader.exec_module(module)
 
-        target_base_name: str = "BaseModPack"
-        for _, obj in inspect.getmembers(module, inspect.isclass):
-            mro_names: list[str] = [base.__name__ for base in inspect.getmro(obj)]
-            if target_base_name in mro_names and obj.__name__ != target_base_name:
-                pack_cls = cast(type["BaseModPack"], obj)
-                instance: BaseModPack
-                try:
-                    instance = pack_cls(pack_info=manifest)
-                except TypeError:
-                    instance = pack_cls()
-                instance.pack_info = manifest
-                instance.on_pack_loaded()
-                return LoadedPackScript(
-                    controller=instance,
-                    module=module,
-                    registered_names=registered_names,
-                )
+        for owned_name in newly_owned:
+            if owned_name not in registered_names:
+                registered_names.append(owned_name)
 
-        return LoadedPackScript(module=module, registered_names=registered_names)
+        controller = _instantiate_pack_controller(module, manifest)
+        return LoadedPackScript(
+            controller=controller,
+            module=module,
+            registered_names=registered_names,
+        )
 
     except Exception as e:
-        print(f"Failed to load pack script {script_name} for pack '{manifest.id}': {e}")
+        print(f"Failed to load pack script {raw_script} for pack '{manifest.id}': {e}")
 
     return LoadedPackScript(registered_names=registered_names)
 
@@ -433,6 +488,16 @@ class ModPackRegistry:
     def get_pack(cls, pack_id: str) -> Optional[ModPack]:
         """Retrieves a cached ModPack by id if loaded."""
         return cls._active_packs.get(pack_id)
+
+    @classmethod
+    def get_loaded_pack_ids(cls) -> set[str]:
+        """Returns the IDs of all currently loaded ModPack runtime instances."""
+        return set(cls._active_packs.keys())
+
+    @classmethod
+    def is_pack_loaded(cls, pack_id: str) -> bool:
+        """Returns True if the given pack ID has a loaded runtime instance."""
+        return pack_id in cls._active_packs
 
     @classmethod
     def get_all_packs(cls) -> dict[str, ModPack]:
