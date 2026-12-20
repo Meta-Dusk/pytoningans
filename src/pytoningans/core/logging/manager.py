@@ -8,8 +8,8 @@ from datetime import datetime
 
 from PySide6.QtCore import QObject, QtMsgType, Signal, qInstallMessageHandler
 
-from pytoningans.utils.paths import get_logs_directory
-from .types import LogLevel, LogRecord
+from ...utils.paths import get_logs_directory
+from .types import LogLevel, LogRecord, LogsStorageStats
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QMessageLogContext
@@ -137,6 +137,7 @@ class LogManager(QObject):
         self._installed: bool = False
         self._in_emit: bool = False
         self._file_logging_enabled: bool = False
+        self._max_log_files: int = _MAX_SESSION_LOGS
         self._logs_dir: Optional[Path] = None
         self._session_log_path: Optional[Path] = None
         self._latest_log_path: Optional[Path] = None
@@ -168,14 +169,20 @@ class LogManager(QObject):
     def file_logging_enabled(self) -> bool:
         return self._file_logging_enabled
 
+    @property
+    def max_log_files(self) -> int:
+        return self._max_log_files
+
     def install(
         self,
         *,
         enable_file_logging: bool = True,
+        max_log_files: int = _MAX_SESSION_LOGS,
         logs_dir: Optional[Path] = None,
     ) -> None:
         """Installs stdout/stderr tees, Qt message routing, and crash logging."""
         with self._lock:
+            self._max_log_files = max(1, min(100, int(max_log_files)))
             if not self._installed:
                 self._orig_stdout = sys.stdout
                 self._orig_stderr = sys.stderr
@@ -258,15 +265,118 @@ class LogManager(QObject):
         self._session_fh = None
         self._latest_fh = None
 
-    @staticmethod
-    def _prune_old_logs(target_dir: Path) -> None:
+    def set_max_log_files(
+        self, limit: int, *, logs_dir: Optional[Path] = None
+    ) -> None:
+        """Updates max kept session logs and immediately prunes excess archives."""
+        with self._lock:
+            self._max_log_files = max(1, min(100, int(limit)))
+            target_dir = logs_dir or self._logs_dir or get_logs_directory()
+            if target_dir.is_dir():
+                self._prune_old_logs(target_dir)
+
+    def get_logs_storage_stats(
+        self, logs_dir: Optional[Path] = None
+    ) -> LogsStorageStats:
+        """Counts files and byte sizes separately for session and crash logs."""
+        target_dir = logs_dir or self._logs_dir or get_logs_directory()
+        if not target_dir.is_dir():
+            return LogsStorageStats(
+                session_count=0, session_bytes=0, crash_count=0, crash_bytes=0
+            )
+        session_count: int = 0
+        session_bytes: int = 0
+        crash_count: int = 0
+        crash_bytes: int = 0
+        for entry in target_dir.iterdir():
+            if not entry.is_file():
+                continue
+            try:
+                size: int = entry.stat().st_size
+            except OSError:
+                continue
+            if entry.name.startswith("crash_") and entry.suffix == ".log":
+                crash_count += 1
+                crash_bytes += size
+            elif (
+                entry.name == "latest.log"
+                or (
+                    entry.name.startswith("pytoningans_") and
+                    entry.suffix == ".log"
+                )
+            ):
+                session_count += 1
+                session_bytes += size
+        return LogsStorageStats(
+            session_count=session_count,
+            session_bytes=session_bytes,
+            crash_count=crash_count,
+            crash_bytes=crash_bytes,
+        )
+
+    def clear_session_logs(self, logs_dir: Optional[Path] = None) -> int:
+        """Deletes session and `latest.log` files, preserving crash logs."""
+        with self._lock:
+            target_dir = logs_dir or self._logs_dir or get_logs_directory()
+            if not target_dir.is_dir():
+                return 0
+            self._close_log_files()
+            removed: int = 0
+            for entry in list(target_dir.iterdir()):
+                if not entry.is_file():
+                    continue
+                is_session: bool = entry.name == "latest.log" or (
+                    entry.name.startswith("pytoningans_") and
+                    entry.suffix == ".log"
+                )
+                if not is_session:
+                    continue
+                try:
+                    entry.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    pass
+            if self._file_logging_enabled and logs_dir is None:
+                self._open_log_files()
+            elif self._file_logging_enabled and target_dir == self._logs_dir:
+                self._open_log_files()
+            return removed
+
+    def clear_crash_logs(self, logs_dir: Optional[Path] = None) -> int:
+        """Deletes `crash_*.log` files while preserving session logs."""
+        with self._lock:
+            target_dir: Path = logs_dir or self._logs_dir or get_logs_directory()
+            if not target_dir.is_dir():
+                return 0
+            removed: int = 0
+            for entry in list(target_dir.glob("crash_*.log")):
+                if not entry.is_file():
+                    continue
+                try:
+                    entry.unlink(missing_ok=True)
+                    removed += 1
+                except OSError:
+                    pass
+            return removed
+
+    def _prune_old_logs(self, target_dir: Path) -> None:
         try:
+            active_resolved: Optional[Path] = (
+                self._session_log_path.resolve()
+                if self._session_log_path is not None
+                else None
+            )
             archives: list[Path] = sorted(
                 target_dir.glob("pytoningans_*.log"),
                 key=lambda p: p.stat().st_mtime,
                 reverse=True,
             )
-            for old_file in archives[_MAX_SESSION_LOGS:]:
+            for old_file in archives[self._max_log_files:]:
+                if (
+                    active_resolved is not None and
+                    old_file.resolve() == active_resolved
+                ):
+                    continue
                 try:
                     old_file.unlink(missing_ok=True)
                 except OSError:
@@ -405,9 +515,16 @@ class LogManager(QObject):
 
 
 def install_logging(
-    *, enable_file_logging: bool = True, logs_dir: Optional[Path] = None
+    *,
+    enable_file_logging: bool = True,
+    max_log_files: int = _MAX_SESSION_LOGS,
+    logs_dir: Optional[Path] = None,
 ) -> LogManager:
     """Convenience helper to install and return the global LogManager."""
     manager = LogManager.get()
-    manager.install(enable_file_logging=enable_file_logging, logs_dir=logs_dir)
+    manager.install(
+        enable_file_logging=enable_file_logging,
+        max_log_files=max_log_files,
+        logs_dir=logs_dir,
+    )
     return manager

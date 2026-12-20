@@ -41,6 +41,24 @@ type OptionalArgCompleter = Optional[Callable[[list[str]], list[str]]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LogsStorageStats:
+    """File counts and byte totals for session and crash logs on disk."""
+
+    session_count: int
+    session_bytes: int
+    crash_count: int
+    crash_bytes: int
+
+    @property
+    def total_count(self) -> int:
+        return self.session_count + self.crash_count
+
+    @property
+    def total_bytes(self) -> int:
+        return self.session_bytes + self.crash_bytes
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class CommandSpec:
     """Definition of a command registered in the Developer Console."""
 

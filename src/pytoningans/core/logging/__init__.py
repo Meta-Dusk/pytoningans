@@ -7,6 +7,7 @@ from .types import (
     LogLevel,
     LogListener,
     LogRecord,
+    LogsStorageStats,
     OptionalArgCompleter,
 )
 
@@ -19,6 +20,7 @@ __all__ = [
     "LogListener",
     "LogManager",
     "LogRecord",
+    "LogsStorageStats",
     "OptionalArgCompleter",
     "build_default_command_registry",
     "install_logging",

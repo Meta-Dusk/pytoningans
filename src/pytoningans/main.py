@@ -58,13 +58,17 @@ def main() -> None:
 
     settings_manager: SettingsManager = SettingsManager.get()
     log_manager: LogManager = install_logging(
-        enable_file_logging=settings_manager.settings.enable_file_logging
+        enable_file_logging=settings_manager.settings.enable_file_logging,
+        max_log_files=settings_manager.settings.max_log_files,
     )
-    settings_manager.settings_changed.connect(
-        lambda: log_manager.set_file_logging_enabled(
+
+    def _sync_log_settings() -> None:
+        log_manager.set_file_logging_enabled(
             settings_manager.settings.enable_file_logging
         )
-    )
+        log_manager.set_max_log_files(settings_manager.settings.max_log_files)
+
+    settings_manager.settings_changed.connect(_sync_log_settings)
     app.aboutToQuit.connect(log_manager.shutdown)
     log_manager.log(
         LogLevel.SYSTEM,

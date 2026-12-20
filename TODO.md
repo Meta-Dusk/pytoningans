@@ -56,9 +56,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Add setting for limiting the amount of log files created (or just add an indicator for total size, and add an option for clearing it).
 - [P2] Finish the Christmas Modpack
-- [P4] Improve the Mod Inspector Window, and make it more modern, while keeping a minimal look. A good reference would be like VSCode, and don't forget to update it to support the multi-folder mod/pack structure feature.
 
 ## Mod Editor Improvements
 

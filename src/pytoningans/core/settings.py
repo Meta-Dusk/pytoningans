@@ -40,6 +40,7 @@ class AppSettings:
     spawn_area_mode: str = "screen"
     enable_debug_mode: bool = False
     enable_file_logging: bool = True
+    max_log_files: int = 10
     show_fps: bool = False
     mod_catalog_sort_by: str = "name"
     mod_catalog_sort_ascending: bool = True
@@ -92,6 +93,7 @@ class SettingsManager(QObject):
                 spawn_area_mode=data.get("spawn_area_mode", "screen"),
                 enable_debug_mode=data.get("enable_debug_mode", False),
                 enable_file_logging=data.get("enable_file_logging", True),
+                max_log_files=self._clamp_max_log_files(data.get("max_log_files", 10)),
                 show_fps=data.get("show_fps", False),
                 mod_catalog_sort_by=data.get("mod_catalog_sort_by", "name"),
                 mod_catalog_sort_ascending=data.get("mod_catalog_sort_ascending", True),
@@ -115,6 +117,14 @@ class SettingsManager(QObject):
             path.write_text(json.dumps(asdict(self.settings), indent=2), encoding="utf-8")
         except Exception as e:
             print(f"Warning: Failed to save settings to {path}: {e}")
+
+    @staticmethod
+    def _clamp_max_log_files(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 10
+        return max(1, min(100, value))
 
     @staticmethod
     def _normalize_id_list(raw: Any) -> list[str]:
@@ -189,6 +199,7 @@ class SettingsManager(QObject):
         spawn_area_mode: Optional[str] = None,
         enable_debug_mode: Optional[bool] = None,
         enable_file_logging: Optional[bool] = None,
+        max_log_files: Optional[int] = None,
         show_fps: Optional[bool] = None,
         mod_catalog_sort_by: Optional[str] = None,
         mod_catalog_sort_ascending: Optional[bool] = None,
@@ -281,6 +292,11 @@ class SettingsManager(QObject):
         ):
             self.settings.enable_file_logging = enable_file_logging
             changed = True
+        if max_log_files is not None:
+            clamped_logs: int = self._clamp_max_log_files(max_log_files)
+            if self.settings.max_log_files != clamped_logs:
+                self.settings.max_log_files = clamped_logs
+                changed = True
         if show_fps is not None and self.settings.show_fps != show_fps:
             self.settings.show_fps = show_fps
             changed = True

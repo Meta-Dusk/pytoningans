@@ -14,16 +14,19 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
+from pytoningans.core.logging import LogManager
 from pytoningans.core.mod_manager import get_local_api_version, sync_mods_api
 from pytoningans.core.settings import SettingsManager
 from ...mod_browser.async_workers import AdminCheckWorker, StoragePurgeWorker
 from ...mod_browser.client import ModBrowserClient
 from ...mod_browser.supabase_client import SupabaseClient
 from pytoningans.utils import (
+    formatted_size,
     get_app_version,
     get_base_path,
     get_logs_directory,
@@ -130,6 +133,44 @@ class DeveloperTab(BaseSettingsTab):
         )
         self.file_logging_cb.toggled.connect(self._notify_values_changed)
         dev_layout.addWidget(self.file_logging_cb)
+
+        log_limit_row = QHBoxLayout()
+        log_limit_row.setSpacing(8)
+        log_limit_lbl = QLabel("Max Kept Session Logs:")
+        log_limit_row.addWidget(log_limit_lbl)
+
+        self.max_log_files_spin = QSpinBox()
+        self.max_log_files_spin.setRange(1, 100)
+        self.max_log_files_spin.setSuffix(" files")
+        self.max_log_files_spin.setToolTip(
+            "Maximum number of archived session log files kept on disk."
+        )
+        self.max_log_files_spin.valueChanged.connect(self._on_max_log_files_changed)
+        log_limit_row.addWidget(self.max_log_files_spin)
+        log_limit_row.addStretch()
+        dev_layout.addLayout(log_limit_row)
+
+        self.logs_storage_lbl = QLabel("Logs: 0 files (0 B)")
+        self.logs_storage_lbl.setObjectName("HelperText")
+        self.logs_storage_lbl.setWordWrap(True)
+        dev_layout.addWidget(self.logs_storage_lbl)
+
+        log_clear_row = QHBoxLayout()
+        log_clear_row.setSpacing(8)
+        self.clear_session_logs_btn = QPushButton("Clear Session Logs")
+        self.clear_session_logs_btn.setToolTip(
+            "Deletes archived session logs and resets latest.log (keeps crash logs)."
+        )
+        self.clear_session_logs_btn.clicked.connect(self._on_clear_session_logs)
+        log_clear_row.addWidget(self.clear_session_logs_btn)
+
+        self.clear_crash_logs_btn = QPushButton("Clear Crash Logs")
+        self.clear_crash_logs_btn.setToolTip(
+            "Deletes saved crash_*.log files (keeps session logs)."
+        )
+        self.clear_crash_logs_btn.clicked.connect(self._on_clear_crash_logs)
+        log_clear_row.addWidget(self.clear_crash_logs_btn)
+        dev_layout.addLayout(log_clear_row)
 
         self.open_console_btn = QPushButton("Open Developer Console")
         self.open_console_btn.setToolTip(
@@ -251,6 +292,8 @@ class DeveloperTab(BaseSettingsTab):
         self.dev_actions_box.setEnabled(settings.enable_debug_mode)
         self.show_fps_cb.setChecked(settings.show_fps)
         self.file_logging_cb.setChecked(settings.enable_file_logging)
+        self.max_log_files_spin.setValue(settings.max_log_files)
+        self._refresh_logs_storage_label()
         self._refresh_api_version_label()
         self._check_admin_access()
         self._is_loading = False
@@ -259,8 +302,62 @@ class DeveloperTab(BaseSettingsTab):
         return {
             "enable_debug_mode": self.debug_mode_cb.isChecked(),
             "enable_file_logging": self.file_logging_cb.isChecked(),
+            "max_log_files": self.max_log_files_spin.value(),
             "show_fps": self.show_fps_cb.isChecked(),
         }
+
+    def _on_max_log_files_changed(self, _value: int) -> None:
+        self._notify_values_changed()
+        self._refresh_logs_storage_label()
+
+    def _refresh_logs_storage_label(self) -> None:
+        stats = LogManager.get().get_logs_storage_stats()
+        sess_size: str = formatted_size(stats.session_bytes)
+        crash_size: str = formatted_size(stats.crash_bytes)
+        self.logs_storage_lbl.setText(
+            f"Logs: {stats.session_count} session ({sess_size}) "
+            f"| {stats.crash_count} crash ({crash_size})"
+        )
+        self.clear_session_logs_btn.setEnabled(stats.session_count > 0)
+        self.clear_crash_logs_btn.setEnabled(stats.crash_count > 0)
+
+    def _on_clear_session_logs(self) -> None:
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Clear Session Logs",
+            "Delete all archived session logs and reset latest.log?\n"
+            "Crash logs will be kept.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        removed: int = LogManager.get().clear_session_logs()
+        self._refresh_logs_storage_label()
+        QMessageBox.information(
+            self,
+            "Session Logs Cleared",
+            f"Deleted {removed} session log {'file' if removed == 1 else 'files'}.",
+        )
+
+    def _on_clear_crash_logs(self) -> None:
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Clear Crash Logs",
+            "Delete all saved crash_*.log files?\n"
+            "Session logs will be kept.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        removed: int = LogManager.get().clear_crash_logs()
+        self._refresh_logs_storage_label()
+        QMessageBox.information(
+            self,
+            "Crash Logs Cleared",
+            f"Deleted {removed} crash log {'file' if removed == 1 else 'files'}.",
+        )
 
     def _on_debug_mode_toggled(self, checked: bool) -> None:
         self.dev_actions_box.setEnabled(checked)
