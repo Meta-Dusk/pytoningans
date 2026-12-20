@@ -12,6 +12,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
@@ -102,6 +103,19 @@ class ModPickerPopup(QDialog):
         preview_hdr.setObjectName("SectionHeader")
         preview_layout.addWidget(preview_hdr)
 
+        preview_scroll = QScrollArea()
+        preview_scroll.setObjectName("TransparentScrollArea")
+        preview_scroll.setWidgetResizable(True)
+        preview_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        preview_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        preview_scroll.viewport().setObjectName("TransparentScrollContent")
+
+        preview_inner = QWidget()
+        preview_inner.setObjectName("TransparentScrollContent")
+        preview_inner_layout = QVBoxLayout(preview_inner)
+        preview_inner_layout.setContentsMargins(0, 0, 4, 0)
+        preview_inner_layout.setSpacing(8)
+
         self.preview_thumb = QLabel("No Preview")
         self.preview_thumb.setFixedSize(112, 112)
         self.preview_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -109,43 +123,51 @@ class ModPickerPopup(QDialog):
             "background-color: #181825; border: 1px solid #313244; "
             "border-radius: 6px; color: #6c7086;"
         )
-        preview_layout.addWidget(
+        preview_inner_layout.addWidget(
             self.preview_thumb, alignment=Qt.AlignmentFlag.AlignCenter
         )
 
         self.preview_name_lbl = QLabel("No mod selected")
+        self.preview_name_lbl.setMinimumWidth(0)
         self.preview_name_lbl.setWordWrap(True)
         self.preview_name_lbl.setStyleSheet("font-weight: bold; font-size: 13px;")
-        preview_layout.addWidget(self.preview_name_lbl)
+        preview_inner_layout.addWidget(self.preview_name_lbl)
 
         self.preview_meta_lbl = QLabel("")
+        self.preview_meta_lbl.setMinimumWidth(0)
         self.preview_meta_lbl.setObjectName("HelperText")
         self.preview_meta_lbl.setWordWrap(True)
-        preview_layout.addWidget(self.preview_meta_lbl)
+        preview_inner_layout.addWidget(self.preview_meta_lbl)
 
         self.preview_desc_lbl = QLabel("")
+        self.preview_desc_lbl.setMinimumWidth(0)
         self.preview_desc_lbl.setObjectName("HelperText")
         self.preview_desc_lbl.setWordWrap(True)
         self.preview_desc_lbl.hide()
-        preview_layout.addWidget(self.preview_desc_lbl)
+        preview_inner_layout.addWidget(self.preview_desc_lbl)
 
         self.preview_tags_lbl = QLabel("")
+        self.preview_tags_lbl.setMinimumWidth(0)
         self.preview_tags_lbl.setObjectName("HelperText")
         self.preview_tags_lbl.setWordWrap(True)
-        preview_layout.addWidget(self.preview_tags_lbl)
+        preview_inner_layout.addWidget(self.preview_tags_lbl)
 
         self.preview_warning_lbl = IconLabel(
             "", icon_name=UiIcon.WARNING, icon_size=14, icon_color="#fbbf24"
         )
+        self.preview_warning_lbl.setMinimumWidth(0)
         self.preview_warning_lbl.setWordWrap(True)
         self.preview_warning_lbl.setStyleSheet(
-            "color: #fbbf24; background-color: rgba(217, 119, 6, 36); "
-            "border: 1px solid #d97706; border-radius: 4px; padding: 4px 6px;"
+            "IconLabel { background-color: rgba(217, 119, 6, 36); "
+            "border: 1px solid #d97706; border-radius: 4px; padding: 4px 6px; }"
         )
+        self.preview_warning_lbl.set_text_style("color: #fbbf24;")
         self.preview_warning_lbl.hide()
-        preview_layout.addWidget(self.preview_warning_lbl)
+        preview_inner_layout.addWidget(self.preview_warning_lbl)
 
-        preview_layout.addStretch()
+        preview_inner_layout.addStretch()
+        preview_scroll.setWidget(preview_inner)
+        preview_layout.addWidget(preview_scroll, stretch=1)
 
         self.select_btn = QPushButton("Select Mod")
         self.select_btn.setObjectName("PrimaryBtn")

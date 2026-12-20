@@ -276,10 +276,12 @@ class ProfileTab(BaseSettingsTab):
             )
             dev_badge.setToolTip("Recognized PyToNingans Core Developer and Maintainer")
             dev_badge.setStyleSheet("""
-                background-color: rgba(203, 166, 247, 0.25);
-                border: 1px solid #cba6f7;
-                border-radius: 4px;
-                padding: 2px 6px;
+                IconLabel {
+                    background-color: rgba(203, 166, 247, 0.25);
+                    border: 1px solid #cba6f7;
+                    border-radius: 4px;
+                    padding: 2px 6px;
+                }
             """)
             dev_badge.set_text_style("color: #cba6f7; font-size: 10px; font-weight: bold;")
             self.badges_layout.addWidget(dev_badge)
@@ -294,10 +296,12 @@ class ProfileTab(BaseSettingsTab):
             )
             verified_badge.setToolTip("Authenticated community mod creator via OAuth")
             verified_badge.setStyleSheet("""
-                background-color: rgba(137, 220, 235, 0.2);
-                border: 1px solid #89dceb;
-                border-radius: 4px;
-                padding: 2px 6px;
+                IconLabel {
+                    background-color: rgba(137, 220, 235, 0.2);
+                    border: 1px solid #89dceb;
+                    border-radius: 4px;
+                    padding: 2px 6px;
+                }
             """)
             verified_badge.set_text_style("color: #89dceb; font-size: 10px; font-weight: bold;")
             self.badges_layout.addWidget(verified_badge)
@@ -311,10 +315,12 @@ class ProfileTab(BaseSettingsTab):
                 spacing=4,
             )
             off_badge.setStyleSheet("""
-                background-color: rgba(108, 112, 134, 0.2);
-                border: 1px solid #6c7086;
-                border-radius: 4px;
-                padding: 2px 6px;
+                IconLabel {
+                    background-color: rgba(108, 112, 134, 0.2);
+                    border: 1px solid #6c7086;
+                    border-radius: 4px;
+                    padding: 2px 6px;
+                }
             """)
             off_badge.set_text_style("color: #a6adc8; font-size: 10px;")
             self.badges_layout.addWidget(off_badge)

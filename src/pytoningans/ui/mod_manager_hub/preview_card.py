@@ -42,9 +42,11 @@ class ModPreviewCard(QFrame):
         text_col.setContentsMargins(0, 0, 0, 0)
         text_col.setSpacing(2)
         self.name_lbl = QLabel("No selection")
+        self.name_lbl.setMinimumWidth(0)
         self.name_lbl.setWordWrap(True)
         self.name_lbl.setStyleSheet("font-weight: bold;")
         self.meta_lbl = QLabel("")
+        self.meta_lbl.setMinimumWidth(0)
         self.meta_lbl.setObjectName("HelperText")
         self.meta_lbl.setWordWrap(True)
         text_col.addWidget(self.name_lbl)
@@ -55,12 +57,14 @@ class ModPreviewCard(QFrame):
         self.warning_lbl = IconLabel(
             "", icon_name=UiIcon.WARNING, icon_size=13, icon_color="#fbbf24"
         )
+        self.warning_lbl.setMinimumWidth(0)
         self.warning_lbl.setWordWrap(True)
         self.warning_lbl.set_text_style("color: #fbbf24;")
         self.warning_lbl.hide()
         prev_layout.addWidget(self.warning_lbl)
 
         self.detail_lbl = QLabel("")
+        self.detail_lbl.setMinimumWidth(0)
         self.detail_lbl.setObjectName("HelperText")
         self.detail_lbl.setWordWrap(True)
         self.detail_lbl.hide()
@@ -77,16 +81,20 @@ class ModPreviewCard(QFrame):
     def _set_warning(self, message: str) -> None:
         if not message:
             self.warning_lbl.hide()
+            self.updateGeometry()
             return
         self.warning_lbl.setText(message)
         self.warning_lbl.show()
+        self.updateGeometry()
 
     def _set_details(self, lines: list[str]) -> None:
         if not lines:
             self.detail_lbl.hide()
+            self.updateGeometry()
             return
         self.detail_lbl.setText("\n".join(lines))
         self.detail_lbl.show()
+        self.updateGeometry()
 
     def show_empty(self) -> None:
         """Resets the preview card to its empty state."""

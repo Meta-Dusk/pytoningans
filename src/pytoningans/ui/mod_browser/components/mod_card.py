@@ -207,10 +207,12 @@ class ModCardWidget(QFrame):
             )
             dev_badge.setToolTip("Official PyToNingans Core Developer")
             dev_badge.setStyleSheet("""
-                background-color: rgba(203, 166, 247, 0.25);
-                border: 1px solid #cba6f7;
-                border-radius: 3px;
-                padding: 1px 5px;
+                IconLabel {
+                    background-color: rgba(203, 166, 247, 0.25);
+                    border: 1px solid #cba6f7;
+                    border-radius: 3px;
+                    padding: 1px 5px;
+                }
             """)
             dev_badge.set_text_style("color: #cba6f7; font-size: 10px; font-weight: bold;")
             sub_layout.addWidget(dev_badge)
@@ -222,10 +224,12 @@ class ModCardWidget(QFrame):
             )
             verified_badge.setToolTip("Verified Community Creator")
             verified_badge.setStyleSheet("""
-                background-color: rgba(137, 220, 235, 0.2);
-                border: 1px solid #89dceb;
-                border-radius: 3px;
-                padding: 1px 5px;
+                IconLabel {
+                    background-color: rgba(137, 220, 235, 0.2);
+                    border: 1px solid #89dceb;
+                    border-radius: 3px;
+                    padding: 1px 5px;
+                }
             """)
             verified_badge.set_text_style("color: #89dceb; font-size: 10px; font-weight: bold;")
             sub_layout.addWidget(verified_badge)

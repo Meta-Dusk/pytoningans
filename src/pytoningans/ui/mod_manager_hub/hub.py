@@ -4,7 +4,9 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+)
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
@@ -69,9 +71,9 @@ class ModManagerHub(QWidget):
 
     def _build_right_panel(self) -> QWidget:
         right_panel = QWidget()
-        right_panel.setFixedWidth(240)
+        right_panel.setObjectName("TransparentScrollContent")
         btn_layout = QVBoxLayout(right_panel)
-        btn_layout.setContentsMargins(0, 0, 0, 0)
+        btn_layout.setContentsMargins(0, 0, 4, 0)
         btn_layout.setSpacing(8)
 
         self.preview_card = ModPreviewCard(right_panel)
@@ -131,7 +133,16 @@ class ModManagerHub(QWidget):
         btn_layout.addWidget(context_hint)
 
         btn_layout.addStretch()
-        return right_panel
+
+        scroll_area = QScrollArea()
+        scroll_area.setObjectName("TransparentScrollArea")
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        scroll_area.viewport().setObjectName("TransparentScrollContent")
+        scroll_area.setFixedWidth(256)
+        scroll_area.setWidget(right_panel)
+        return scroll_area
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)

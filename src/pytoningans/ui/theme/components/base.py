@@ -83,6 +83,20 @@ QLabel {{
     border: none;
 }}
 
+IconLabel {{
+    background: transparent;
+    border: none;
+}}
+
+QScrollArea#TransparentScrollArea {{
+    background: transparent;
+    border: none;
+}}
+
+QWidget#TransparentScrollContent {{
+    background: transparent;
+}}
+
 QLabel#HelperText {{
     color: {p.helper_text};
     font-style: italic;

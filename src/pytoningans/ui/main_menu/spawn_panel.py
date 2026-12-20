@@ -120,9 +120,10 @@ class SpawnPanel(QWidget):
         )
         self.outdated_warning_lbl.setWordWrap(True)
         self.outdated_warning_lbl.setStyleSheet(
-            "color: #fbbf24; background-color: rgba(217, 119, 6, 36); "
-            "border: 1px solid #d97706; border-radius: 4px; padding: 4px 8px;"
+            "IconLabel { background-color: rgba(217, 119, 6, 36); "
+            "border: 1px solid #d97706; border-radius: 4px; padding: 4px 8px; }"
         )
+        self.outdated_warning_lbl.set_text_style("color: #fbbf24;")
         self.outdated_warning_lbl.hide()
         layout.addWidget(self.outdated_warning_lbl)
 
