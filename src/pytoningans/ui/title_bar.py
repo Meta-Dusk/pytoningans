@@ -2,11 +2,14 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING
 
-from PySide6.QtWidgets import QWidget, QHBoxLayout, QLabel, QPushButton, QStyle, QStyleOption
+from PySide6.QtWidgets import (
+    QWidget, QHBoxLayout, QLabel, QPushButton, QStyle, QStyleOption
+)
 from PySide6.QtCore import Qt, QPoint, QEvent, QObject
 from PySide6.QtGui import QPainter
 
 from ..utils import get_app_version
+from .theme import UiIcon, apply_button_icon, get_active_palette
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QMouseEvent, QPaintEvent
@@ -45,25 +48,29 @@ class CustomTitleBar(QWidget):
         
         layout.addStretch()
         
+        icon_color: str = get_active_palette().titlebar_btn_color
         self.minimize_btn: Optional[QPushButton] = None
         if self._can_minimize:
-            self.minimize_btn = QPushButton("-")
+            self.minimize_btn = QPushButton("")
             self.minimize_btn.setFixedSize(32, 32)
             self.minimize_btn.setObjectName("TitleBarBtn")
+            apply_button_icon(self.minimize_btn, UiIcon.WIN_MINIMIZE, size=12, color=icon_color)
             self.minimize_btn.clicked.connect(self.parent_window.showMinimized)
             layout.addWidget(self.minimize_btn)
         
         self.maximize_btn: Optional[QPushButton] = None
         if self._can_maximize:
-            self.maximize_btn = QPushButton("🗖")
+            self.maximize_btn = QPushButton("")
             self.maximize_btn.setFixedSize(32, 32)
             self.maximize_btn.setObjectName("TitleBarBtn")
+            apply_button_icon(self.maximize_btn, UiIcon.WIN_MAXIMIZE, size=12, color=icon_color)
             self.maximize_btn.clicked.connect(self._toggle_maximize)
             layout.addWidget(self.maximize_btn)
         
-        self.close_btn: QPushButton = QPushButton("🗙")
+        self.close_btn: QPushButton = QPushButton("")
         self.close_btn.setFixedSize(32, 32)
         self.close_btn.setObjectName("TitleBarCloseBtn")
+        apply_button_icon(self.close_btn, UiIcon.WIN_CLOSE, size=12, color=icon_color)
         self.close_btn.clicked.connect(self.parent_window.close)
         layout.addWidget(self.close_btn)
 
@@ -101,7 +108,12 @@ class CustomTitleBar(QWidget):
                 # Restore the window
                 self.parent_window.showNormal()
                 if self.maximize_btn is not None:
-                    self.maximize_btn.setText("🗖")
+                    apply_button_icon(
+                        self.maximize_btn,
+                        UiIcon.WIN_MAXIMIZE,
+                        size=12,
+                        color=get_active_palette().titlebar_btn_color,
+                    )
 
             # Move the window
             self.parent_window.move(event.globalPosition().toPoint() - self._drag_offset)
@@ -125,7 +137,17 @@ class CustomTitleBar(QWidget):
 
     def sync_maximize_icon(self) -> None:
         if self.maximize_btn is not None:
-            self.maximize_btn.setText("🗗" if self.parent_window.isMaximized() else "🗖")
+            icon_name = (
+                UiIcon.WIN_RESTORE
+                if self.parent_window.isMaximized()
+                else UiIcon.WIN_MAXIMIZE
+            )
+            apply_button_icon(
+                self.maximize_btn,
+                icon_name,
+                size=12,
+                color=get_active_palette().titlebar_btn_color,
+            )
 
     def _toggle_maximize(self) -> None:
         # Get the top-level parent widget

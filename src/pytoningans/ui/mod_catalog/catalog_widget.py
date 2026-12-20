@@ -22,6 +22,7 @@ from ...core.constants import EntityType
 from ...core.mod_manager.modpack import ModPackRegistry
 from ...core.mod_manager.versioning import get_mod_compatibility
 from ...core.settings import SettingsManager
+from ..theme import UiIcon, apply_button_icon
 from .delegate import ModCatalogDelegate
 from .models import (
     ROLE_ENTRY,
@@ -86,7 +87,8 @@ class ModCatalogTableWidget(QWidget):
         self.view_mode_btn.clicked.connect(self._on_view_mode_toggled)
         self._update_view_mode_btn()
 
-        self.refresh_btn = QPushButton("↻ Refresh")
+        self.refresh_btn = QPushButton("Refresh")
+        apply_button_icon(self.refresh_btn, UiIcon.REFRESH, size=13)
         self.refresh_btn.setToolTip("Rescan mods folder from disk")
         self.refresh_btn.clicked.connect(self.refresh_requested.emit)
 
@@ -147,7 +149,8 @@ class ModCatalogTableWidget(QWidget):
 
         fb_top = QHBoxLayout()
         fb_top.setSpacing(8)
-        self.back_btn = QPushButton("← Back")
+        self.back_btn = QPushButton("Back")
+        apply_button_icon(self.back_btn, UiIcon.ARROW_LEFT, size=13)
         self.back_btn.setObjectName("RowBtn")
         self.back_btn.clicked.connect(self.exit_folder)
         fb_top.addWidget(self.back_btn)
@@ -195,12 +198,19 @@ class ModCatalogTableWidget(QWidget):
 
     def _update_view_mode_btn(self) -> None:
         if self._view_mode == "folders":
-            self.view_mode_btn.setText("☰ Flat")
+            self.view_mode_btn.setText("Flat")
+            apply_button_icon(self.view_mode_btn, UiIcon.FLAT_LIST, size=13)
         else:
-            self.view_mode_btn.setText("📁 Folders")
+            self.view_mode_btn.setText("Folders")
+            apply_button_icon(self.view_mode_btn, UiIcon.FOLDER, size=13)
 
     def _update_sort_order_btn(self) -> None:
-        self.sort_order_btn.setText("▲ A-Z" if self._sort_ascending else "▼ Z-A")
+        if self._sort_ascending:
+            self.sort_order_btn.setText("A-Z")
+            apply_button_icon(self.sort_order_btn, UiIcon.ARROW_UP, size=12)
+        else:
+            self.sort_order_btn.setText("Z-A")
+            apply_button_icon(self.sort_order_btn, UiIcon.ARROW_DOWN, size=12)
 
     def _save_sort_settings(self) -> None:
         SettingsManager.get().update_settings(
@@ -527,7 +537,7 @@ class ModCatalogTableWidget(QWidget):
                 item.setData(ROLE_FOLDER, display_folder)
                 tip: str = display_folder.description or display_folder.name
                 if display_folder.is_outdated and display_folder.outdated_reason:
-                    tip = f"{tip}\n⚠ {display_folder.outdated_reason}"
+                    tip = f"{tip}\nWarning: {display_folder.outdated_reason}"
                 item.setToolTip(tip)
                 self.mod_list.addItem(item)
                 shown_folders += 1
@@ -580,7 +590,7 @@ class ModCatalogTableWidget(QWidget):
                 item.setData(ROLE_MOD_ID, entry.mod_id)
                 mod_tip: str = f"{entry.display_name} ({entry.mod_id})"
                 if entry.is_outdated and entry.outdated_reason:
-                    mod_tip = f"{mod_tip}\n⚠ {entry.outdated_reason}"
+                    mod_tip = f"{mod_tip}\nWarning: {entry.outdated_reason}"
                 item.setToolTip(mod_tip)
                 self.mod_list.addItem(item)
                 shown_count += 1

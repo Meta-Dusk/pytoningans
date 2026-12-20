@@ -79,7 +79,7 @@ ModCardWidget:hover, QFrame#CardWidget:hover, QFrame#ModCardWidget:hover {{
 }}
 
 /* --- Badges and Status Pills --- */
-QLabel#BadgeWarning {{
+QLabel#BadgeWarning, QFrame#BadgeWarning {{
     background-color: {p.badge_warning_bg};
     color: {p.badge_warning_text};
     border: 1px solid {p.badge_warning_border};
@@ -88,8 +88,13 @@ QLabel#BadgeWarning {{
     border-radius: 4px;
     padding: 2px 6px;
 }}
+QFrame#BadgeWarning QLabel {{
+    color: {p.badge_warning_text};
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgeSuccess {{
+QLabel#BadgeSuccess, QFrame#BadgeSuccess {{
     background-color: {p.badge_success_bg};
     color: {p.badge_success_text};
     border: 1px solid {p.badge_success_border};
@@ -98,8 +103,13 @@ QLabel#BadgeSuccess {{
     border-radius: 4px;
     padding: 2px 6px;
 }}
+QFrame#BadgeSuccess QLabel {{
+    color: {p.badge_success_text};
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgeInfo {{
+QLabel#BadgeInfo, QFrame#BadgeInfo {{
     background-color: {p.badge_info_bg};
     color: {p.badge_info_text};
     border: 1px solid {p.badge_info_border};
@@ -108,8 +118,13 @@ QLabel#BadgeInfo {{
     border-radius: 4px;
     padding: 2px 6px;
 }}
+QFrame#BadgeInfo QLabel {{
+    color: {p.badge_info_text};
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgeDanger {{
+QLabel#BadgeDanger, QFrame#BadgeDanger {{
     background-color: {p.badge_danger_bg};
     color: {p.badge_danger_text};
     border: 1px solid {p.badge_danger_border};
@@ -118,8 +133,13 @@ QLabel#BadgeDanger {{
     border-radius: 4px;
     padding: 2px 6px;
 }}
+QFrame#BadgeDanger QLabel {{
+    color: {p.badge_danger_text};
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgePack {{
+QLabel#BadgePack, QFrame#BadgePack {{
     background-color: {p.badge_pack_bg};
     color: white;
     font-weight: bold;
@@ -127,8 +147,13 @@ QLabel#BadgePack {{
     border-radius: 4px;
     padding: 2px 5px;
 }}
+QFrame#BadgePack QLabel {{
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgeStructure {{
+QLabel#BadgeStructure, QFrame#BadgeStructure {{
     background-color: {p.badge_structure_bg};
     color: white;
     font-weight: bold;
@@ -136,8 +161,13 @@ QLabel#BadgeStructure {{
     border-radius: 4px;
     padding: 2px 5px;
 }}
+QFrame#BadgeStructure QLabel {{
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgeItem {{
+QLabel#BadgeItem, QFrame#BadgeItem {{
     background-color: {p.badge_item_bg};
     color: white;
     font-weight: bold;
@@ -145,8 +175,13 @@ QLabel#BadgeItem {{
     border-radius: 4px;
     padding: 2px 5px;
 }}
+QFrame#BadgeItem QLabel {{
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgeEntity {{
+QLabel#BadgeEntity, QFrame#BadgeEntity {{
     background-color: {p.badge_entity_bg};
     color: white;
     font-weight: bold;
@@ -154,8 +189,13 @@ QLabel#BadgeEntity {{
     border-radius: 4px;
     padding: 2px 5px;
 }}
+QFrame#BadgeEntity QLabel {{
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#StatusBadgeOnline {{
+QLabel#StatusBadgeOnline, QFrame#StatusBadgeOnline {{
     color: {p.badge_success_text};
     font-weight: bold;
     font-size: 11px;
@@ -163,8 +203,13 @@ QLabel#StatusBadgeOnline {{
     border-radius: 4px;
     padding: 4px 8px;
 }}
+QFrame#StatusBadgeOnline QLabel {{
+    color: {p.badge_success_text};
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#StatusBadgeOffline {{
+QLabel#StatusBadgeOffline, QFrame#StatusBadgeOffline {{
     color: {p.badge_info_text};
     font-weight: bold;
     font-size: 11px;
@@ -172,13 +217,23 @@ QLabel#StatusBadgeOffline {{
     border-radius: 4px;
     padding: 4px 8px;
 }}
+QFrame#StatusBadgeOffline QLabel {{
+    color: {p.badge_info_text};
+    font-weight: bold;
+    font-size: 11px;
+}}
 
-QLabel#BadgeLocal {{
+QLabel#BadgeLocal, QFrame#BadgeLocal {{
     background-color: rgba(203, 166, 247, 0.2);
     color: #cba6f7;
     border: 1px solid #cba6f7;
     border-radius: 4px;
     padding: 2px 6px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+QFrame#BadgeLocal QLabel {{
+    color: #cba6f7;
     font-size: 10px;
     font-weight: bold;
 }}

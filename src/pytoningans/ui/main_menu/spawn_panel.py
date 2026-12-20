@@ -16,6 +16,7 @@ from ...core.spawning import SpawnAreaMode
 from ..mod_catalog import (
     ModPickerPopup, clear_mod_preview_cache, load_mod_preview_pixmap
 )
+from ..theme import IconLabel, UiIcon, apply_button_icon
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
@@ -95,13 +96,15 @@ class SpawnPanel(QWidget):
         info_col.addWidget(self.selected_meta_lbl)
         selector_layout.addLayout(info_col, stretch=1)
 
-        self.select_mod_btn = QPushButton("Browse ▾")
+        self.select_mod_btn = QPushButton("Browse")
+        apply_button_icon(self.select_mod_btn, UiIcon.ARROW_DOWN, size=11)
         self.select_mod_btn.setObjectName("RowBtn")
         self.select_mod_btn.setToolTip("Open searchable, sortable mod picker")
         self.select_mod_btn.clicked.connect(self._on_browse_mods_clicked)
         selector_layout.addWidget(self.select_mod_btn)
 
-        self.refresh_mods_btn = QPushButton("↻")
+        self.refresh_mods_btn = QPushButton("")
+        apply_button_icon(self.refresh_mods_btn, UiIcon.REFRESH, size=14)
         self.refresh_mods_btn.setObjectName("RowBtn")
         self.refresh_mods_btn.setFixedWidth(30)
         self.refresh_mods_btn.setToolTip("Rescan mods folder from disk")
@@ -112,7 +115,9 @@ class SpawnPanel(QWidget):
 
         layout.addWidget(self.mod_selector_frame)
 
-        self.outdated_warning_lbl = QLabel("")
+        self.outdated_warning_lbl = IconLabel(
+            "", icon_name=UiIcon.WARNING, icon_size=14, icon_color="#fbbf24"
+        )
         self.outdated_warning_lbl.setWordWrap(True)
         self.outdated_warning_lbl.setStyleSheet(
             "color: #fbbf24; background-color: rgba(217, 119, 6, 36); "
@@ -288,7 +293,7 @@ class SpawnPanel(QWidget):
             f"[{entry.entity_type.capitalize()}] {pack_label}{ver_label}"
         )
         if entry.is_outdated and entry.outdated_reason:
-            self.outdated_warning_lbl.setText(f"⚠ Outdated: {entry.outdated_reason}")
+            self.outdated_warning_lbl.setText(f"Outdated: {entry.outdated_reason}")
             self.outdated_warning_lbl.show()
         else:
             self.outdated_warning_lbl.hide()

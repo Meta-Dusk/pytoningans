@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...components import create_info_label
+from pytoningans.ui.theme import UiIcon, apply_button_icon
 
 
 def make_spinbox(min_val: int, max_val: int) -> QSpinBox:
@@ -56,8 +57,10 @@ class PhysicsTopControls(QWidget):
         self.frame_spin = QSpinBox()
         self.frame_spin.setPrefix("Frame: ")
         self.frame_spin.setMinimum(0)
-        self.copy_btn = QPushButton("🗁⇤ Copy")
-        self.paste_btn = QPushButton("🗁↦ Paste")
+        self.copy_btn = QPushButton("Copy")
+        apply_button_icon(self.copy_btn, UiIcon.COPY, size=13)
+        self.paste_btn = QPushButton("Paste")
+        apply_button_icon(self.paste_btn, UiIcon.PASTE, size=13)
         self.paste_btn.setEnabled(False)
         self.static_indicator = QLabel("Static Collision (Shared)")
         self.static_indicator.setObjectName("StaticIndicator")

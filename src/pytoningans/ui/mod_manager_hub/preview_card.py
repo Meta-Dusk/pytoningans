@@ -7,6 +7,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ..mod_catalog import load_folder_preview_pixmap, load_mod_preview_pixmap
+from ..theme import IconLabel, UiIcon, get_themed_pixmap
 
 if TYPE_CHECKING:
     from ...core.mod_manager import ModEntryInfo
@@ -51,6 +52,14 @@ class ModPreviewCard(QFrame):
         prev_top.addLayout(text_col, stretch=1)
         prev_layout.addLayout(prev_top)
 
+        self.warning_lbl = IconLabel(
+            "", icon_name=UiIcon.WARNING, icon_size=13, icon_color="#fbbf24"
+        )
+        self.warning_lbl.setWordWrap(True)
+        self.warning_lbl.set_text_style("color: #fbbf24;")
+        self.warning_lbl.hide()
+        prev_layout.addWidget(self.warning_lbl)
+
         self.detail_lbl = QLabel("")
         self.detail_lbl.setObjectName("HelperText")
         self.detail_lbl.setWordWrap(True)
@@ -65,6 +74,13 @@ class ModPreviewCard(QFrame):
         self.thumb_lbl.setPixmap(QPixmap())
         self.thumb_lbl.setText(fallback_text)
 
+    def _set_warning(self, message: str) -> None:
+        if not message:
+            self.warning_lbl.hide()
+            return
+        self.warning_lbl.setText(message)
+        self.warning_lbl.show()
+
     def _set_details(self, lines: list[str]) -> None:
         if not lines:
             self.detail_lbl.hide()
@@ -77,12 +93,17 @@ class ModPreviewCard(QFrame):
         self._set_thumbnail(QPixmap(), "—")
         self.name_lbl.setText("No selection")
         self.meta_lbl.setText("")
+        self._set_warning("")
         self._set_details([])
 
     def show_folder(self, folder: CatalogFolderInfo) -> None:
         """Displays metadata and preview thumbnail for a modpack or standalone folder."""
         pix: QPixmap = load_folder_preview_pixmap(folder, size=42)
-        self._set_thumbnail(pix, "🗁" if folder.is_standalone else "❒")
+        if pix.isNull():
+            pix = get_themed_pixmap(
+                UiIcon.FOLDER if folder.is_standalone else UiIcon.PACK, size=26
+            )
+        self._set_thumbnail(pix, "")
 
         self.name_lbl.setText(folder.name)
         count: int = len(folder.entries)
@@ -95,9 +116,8 @@ class ModPreviewCard(QFrame):
             meta_parts.append(f"by {folder.author}")
         self.meta_lbl.setText(" • ".join(meta_parts))
 
+        self._set_warning(folder.outdated_reason if folder.is_outdated else "")
         details: list[str] = []
-        if folder.is_outdated and folder.outdated_reason:
-            details.append(f"⚠︎ {folder.outdated_reason}")
         if folder.description.strip():
             details.append(folder.description.strip())
         if folder.tags:
@@ -118,9 +138,8 @@ class ModPreviewCard(QFrame):
         )
         self.meta_lbl.setText(f"{pack_label} {entry.entity_type.capitalize()} • {ver_label}")
 
+        self._set_warning(entry.outdated_reason if entry.is_outdated else "")
         details: list[str] = []
-        if entry.is_outdated and entry.outdated_reason:
-            details.append(f"⚠︎ {entry.outdated_reason}")
         if entry.tags:
             details.append("Tags: " + ", ".join(entry.tags[:8]))
         self._set_details(details)

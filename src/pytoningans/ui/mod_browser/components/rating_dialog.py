@@ -7,11 +7,12 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSlider, QPushButton, QWidget
 )
 
+from ...theme import get_star_bar_icon
 from ...title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon
 
@@ -19,17 +20,17 @@ if TYPE_CHECKING:
     from ..models import CommunityModItem
 
 
-RATING_DESCRIPTIONS: dict[int, str] = {
-    10: "10 / 10 — Masterpiece! ★★★★★",
-    9: "9 / 10 — Fantastic! ★★★★★",
-    8: "8 / 10 — Great! ★★★★☆",
-    7: "7 / 10 — Good ★★★★☆",
-    6: "6 / 10 — Above Average ★★★☆☆",
-    5: "5 / 10 — Average ★★★☆☆",
-    4: "4 / 10 — Below Average ★★☆☆☆",
-    3: "3 / 10 — Needs Improvement ★★☆☆☆",
-    2: "2 / 10 — Buggy ★☆☆☆☆",
-    1: "1 / 10 — Poor ☆☆☆☆☆",
+RATING_DESCRIPTIONS: dict[int, tuple[str, int]] = {
+    10: ("10 / 10 — Masterpiece!", 5),
+    9: ("9 / 10 — Fantastic!", 5),
+    8: ("8 / 10 — Great!", 4),
+    7: ("7 / 10 — Good", 4),
+    6: ("6 / 10 — Above Average", 3),
+    5: ("5 / 10 — Average", 3),
+    4: ("4 / 10 — Below Average", 2),
+    3: ("3 / 10 — Needs Improvement", 2),
+    2: ("2 / 10 — Buggy", 1),
+    1: ("1 / 10 — Poor", 0),
 }
 
 
@@ -66,13 +67,20 @@ class RatingDialog(QDialog):
         prompt_lbl.setWordWrap(True)
         layout.addWidget(prompt_lbl)
 
-        # Large Score Label
-        self.score_label = QLabel(RATING_DESCRIPTIONS[10])
+        # Large Score Label + Star Bar
+        self.score_label = QLabel(RATING_DESCRIPTIONS[10][0])
         self.score_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.score_label.setStyleSheet(
-            "font-size: 15px; font-weight: bold; color: #f9e2af; margin: 6px 0;"
+            "font-size: 15px; font-weight: bold; color: #f9e2af; margin: 6px 0 2px 0;"
         )
         layout.addWidget(self.score_label)
+
+        self.stars_label = QLabel()
+        self.stars_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.stars_label.setPixmap(
+            get_star_bar_icon(RATING_DESCRIPTIONS[10][1], size=16, color="#f9e2af").pixmap(QSize(88, 16))
+        )
+        layout.addWidget(self.stars_label)
 
         # 1-10 Slider
         self.slider = QSlider(Qt.Orientation.Horizontal)
@@ -100,7 +108,11 @@ class RatingDialog(QDialog):
 
     def _on_slider_changed(self, value: int) -> None:
         self.selected_rating = value
-        self.score_label.setText(RATING_DESCRIPTIONS.get(value, f"{value} / 10.0"))
+        text, stars = RATING_DESCRIPTIONS.get(value, (f"{value} / 10.0", max(0, value // 2)))
+        self.score_label.setText(text)
+        self.stars_label.setPixmap(
+            get_star_bar_icon(stars, size=16, color="#f9e2af").pixmap(QSize(88, 16))
+        )
 
     def _on_submit(self) -> None:
         self.accept()

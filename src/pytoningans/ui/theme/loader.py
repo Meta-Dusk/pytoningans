@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from ...utils.paths import get_settings_path
 from .builder import build_theme
-from .icons import set_icon_override_dir
+from .icons import set_active_icon_color, set_icon_override_dir
 from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
 
 if TYPE_CHECKING:
@@ -152,6 +152,7 @@ def apply_theme(name: str = "dark", themes_dir: Optional[Path] = None) -> str:
     _active_theme_name = name
     _active_palette = resolved.palette
     set_icon_override_dir(resolved.icons_dir)
+    set_active_icon_color(resolved.palette.text_base)
 
     app = QApplication.instance()
     if isinstance(app, QApplication):

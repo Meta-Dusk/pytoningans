@@ -9,6 +9,7 @@ from PySide6.QtCore import QPoint, QRect, QTimer, Signal
 from pytoningans.core.constants import (
     EntityState, AnimationMeta, EntityType, StructureState, ItemState
 )
+from pytoningans.ui.theme import UiIcon, apply_button_icon
 from ..base_panel import BasePanel
 from .preview_panel import AnimationPreviewPanel
 from .settings_panel import GridSettingsPanel, DebugSettingsPanel
@@ -524,7 +525,12 @@ class AnimationSubsystem(BasePanel):
         self._is_manual_mode = enabled
         self.manual_mode_btn.blockSignals(True)
         self.manual_mode_btn.setChecked(enabled)
-        self.manual_mode_btn.setText("▶ Live Mode" if enabled else "|| Manual Mode")
+        self.manual_mode_btn.setText("Live Mode" if enabled else "Manual Mode")
+        apply_button_icon(
+            self.manual_mode_btn,
+            UiIcon.PLAY if enabled else UiIcon.PAUSE,
+            size=12,
+        )
         self.manual_mode_btn.blockSignals(False)
 
         self.prev_frame_btn.setEnabled(enabled)

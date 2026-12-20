@@ -1,0 +1,405 @@
+"""Programmatic crisp vector/pixel-friendly UI glyph renderers."""
+from __future__ import annotations
+
+import math
+from enum import StrEnum, unique
+from typing import Callable, Optional
+
+from PySide6.QtCore import QPointF, QRectF, Qt
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QPolygonF
+
+
+@unique
+class UiIcon(StrEnum):
+    """Semantic keys for theme-tinted UI icons rendered via `ui.theme`."""
+
+    FOLDER = "folder"
+    PACK = "pack"
+    WARNING = "warning"
+    CHECK = "check"
+    CROSS = "cross"
+    PENDING = "pending"
+    STAR = "star"
+    STAR_EMPTY = "star_empty"
+    DOWNLOAD = "download"
+    UPDATE = "update"
+    REFRESH = "refresh"
+    CLOUD = "cloud"
+    FLAT_LIST = "flat_list"
+    COPY = "copy"
+    PASTE = "paste"
+    RESET_VIEW = "reset_view"
+    ARROW_LEFT = "arrow_left"
+    ARROW_RIGHT = "arrow_right"
+    ARROW_UP = "arrow_up"
+    ARROW_DOWN = "arrow_down"
+    CHEVRON_DOWN = "chevron_down"
+    CHEVRON_RIGHT = "chevron_right"
+    PLAY = "play"
+    PAUSE = "pause"
+    EXTERNAL_LINK = "external_link"
+    DOT = "dot"
+    WIN_MINIMIZE = "win_minimize"
+    WIN_MAXIMIZE = "win_maximize"
+    WIN_RESTORE = "win_restore"
+    WIN_CLOSE = "win_close"
+
+
+_GlyphDrawer = Callable[[QPainter, QColor], None]
+
+
+def _make_pen(color: QColor, width: float = 1.6) -> QPen:
+    pen = QPen(color, width)
+    pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+    pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    return pen
+
+
+def _star_polygon(cx: float = 8.0, cy: float = 8.2, outer: float = 6.2, inner: float = 2.7) -> QPolygonF:
+    points: list[QPointF] = []
+    for i in range(10):
+        angle: float = math.radians(-90 + i * 36)
+        r: float = outer if i % 2 == 0 else inner
+        points.append(QPointF(cx + math.cos(angle) * r, cy + math.sin(angle) * r))
+    return QPolygonF(points)
+
+
+def _draw_folder(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(2.0, 4.0)
+    path.lineTo(6.2, 4.0)
+    path.lineTo(7.6, 5.6)
+    path.lineTo(14.0, 5.6)
+    path.lineTo(14.0, 12.6)
+    path.lineTo(2.0, 12.6)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _draw_pack(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    top = QPolygonF([
+        QPointF(8.0, 2.2),
+        QPointF(13.8, 5.2),
+        QPointF(8.0, 8.2),
+        QPointF(2.2, 5.2),
+    ])
+    p.drawPolygon(top)
+    p.drawLine(QPointF(2.2, 5.2), QPointF(2.2, 10.8))
+    p.drawLine(QPointF(13.8, 5.2), QPointF(13.8, 10.8))
+    p.drawLine(QPointF(2.2, 10.8), QPointF(8.0, 13.8))
+    p.drawLine(QPointF(13.8, 10.8), QPointF(8.0, 13.8))
+    p.drawLine(QPointF(8.0, 8.2), QPointF(8.0, 13.8))
+
+
+def _draw_warning(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.5))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    tri = QPolygonF([QPointF(8.0, 2.2), QPointF(14.0, 13.4), QPointF(2.0, 13.4)])
+    p.drawPolygon(tri)
+    p.drawLine(QPointF(8.0, 6.2), QPointF(8.0, 9.7))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawEllipse(QPointF(8.0, 11.6), 0.95, 0.95)
+
+
+def _draw_check(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.9))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawLine(QPointF(3.0, 8.5), QPointF(6.5, 12.0))
+    p.drawLine(QPointF(6.5, 12.0), QPointF(13.2, 4.4))
+
+
+def _draw_cross(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.8))
+    p.drawLine(QPointF(4.0, 4.0), QPointF(12.0, 12.0))
+    p.drawLine(QPointF(12.0, 4.0), QPointF(4.0, 12.0))
+
+
+def _draw_pending(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.45))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(2.4, 2.4, 11.2, 11.2))
+    p.drawLine(QPointF(8.0, 4.9), QPointF(8.0, 8.2))
+    p.drawLine(QPointF(8.0, 8.2), QPointF(10.6, 9.8))
+
+
+def _draw_star(p: QPainter, c: QColor) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawPolygon(_star_polygon())
+
+
+def _draw_star_empty(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.25))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawPolygon(_star_polygon())
+
+
+def _draw_download(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.6))
+    p.drawLine(QPointF(8.0, 2.6), QPointF(8.0, 10.2))
+    p.drawLine(QPointF(4.8, 7.4), QPointF(8.0, 10.6))
+    p.drawLine(QPointF(11.2, 7.4), QPointF(8.0, 10.6))
+    p.drawLine(QPointF(3.0, 13.0), QPointF(13.0, 13.0))
+
+
+def _draw_update(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.6))
+    p.drawLine(QPointF(8.0, 11.6), QPointF(8.0, 3.6))
+    p.drawLine(QPointF(4.8, 6.8), QPointF(8.0, 3.6))
+    p.drawLine(QPointF(11.2, 6.8), QPointF(8.0, 3.6))
+    p.drawLine(QPointF(3.0, 13.0), QPointF(13.0, 13.0))
+
+
+def _draw_refresh(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.6))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawArc(QRectF(2.8, 2.8, 10.4, 10.4), 35 * 16, 290 * 16)
+    head = QPolygonF([QPointF(12.8, 2.8), QPointF(13.2, 6.8), QPointF(9.4, 6.2)])
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawPolygon(head)
+
+
+def _draw_cloud(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(4.2, 11.8)
+    path.lineTo(12.0, 11.8)
+    path.cubicTo(14.0, 11.8, 14.2, 8.2, 11.8, 8.0)
+    path.cubicTo(11.6, 5.2, 8.2, 4.2, 6.4, 6.4)
+    path.cubicTo(3.8, 6.2, 2.0, 8.4, 2.6, 10.6)
+    path.cubicTo(2.9, 11.4, 3.5, 11.8, 4.2, 11.8)
+    p.drawPath(path)
+
+
+def _draw_flat_list(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.7))
+    for y in (4.2, 8.0, 11.8):
+        p.drawLine(QPointF(2.6, y), QPointF(13.4, y))
+
+
+def _draw_copy(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRect(QRectF(5.5, 4.5, 7.5, 9.0))
+    p.drawLine(QPointF(3.0, 11.0), QPointF(3.0, 2.5))
+    p.drawLine(QPointF(3.0, 2.5), QPointF(10.0, 2.5))
+
+
+def _draw_paste(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRect(QRectF(3.2, 4.0, 9.6, 9.5))
+    p.drawRect(QRectF(5.8, 2.2, 4.4, 2.6))
+    p.drawLine(QPointF(5.5, 8.2), QPointF(10.5, 8.2))
+    p.drawLine(QPointF(5.5, 10.8), QPointF(9.0, 10.8))
+
+
+def _draw_reset_view(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.5))
+    p.drawLine(QPointF(2.6, 6.0), QPointF(2.6, 2.6))
+    p.drawLine(QPointF(2.6, 2.6), QPointF(6.0, 2.6))
+    p.drawLine(QPointF(10.0, 2.6), QPointF(13.4, 2.6))
+    p.drawLine(QPointF(13.4, 2.6), QPointF(13.4, 6.0))
+    p.drawLine(QPointF(13.4, 10.0), QPointF(13.4, 13.4))
+    p.drawLine(QPointF(13.4, 13.4), QPointF(10.0, 13.4))
+    p.drawLine(QPointF(6.0, 13.4), QPointF(2.6, 13.4))
+    p.drawLine(QPointF(2.6, 13.4), QPointF(2.6, 10.0))
+
+
+def _draw_arrow_left(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.7))
+    p.drawLine(QPointF(12.8, 8.0), QPointF(3.4, 8.0))
+    p.drawLine(QPointF(7.2, 4.2), QPointF(3.4, 8.0))
+    p.drawLine(QPointF(7.2, 11.8), QPointF(3.4, 8.0))
+
+
+def _draw_arrow_right(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.7))
+    p.drawLine(QPointF(3.2, 8.0), QPointF(12.6, 8.0))
+    p.drawLine(QPointF(8.8, 4.2), QPointF(12.6, 8.0))
+    p.drawLine(QPointF(8.8, 11.8), QPointF(12.6, 8.0))
+
+
+def _draw_arrow_up(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.7))
+    p.drawLine(QPointF(8.0, 12.6), QPointF(8.0, 3.4))
+    p.drawLine(QPointF(4.2, 7.2), QPointF(8.0, 3.4))
+    p.drawLine(QPointF(11.8, 7.2), QPointF(8.0, 3.4))
+
+
+def _draw_arrow_down(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.7))
+    p.drawLine(QPointF(8.0, 3.4), QPointF(8.0, 12.6))
+    p.drawLine(QPointF(4.2, 8.8), QPointF(8.0, 12.6))
+    p.drawLine(QPointF(11.8, 8.8), QPointF(8.0, 12.6))
+
+
+def _draw_chevron_down(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.8))
+    p.drawLine(QPointF(3.8, 5.8), QPointF(8.0, 10.2))
+    p.drawLine(QPointF(12.2, 5.8), QPointF(8.0, 10.2))
+
+
+def _draw_chevron_right(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.8))
+    p.drawLine(QPointF(5.8, 3.8), QPointF(10.2, 8.0))
+    p.drawLine(QPointF(5.8, 12.2), QPointF(10.2, 8.0))
+
+
+def _draw_play(p: QPainter, c: QColor) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawPolygon(QPolygonF([QPointF(4.4, 3.0), QPointF(13.0, 8.0), QPointF(4.4, 13.0)]))
+
+
+def _draw_pause(p: QPainter, c: QColor) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawRect(QRectF(4.0, 3.2, 2.8, 9.6))
+    p.drawRect(QRectF(9.2, 3.2, 2.8, 9.6))
+
+
+def _draw_external_link(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.45))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawLine(QPointF(7.2, 3.6), QPointF(3.2, 3.6))
+    p.drawLine(QPointF(3.2, 3.6), QPointF(3.2, 12.8))
+    p.drawLine(QPointF(3.2, 12.8), QPointF(12.4, 12.8))
+    p.drawLine(QPointF(12.4, 12.8), QPointF(12.4, 8.8))
+    p.drawLine(QPointF(7.6, 8.4), QPointF(13.0, 3.0))
+    p.drawLine(QPointF(9.6, 3.0), QPointF(13.0, 3.0))
+    p.drawLine(QPointF(13.0, 3.0), QPointF(13.0, 6.4))
+
+
+def _draw_dot(p: QPainter, c: QColor) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawEllipse(QPointF(8.0, 8.0), 4.0, 4.0)
+
+
+def _draw_win_minimize(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.5))
+    p.drawLine(QPointF(3.5, 11.2), QPointF(12.5, 11.2))
+
+
+def _draw_win_maximize(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRect(QRectF(3.2, 3.2, 9.6, 9.6))
+
+
+def _draw_win_restore(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRect(QRectF(2.8, 5.2, 7.8, 7.8))
+    p.drawLine(QPointF(5.4, 5.2), QPointF(5.4, 2.8))
+    p.drawLine(QPointF(5.4, 2.8), QPointF(13.0, 2.8))
+    p.drawLine(QPointF(13.0, 2.8), QPointF(13.0, 10.4))
+    p.drawLine(QPointF(13.0, 10.4), QPointF(10.6, 10.4))
+
+
+_GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
+    UiIcon.FOLDER: _draw_folder,
+    UiIcon.PACK: _draw_pack,
+    UiIcon.WARNING: _draw_warning,
+    UiIcon.CHECK: _draw_check,
+    UiIcon.CROSS: _draw_cross,
+    UiIcon.PENDING: _draw_pending,
+    UiIcon.STAR: _draw_star,
+    UiIcon.STAR_EMPTY: _draw_star_empty,
+    UiIcon.DOWNLOAD: _draw_download,
+    UiIcon.UPDATE: _draw_update,
+    UiIcon.REFRESH: _draw_refresh,
+    UiIcon.CLOUD: _draw_cloud,
+    UiIcon.FLAT_LIST: _draw_flat_list,
+    UiIcon.COPY: _draw_copy,
+    UiIcon.PASTE: _draw_paste,
+    UiIcon.RESET_VIEW: _draw_reset_view,
+    UiIcon.ARROW_LEFT: _draw_arrow_left,
+    UiIcon.ARROW_RIGHT: _draw_arrow_right,
+    UiIcon.ARROW_UP: _draw_arrow_up,
+    UiIcon.ARROW_DOWN: _draw_arrow_down,
+    UiIcon.CHEVRON_DOWN: _draw_chevron_down,
+    UiIcon.CHEVRON_RIGHT: _draw_chevron_right,
+    UiIcon.PLAY: _draw_play,
+    UiIcon.PAUSE: _draw_pause,
+    UiIcon.EXTERNAL_LINK: _draw_external_link,
+    UiIcon.DOT: _draw_dot,
+    UiIcon.WIN_MINIMIZE: _draw_win_minimize,
+    UiIcon.WIN_MAXIMIZE: _draw_win_maximize,
+    UiIcon.WIN_RESTORE: _draw_win_restore,
+    UiIcon.WIN_CLOSE: _draw_cross,
+}
+
+
+def is_supported_glyph(name: str) -> bool:
+    """Returns True if `name` has a programmatic glyph drawer."""
+    return name in _GLYPH_DRAWERS
+
+
+def render_glyph_pixmap(
+    name: str, *, size: int = 16, color: str | QColor = "#f3f3f3"
+) -> QPixmap:
+    """Renders a crisp theme-tinted glyph pixmap at `size x size` pixels."""
+    drawer: Optional[_GlyphDrawer] = _GLYPH_DRAWERS.get(name)
+    px_size: int = max(1, int(size))
+    pixmap = QPixmap(px_size, px_size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+    if drawer is None:
+        return pixmap
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.scale(px_size / 16.0, px_size / 16.0)
+    qcolor = color if isinstance(color, QColor) else QColor(color)
+    drawer(painter, qcolor)
+    painter.end()
+    return pixmap
+
+
+def render_star_bar_pixmap(
+    filled: int,
+    total: int = 5,
+    *,
+    size: int = 12,
+    color: str | QColor = "#f9e2af",
+    empty_color: Optional[str | QColor] = None,
+) -> QPixmap:
+    """Renders a horizontal row of filled and outlined stars for rating dropdowns."""
+    px_size: int = max(1, int(size))
+    count: int = max(1, int(total))
+    gap: int = 2
+    width: int = (px_size * count) + (gap * (count - 1))
+    pixmap = QPixmap(width, px_size)
+    pixmap.fill(Qt.GlobalColor.transparent)
+
+    fill_qcolor = color if isinstance(color, QColor) else QColor(color)
+    empty_qcolor = (
+        empty_color
+        if isinstance(empty_color, QColor)
+        else QColor(empty_color)
+        if empty_color is not None
+        else QColor(fill_qcolor.red(), fill_qcolor.green(), fill_qcolor.blue(), 130)
+    )
+
+    painter = QPainter(pixmap)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    scale: float = px_size / 16.0
+    for idx in range(count):
+        painter.save()
+        painter.translate(idx * (px_size + gap), 0)
+        painter.scale(scale, scale)
+        if idx < filled:
+            _draw_star(painter, fill_qcolor)
+        else:
+            _draw_star_empty(painter, empty_qcolor)
+        painter.restore()
+    painter.end()
+    return pixmap

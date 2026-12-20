@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QRect, Signal, QPoint, QPointF
 from PySide6.QtGui import QPainter, QPen, QColor
 
+from ..theme import UiIcon, apply_button_icon
 from ..tool_tip import ToolTipLabel
 
 if TYPE_CHECKING:
@@ -580,7 +581,7 @@ class CollapsibleSection(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(0)
         
-        self.btn = QPushButton(f"▼  {title}")
+        self.btn = QPushButton(f" {title}")
         self.btn.setCheckable(True)
         self.btn.setChecked(checked)
         self.btn.toggled.connect(self._on_toggle)
@@ -603,10 +604,24 @@ class CollapsibleSection(QWidget):
         layout.addWidget(self.btn)
         layout.addWidget(self.content)
         self._on_toggle(checked)
+
+    def set_title(self, title: str) -> None:
+        self.title = title
+        self.btn.setText(f" {title}")
+        apply_button_icon(
+            self.btn,
+            UiIcon.CHEVRON_DOWN if self.content.isVisible() else UiIcon.CHEVRON_RIGHT,
+            size=12,
+        )
         
     def _on_toggle(self, checked: bool) -> None:
         self.content.setVisible(checked)
-        self.btn.setText(f"▼  {self.title}" if checked else f"▶  {self.title}")
+        self.btn.setText(f" {self.title}")
+        apply_button_icon(
+            self.btn,
+            UiIcon.CHEVRON_DOWN if checked else UiIcon.CHEVRON_RIGHT,
+            size=12,
+        )
 
 class CustomSizeGrip(QSizeGrip):
     """A foolproof size grip that manually paints its own diagonal lines."""

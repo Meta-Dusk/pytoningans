@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from pytoningans.core.constants import EntityType, VerificationStatus
 from ...mod_browser.auth import AuthManager
+from ...theme import IconLabel, UiIcon
 
 if TYPE_CHECKING:
     from ..models import CommunityModItem
@@ -61,12 +62,14 @@ class ModCardWidget(QFrame):
             return False
         return self.mod_item.author_id == user.id
 
-    def _get_verification_badge(self) -> QLabel:
+    def _get_verification_badge(self) -> IconLabel:
         """Returns a verification status badge widget if applicable."""
-        badge: QLabel
+        badge: IconLabel
         match self.mod_item.verification_status:
             case VerificationStatus.APPROVED:
-                badge = QLabel("✓ Verified")
+                badge = IconLabel(
+                    "Verified", icon_name=UiIcon.CHECK, icon_size=11, icon_color="#10b981", spacing=4
+                )
                 badge.setObjectName("BadgeSuccess")
                 verified_at: str = (
                     self.mod_item.verified_at[:10]
@@ -78,14 +81,18 @@ class ModCardWidget(QFrame):
                     f"Verified at: {verified_at}"
                 )
             case VerificationStatus.REJECTED:
-                badge = QLabel("✗ Rejected")
+                badge = IconLabel(
+                    "Rejected", icon_name=UiIcon.CROSS, icon_size=11, icon_color="#fbbf24", spacing=4
+                )
                 badge.setObjectName("BadgeWarning")
                 badge.setToolTip(
                     f"Rejected by: {self._get_verifier_name()}\n"
                     f"Reason: Community review did not approve this mod."
                 )
             case VerificationStatus.PENDING:
-                badge = QLabel("◷ Pending")
+                badge = IconLabel(
+                    "Pending", icon_name=UiIcon.PENDING, icon_size=11, icon_color="#38bdf8", spacing=4
+                )
                 badge.setObjectName("BadgeInfo")
                 badge.setToolTip("Pending verification by an admin.")
         return badge
@@ -131,33 +138,53 @@ class ModCardWidget(QFrame):
         # Outdated warning badge
         if self.mod_item.is_outdated:
             reasons_text: str = "\n• ".join(self.mod_item.outdated_reasons)
-            outdated_badge = QLabel("Outdated")
+            outdated_badge = IconLabel(
+                "Outdated", icon_name=UiIcon.WARNING, icon_size=11, icon_color="#fbbf24", spacing=4
+            )
             outdated_badge.setToolTip(f"Outdated Compatibility Warning:\n• {reasons_text}")
             outdated_badge.setObjectName("BadgeWarning")
             header_layout.addWidget(outdated_badge)
 
         # Installation / Update Status Badges
         if self.mod_item.is_local_only:
-            local_badge = QLabel(f"★ Local Creation (v{self.mod_item.version})")
+            local_badge = IconLabel(
+                f"Local Creation (v{self.mod_item.version})",
+                icon_name=UiIcon.STAR,
+                icon_size=11,
+                icon_color="#cba6f7",
+                spacing=4,
+            )
             local_badge.setObjectName("BadgeLocal")
             header_layout.addWidget(local_badge)
         elif self.mod_item.is_installed:
             if self.mod_item.has_update:
-                update_badge = QLabel(f"➜] Update Available (v{self.mod_item.version})")
+                update_badge = IconLabel(
+                    f"Update Available (v{self.mod_item.version})",
+                    icon_name=UiIcon.UPDATE,
+                    icon_size=11,
+                    icon_color="#38bdf8",
+                    spacing=4,
+                )
                 update_badge.setToolTip(
-                    f"Installed: v{self.mod_item.installed_version} → Latest: v{self.mod_item.version}"
+                    f"Installed: v{self.mod_item.installed_version} -> Latest: v{self.mod_item.version}"
                 )
                 update_badge.setObjectName("BadgeInfo")
                 header_layout.addWidget(update_badge)
             else:
                 ver_display: str = self.mod_item.installed_version or self.mod_item.version
-                installed_badge = QLabel(f"✓ Installed (v{ver_display})")
+                installed_badge = IconLabel(
+                    f"Installed (v{ver_display})",
+                    icon_name=UiIcon.CHECK,
+                    icon_size=11,
+                    icon_color="#10b981",
+                    spacing=4,
+                )
                 installed_badge.setObjectName("BadgeSuccess")
                 header_layout.addWidget(installed_badge)
 
         # Verification status badge
         if self.online_mode and not self.mod_item.is_local_only:
-            verification_badge: QLabel = self._get_verification_badge()
+            verification_badge: IconLabel = self._get_verification_badge()
             header_layout.addWidget(verification_badge)
 
         layout.addLayout(header_layout)
@@ -175,32 +202,32 @@ class ModCardWidget(QFrame):
 
         # Developer badge
         if self.mod_item.is_developer:
-            dev_badge = QLabel("★ Developer")
+            dev_badge = IconLabel(
+                "Developer", icon_name=UiIcon.STAR, icon_size=10, icon_color="#cba6f7", spacing=4
+            )
             dev_badge.setToolTip("Official PyToNingans Core Developer")
             dev_badge.setStyleSheet("""
                 background-color: rgba(203, 166, 247, 0.25);
-                color: #cba6f7;
                 border: 1px solid #cba6f7;
                 border-radius: 3px;
                 padding: 1px 5px;
-                font-size: 10px;
-                font-weight: bold;
             """)
+            dev_badge.set_text_style("color: #cba6f7; font-size: 10px; font-weight: bold;")
             sub_layout.addWidget(dev_badge)
 
         # Verified badge if not developer but verified
         elif "Verified Creator" in self.mod_item.author_badges:
-            verified_badge = QLabel("✓ Verified")
+            verified_badge = IconLabel(
+                "Verified", icon_name=UiIcon.CHECK, icon_size=10, icon_color="#89dceb", spacing=4
+            )
             verified_badge.setToolTip("Verified Community Creator")
             verified_badge.setStyleSheet("""
                 background-color: rgba(137, 220, 235, 0.2);
-                color: #89dceb;
                 border: 1px solid #89dceb;
                 border-radius: 3px;
                 padding: 1px 5px;
-                font-size: 10px;
-                font-weight: bold;
             """)
+            verified_badge.set_text_style("color: #89dceb; font-size: 10px; font-weight: bold;")
             sub_layout.addWidget(verified_badge)
         
         # print(f"[ModCardWidget::_setup_ui] Author Badges: {self.item.author_badges}")
@@ -211,7 +238,7 @@ class ModCardWidget(QFrame):
             gh_link = QLabel(
                 f"<a href='https://github.com/{author_gh}' "
                 "style='color: #89b4fa; "
-                f"text-decoration: none;'>{author_gh} ↗</a>"
+                f"text-decoration: none;'>{author_gh}</a>"
             )
             gh_link.setOpenExternalLinks(True)
             gh_link.setToolTip(f"View the GitHub profile of '{author_gh}' in your default browser")
@@ -274,13 +301,25 @@ class ModCardWidget(QFrame):
             footer_layout.addWidget(pub_btn)
         else:
             # Rating display
-            rating_lbl = QLabel(self.mod_item.formatted_rating)
-            rating_lbl.setStyleSheet("color: #f9e2af; font-weight: bold; font-size: 12px;")
+            rating_lbl = IconLabel(
+                self.mod_item.formatted_rating,
+                icon_name=UiIcon.STAR,
+                icon_size=12,
+                icon_color="#f9e2af",
+                spacing=4,
+            )
+            rating_lbl.set_text_style("color: #f9e2af; font-weight: bold; font-size: 12px;")
             footer_layout.addWidget(rating_lbl)
 
             # Downloads display
-            dl_lbl = QLabel(f"🡻 {self.mod_item.downloads}")
-            dl_lbl.setStyleSheet("color: #a6adc8; font-size: 12px;")
+            dl_lbl = IconLabel(
+                str(self.mod_item.downloads),
+                icon_name=UiIcon.DOWNLOAD,
+                icon_size=12,
+                icon_color="#a6adc8",
+                spacing=4,
+            )
+            dl_lbl.set_text_style("color: #a6adc8; font-size: 12px;")
             footer_layout.addWidget(dl_lbl)
 
             footer_layout.addStretch()

@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..mod_editor.components import CustomSizeGrip
+from ..theme import IconLabel, UiIcon, get_themed_pixmap
 from ..title_bar import CustomTitleBar
 from .catalog_widget import ModCatalogTableWidget
 from .previews import (
@@ -133,7 +134,9 @@ class ModPickerPopup(QDialog):
         self.preview_tags_lbl.setWordWrap(True)
         preview_layout.addWidget(self.preview_tags_lbl)
 
-        self.preview_warning_lbl = QLabel("")
+        self.preview_warning_lbl = IconLabel(
+            "", icon_name=UiIcon.WARNING, icon_size=14, icon_color="#fbbf24"
+        )
         self.preview_warning_lbl.setWordWrap(True)
         self.preview_warning_lbl.setStyleSheet(
             "color: #fbbf24; background-color: rgba(217, 119, 6, 36); "
@@ -181,8 +184,13 @@ class ModPickerPopup(QDialog):
                 self.preview_thumb.setText("")
                 self.preview_thumb.setPixmap(pix)
             else:
-                self.preview_thumb.setPixmap(QPixmap())
-                self.preview_thumb.setText("📁" if folder.is_standalone else "📦")
+                self.preview_thumb.setText("")
+                self.preview_thumb.setPixmap(
+                    get_themed_pixmap(
+                        UiIcon.FOLDER if folder.is_standalone else UiIcon.PACK,
+                        size=48,
+                    )
+                )
 
             self.preview_name_lbl.setText(folder.name)
             meta_lines: list[str] = [
@@ -213,7 +221,7 @@ class ModPickerPopup(QDialog):
                 self.preview_tags_lbl.setText("")
 
             if folder.is_outdated and folder.outdated_reason:
-                self.preview_warning_lbl.setText(f"⚠ Outdated: {folder.outdated_reason}")
+                self.preview_warning_lbl.setText(f"Outdated: {folder.outdated_reason}")
                 self.preview_warning_lbl.show()
             else:
                 self.preview_warning_lbl.hide()
@@ -261,7 +269,7 @@ class ModPickerPopup(QDialog):
         else:
             self.preview_tags_lbl.setText("")
         if entry.is_outdated and entry.outdated_reason:
-            self.preview_warning_lbl.setText(f"⚠ Outdated: {entry.outdated_reason}")
+            self.preview_warning_lbl.setText(f"Outdated: {entry.outdated_reason}")
             self.preview_warning_lbl.show()
         else:
             self.preview_warning_lbl.hide()
