@@ -36,6 +36,7 @@ class PhysicsSystem:
         self.climbing_solid: Optional[BaseEntity] = None
         self.is_grounded: bool = False
         self._ground_state_initialized: bool = False
+        self.rolling_timer_ms: float = 0.0
 
     def update(self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None) -> None:
         """Processes physics calculations based on elapsed time."""
@@ -44,17 +45,21 @@ class PhysicsSystem:
         if not self.entity.locks.physics:
             if self.is_climbing:
                 self.stop_climb()
+            self.rolling_timer_ms = 0.0
             self.entity.velocity_x = 0.0
             self.entity.velocity_y = 0.0
             return
 
         is_dead: bool = getattr(self.entity, "is_dead", False)
-        if is_dead and self.is_climbing:
-            self.stop_climb()
+        if is_dead:
+            self.rolling_timer_ms = 0.0
+            if self.is_climbing:
+                self.stop_climb()
 
         time_scale: float = dt / 16.0
 
         if self.is_climbing:
+            self.rolling_timer_ms = 0.0
             self._tick_climb(time_scale)
             return
 
@@ -86,6 +91,7 @@ class PhysicsSystem:
         self.current_platform_rect = None
         self.is_grounded = False
         self._ground_state_initialized = True
+        self.rolling_timer_ms = 0.0
         self.entity.velocity_y = 0.0
         self.entity._clear_target_pos()
 

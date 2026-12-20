@@ -8,7 +8,8 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ..config_schema import ModConfig
 from ..constants import (
-    AnimationMeta, EntityState, EntityType, HitboxType, ItemState, StructureState,
+    AnimationMeta, EntityState, EntityType, HitboxShapeKind, HitboxType,
+    ItemState, StructureState,
 )
 
 if TYPE_CHECKING:
@@ -38,9 +39,12 @@ def parse_animations(
         # Remove any unwanted legacy fields before initializing AnimationMeta
         filtered: dict[str, Any] = {k: v for k, v in meta_dict.items() if k in clean_keys}
         meta = AnimationMeta(**filtered)
+        meta.hitbox_shape = normalize_hitbox_shape(meta.hitbox_shape).value
         if meta.extra_hitboxes:
             meta.extra_hitboxes = normalize_extra_hitboxes(meta.extra_hitboxes)
         for ov in meta.frame_overrides.values():
+            if "hitbox_shape" in ov:
+                ov["hitbox_shape"] = normalize_hitbox_shape(ov["hitbox_shape"]).value
             if "extra_hitboxes" in ov:
                 ov["extra_hitboxes"] = normalize_extra_hitboxes(ov["extra_hitboxes"])
         animations[str(anim_key)] = meta
@@ -92,6 +96,14 @@ def normalize_hitbox_tag(raw: Any) -> str:
     return tag or HitboxType.BODY.value
 
 
+def normalize_hitbox_shape(raw: Any) -> HitboxShapeKind:
+    """Normalizes a hitbox shape value to `HitboxShapeKind`."""
+    value: str = str(raw or "").strip().lower()
+    if value in (HitboxShapeKind.ELLIPSE.value, "circle"):
+        return HitboxShapeKind.ELLIPSE
+    return HitboxShapeKind.RECT
+
+
 def normalize_extra_hitboxes(raw: Any) -> list[dict[str, Any]]:
     """Validates and normalizes a list of extra/tagged hitbox dictionaries."""
     if not isinstance(raw, list):
@@ -111,6 +123,7 @@ def normalize_extra_hitboxes(raw: Any) -> list[dict[str, Any]]:
                 "y": int(entry.get("y", 0)),
                 "w": w,
                 "h": h,
+                "shape": normalize_hitbox_shape(entry.get("shape")).value,
             })
         except (TypeError, ValueError):
             continue
@@ -190,11 +203,15 @@ def resolve_animation_meta(
             fallback.hitbox_y = ref_meta.hitbox_y
             fallback.hitbox_w = ref_meta.hitbox_w
             fallback.hitbox_h = ref_meta.hitbox_h
+            fallback.hitbox_shape = normalize_hitbox_shape(ref_meta.hitbox_shape).value
         else:
             fallback.hitbox_x = int(ov0.get("hitbox_x", ref_meta.hitbox_x))
             fallback.hitbox_y = int(ov0.get("hitbox_y", ref_meta.hitbox_y))
             fallback.hitbox_w = int(ov0.get("hitbox_w", ref_meta.hitbox_w))
             fallback.hitbox_h = int(ov0.get("hitbox_h", ref_meta.hitbox_h))
+            fallback.hitbox_shape = normalize_hitbox_shape(
+                ov0.get("hitbox_shape", ref_meta.hitbox_shape)
+            ).value
         if ref_meta.extra_hitboxes:
             fallback.extra_hitboxes = deepcopy(ref_meta.extra_hitboxes)
     return fallback
@@ -406,6 +423,7 @@ def ensure_fallback_animations(
             fallback_meta.hitbox_y = base_meta.hitbox_y
             fallback_meta.hitbox_w = base_meta.hitbox_w
             fallback_meta.hitbox_h = base_meta.hitbox_h
+            fallback_meta.hitbox_shape = normalize_hitbox_shape(base_meta.hitbox_shape).value
             fallback_meta.computed_w = base_meta.computed_w
             fallback_meta.computed_h = base_meta.computed_h
             fallback_meta.base_h = base_meta.base_h
@@ -438,6 +456,7 @@ def sync_static_physics(animations: dict[str, AnimationMeta]) -> None:
         meta.hitbox_y = base_meta.hitbox_y
         meta.hitbox_w = base_meta.hitbox_w
         meta.hitbox_h = base_meta.hitbox_h
+        meta.hitbox_shape = normalize_hitbox_shape(base_meta.hitbox_shape).value
         meta.has_hold_point = base_meta.has_hold_point
         meta.hold_x = base_meta.hold_x
         meta.hold_y = base_meta.hold_y

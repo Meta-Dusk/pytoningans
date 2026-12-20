@@ -216,6 +216,7 @@ class ItemState(StrEnum):
     HELD = "held"
     DROPPED = "dropped"
     USED = "used"
+    ROLLING = "rolling"
 
 
 @unique
@@ -229,6 +230,7 @@ class EntityState(StrEnum):
     JUMPING = "jumping"
     FALLING = "falling"
     CLIMBING = "climbing"
+    ROLLING = "rolling"
     DYING = "dying"
     REVIVING = "reviving"
     ATTACK = "attack"
@@ -240,6 +242,7 @@ class StructureState(StrEnum):
     IDLE = "idle"
     ACTIVE = "active"
     OPEN = "open"
+    ROLLING = "rolling"
 
 
 @unique
@@ -264,6 +267,13 @@ class HitboxType(StrEnum):
     """Built-in hitbox type tags (custom string tags are also supported)."""
     BODY = "body"
     ATTACK = "attack"
+
+
+@unique
+class HitboxShapeKind(StrEnum):
+    """Geometric shape kind for collision hitboxes."""
+    RECT = "rect"
+    ELLIPSE = "ellipse"
 
 
 @unique

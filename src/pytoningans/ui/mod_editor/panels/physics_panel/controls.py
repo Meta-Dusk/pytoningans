@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pytoningans.core.constants import HitboxShapeKind
 from ...components import create_info_label
 from pytoningans.ui.theme import UiIcon, apply_button_icon
 
@@ -114,7 +115,7 @@ class AnchorGroup(QGroupBox):
 
 
 class CollisionHitboxGroup(QGroupBox):
-    """Primary collision hitbox X/Y/Width/Height controls."""
+    """Primary collision hitbox X/Y/Width/Height and shape controls."""
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__("Collision Hitbox", parent)
@@ -124,6 +125,12 @@ class CollisionHitboxGroup(QGroupBox):
         self.hy_spin: QSpinBox = make_spinbox(-999, 999)
         self.hw_spin: QSpinBox = make_spinbox(1, 999)
         self.hh_spin: QSpinBox = make_spinbox(1, 999)
+        self.shape_combo = QComboBox()
+        self.shape_combo.addItem("Rectangle", HitboxShapeKind.RECT)
+        self.shape_combo.addItem("Circle / Ellipse", HitboxShapeKind.ELLIPSE)
+        self.shape_combo.setToolTip(
+            "Use Circle / Ellipse for round objects and rolling ball physics."
+        )
         grid.addWidget(create_info_label("X:", "Hitbox left offset in frame."), 0, 0)
         grid.addWidget(self.hx_spin, 0, 1)
         grid.addWidget(create_info_label("Y:", "Hitbox top offset in frame."), 0, 2)
@@ -132,6 +139,13 @@ class CollisionHitboxGroup(QGroupBox):
         grid.addWidget(self.hw_spin, 1, 1)
         grid.addWidget(create_info_label("Height:", "Hitbox height in pixels."), 1, 2)
         grid.addWidget(self.hh_spin, 1, 3)
+        grid.addWidget(
+            create_info_label(
+                "Shape:", "Geometric collision shape (equal width and height = exact circle)."
+            ),
+            2, 0,
+        )
+        grid.addWidget(self.shape_combo, 2, 1, 1, 3)
 
 
 class HoldAnchorGroup(QGroupBox):

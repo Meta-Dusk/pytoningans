@@ -485,7 +485,10 @@ class AnimationSubsystem(BasePanel):
                     ov.get("attack_w", 0), ov.get("attack_h", 0),
                 )
 
-        extra_hbs = self.controller.manager.get_frame_extra_hitboxes(
+        hb_shape = self.controller.manager.get_frame_hitbox_shape(
+            state, frame_idx, anim_override=state
+        )
+        extra_specs = self.controller.manager.get_frame_extra_hitbox_specs(
             state, frame_idx, anim_override=state
         )
         self.preview_label.attack_range = self.controller.manager.attack_range
@@ -494,7 +497,9 @@ class AnimationSubsystem(BasePanel):
             hold_anchor=hold_pt,
             has_hold_point=hold_pt is not None,
             is_attack_frame=is_attack,
-            extra_hitboxes=extra_hbs,
+            extra_hitboxes=[(t, r) for t, r, _ in extra_specs],
+            hitbox_shape=hb_shape,
+            extra_hitbox_shapes=[s for _, _, s in extra_specs],
         )
         
         if self.preview_label.show_crop:

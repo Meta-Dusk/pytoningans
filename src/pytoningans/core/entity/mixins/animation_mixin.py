@@ -14,6 +14,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QPixmap, QPolygonF
     from ..animation import AnimationSystem
     from ..base_entity import BaseEntity
+    from ..physics.hitbox_geometry import EllipseParams
     from ...api import BaseBehavior, IEntity, IItem, IStructure
     from ...mod_manager import ModManager
     from ...world import WorldOverlay
@@ -31,9 +32,11 @@ class EntityAnimationMixin(BaseEntityMixin):
     sprite_rotation: float
     current_hitbox: QRect
     current_hitbox_poly: Optional[QPolygonF]
+    current_hitbox_ellipse: Optional[EllipseParams]
     current_attack_hitbox_poly: Optional[QPolygonF]
     current_extra_hitboxes: list[tuple[str, QRect]]
     current_extra_hitbox_polys: list[Optional[QPolygonF]]
+    current_extra_hitbox_ellipses: list[Optional[EllipseParams]]
     _animation_trigger_callbacks: dict[str, list[Callable[..., Any]]]
     _setup_animation_done: bool = False
 
@@ -217,8 +220,16 @@ class EntityAnimationMixin(BaseEntityMixin):
             self.current_hitbox.height(),
         )
         self.current_hitbox_poly = None
+        if self.current_hitbox_ellipse is not None:
+            cx, cy, rx, ry, angle_rad = self.current_hitbox_ellipse
+            self.current_hitbox_ellipse = (w - cx, cy, rx, ry, -angle_rad)
         self.current_attack_hitbox_poly = None
         self.current_extra_hitbox_polys = []
+        if self.current_extra_hitbox_ellipses:
+            self.current_extra_hitbox_ellipses = [
+                (w - e[0], e[1], e[2], e[3], -e[4]) if e is not None else None
+                for e in self.current_extra_hitbox_ellipses
+            ]
         if self.current_extra_hitboxes:
             self.current_extra_hitboxes = [
                 (

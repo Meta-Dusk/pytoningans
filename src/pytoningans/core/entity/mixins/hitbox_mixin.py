@@ -6,14 +6,16 @@ from PySide6.QtCore import QPointF, QRect, QRectF
 
 from .base_mixin import BaseEntityMixin
 from ..physics.helpers import get_effective_hitbox
-from ..physics.hitbox_geometry import HitboxShape, hitbox_shapes_intersect
+from ..physics.hitbox_geometry import (
+    EllipseParams, HitboxShape, hitbox_shapes_intersect,
+)
 from ...api import (
     BaseEntityBehavior,
     BaseItemBehavior,
     BaseStructureBehavior,
     Rect2D,
 )
-from ...constants import HitboxType
+from ...constants import HitboxShapeKind, HitboxType
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPolygonF
@@ -35,21 +37,29 @@ class EntityHitboxMixin(BaseEntityMixin):
     is_paused: bool
     is_dragged: bool
     current_hitbox: QRect
+    current_hitbox_shape: HitboxShapeKind
     current_hitbox_poly: Optional[QPolygonF]
+    current_hitbox_ellipse: Optional[EllipseParams]
     current_attack_hitbox: QRect
     current_attack_hitbox_poly: Optional[QPolygonF]
     current_extra_hitboxes: list[tuple[str, QRect]]
     current_extra_hitbox_polys: list[Optional[QPolygonF]]
+    current_extra_hitbox_shapes: list[HitboxShapeKind]
+    current_extra_hitbox_ellipses: list[Optional[EllipseParams]]
     _suppressed_default_collisions: set[int]
     _setup_hitboxes_done: bool = False
 
     def _setup_hitboxes(self) -> None:
         self.current_hitbox = QRect()
+        self.current_hitbox_shape = HitboxShapeKind.RECT
         self.current_hitbox_poly = None
+        self.current_hitbox_ellipse = None
         self.current_attack_hitbox = QRect()
         self.current_attack_hitbox_poly = None
         self.current_extra_hitboxes = []
         self.current_extra_hitbox_polys = []
+        self.current_extra_hitbox_shapes = []
+        self.current_extra_hitbox_ellipses = []
         self._suppressed_default_collisions = set()
         self._setup_hitboxes_done = True
 
@@ -86,18 +96,32 @@ class EntityHitboxMixin(BaseEntityMixin):
 
     @staticmethod
     def _translate_shape(
-        rect: QRectF, poly: Optional[QPolygonF], pos: QPointF, world: bool
+        rect: QRectF,
+        poly: Optional[QPolygonF],
+        ellipse: Optional[EllipseParams],
+        pos: QPointF,
+        world: bool,
     ) -> HitboxShape:
         if not world:
-            return (rect, poly)
+            return (rect, poly, ellipse)
+        translated_ellipse: Optional[EllipseParams] = (
+            (ellipse[0] + pos.x(), ellipse[1] + pos.y(), ellipse[2], ellipse[3], ellipse[4])
+            if ellipse is not None
+            else None
+        )
         return (
             rect.translated(pos),
             poly.translated(pos) if poly is not None else None,
+            translated_ellipse,
         )
 
     def _get_extra_poly(self, index: int) -> Optional[QPolygonF]:
         polys: list[Optional[QPolygonF]] = self.current_extra_hitbox_polys
         return polys[index] if index < len(polys) else None
+
+    def _get_extra_ellipse(self, index: int) -> Optional[EllipseParams]:
+        ellipses: list[Optional[EllipseParams]] = self.current_extra_hitbox_ellipses
+        return ellipses[index] if index < len(ellipses) else None
 
     def _collect_extra_shapes(
         self,
@@ -116,14 +140,20 @@ class EntityHitboxMixin(BaseEntityMixin):
             if tag_filter is not None and hb_tag != tag_filter:
                 continue
             shapes.append(
-                self._translate_shape(QRectF(rect), self._get_extra_poly(idx), pos, world)
+                self._translate_shape(
+                    QRectF(rect),
+                    self._get_extra_poly(idx),
+                    self._get_extra_ellipse(idx),
+                    pos,
+                    world,
+                )
             )
         return shapes
 
     def get_body_hitbox_shapes(self, *, world: bool = True) -> list[HitboxShape]:
         """
         Returns compound 'body' hitbox shapes
-        (AABB + optional rotated OBB polygon).
+        (AABB + optional rotated OBB polygon or ellipse).
         """
         entity: BaseEntity = self._entity()
         pos: QPointF = entity.pos()
@@ -131,6 +161,7 @@ class EntityHitboxMixin(BaseEntityMixin):
             self._translate_shape(
                 QRectF(get_effective_hitbox(entity)),
                 self.current_hitbox_poly,
+                self.current_hitbox_ellipse,
                 pos,
                 world,
             )
@@ -145,7 +176,7 @@ class EntityHitboxMixin(BaseEntityMixin):
     def get_attack_hitbox_shapes(self, *, world: bool = True) -> list[HitboxShape]:
         """
         Returns compound 'attack' hitbox shapes
-        (AABB + optional rotated OBB polygon).
+        (AABB + optional rotated OBB polygon or ellipse).
         """
         entity: BaseEntity = self._entity()
         pos: QPointF = entity.pos()
@@ -155,6 +186,7 @@ class EntityHitboxMixin(BaseEntityMixin):
                 self._translate_shape(
                     QRectF(self.current_attack_hitbox),
                     self.current_attack_hitbox_poly,
+                    None,
                     pos,
                     world,
                 )

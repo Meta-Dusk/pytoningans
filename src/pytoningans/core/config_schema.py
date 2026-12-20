@@ -21,6 +21,8 @@ class BehaviorConfig:
     rotate_hitboxes: bool = False
     rotate_flying_hitboxes: bool = False
     bounciness: float = 0.0
+    can_roll: bool = False
+    slipperiness: float = 0.0
     solid_collision: bool = False
     allow_wall_climb: bool = True
     repeatable_use: bool = False

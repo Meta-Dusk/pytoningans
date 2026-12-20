@@ -53,6 +53,7 @@ class EntityState(StrEnum):
     JUMPING = "jumping"
     FALLING = "falling"
     CLIMBING = "climbing"
+    ROLLING = "rolling"
     DYING = "dying"
     REVIVING = "reviving"
     ATTACK = "attack"
@@ -62,6 +63,7 @@ class StructureState(StrEnum):
     IDLE = "idle"
     ACTIVE = "active"
     OPEN = "open"
+    ROLLING = "rolling"
 
 @unique
 class ItemState(StrEnum):
@@ -69,6 +71,7 @@ class ItemState(StrEnum):
     HELD = "held"
     DROPPED = "dropped"
     USED = "used"
+    ROLLING = "rolling"
 
 @unique
 class BehaviorType(StrEnum):
@@ -87,6 +90,11 @@ class InteractionType(StrEnum):
 class HitboxType(StrEnum):
     BODY = "body"
     ATTACK = "attack"
+
+@unique
+class HitboxShapeKind(StrEnum):
+    RECT = "rect"
+    ELLIPSE = "ellipse"
 
 type StateName = Union[str, EntityState, StructureState, ItemState]
 type AnimationName = Union[str, StrEnum]
@@ -130,6 +138,7 @@ class AnimationMeta:
     hitbox_y: int = 0
     hitbox_w: int = 0
     hitbox_h: int = 0
+    hitbox_shape: str = HitboxShapeKind.RECT
 
     # Item Hold Anchor (2nd anchor for held items)
     has_hold_point: bool = False

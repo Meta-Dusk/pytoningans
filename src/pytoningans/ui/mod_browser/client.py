@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from ...core.config_schema import CURRENT_CONFIG_VERSION
 from ...core.constants import EntityType
 from ...core.mod_manager import (
-    get_available_mods_with_type, get_available_packs,
+    get_available_mods_with_type, get_available_packs, get_pack_compatibility,
 )
 from ...core.settings import SettingsManager
 from ...core.mod_manager import resolve_mod_path
@@ -48,6 +48,7 @@ class PublishResult:
     item: CommunityModItem
 
 
+# TODO: Refactor ModBrowserClient to be more modular or have mixins instead
 class ModBrowserClient:
     """
     Manages community mod browsing, catalog searching, package downloads, and local installations.
@@ -185,6 +186,8 @@ class ModBrowserClient:
                 continue
             folder: Path = self.mods_dir / pack_id
             contained: list[str] = []
+            child_versions: list[tuple[Optional[str], Optional[int]]] = []
+            min_child_cfg_ver: Optional[int] = None
             if folder.exists():
                 for sub_category in ("entities", "items", "structures"):
                     sub_category_dir: Path = folder / sub_category
@@ -198,10 +201,27 @@ class ModBrowserClient:
                                     config.read_text(encoding="utf-8")
                                 )
                                 contained.append(config_info.get("name", child.name))
+                                c_app: str = str(config_info.get("app_version") or "").strip()
+                                raw_cv = config_info.get("version", 1)
+                                try:
+                                    c_cfg: int = int(raw_cv)
+                                except (TypeError, ValueError):
+                                    c_cfg = 1
+                                child_versions.append((c_app, c_cfg))
+                                if min_child_cfg_ver is None or c_cfg < min_child_cfg_ver:
+                                    min_child_cfg_ver = c_cfg
                             except Exception:
                                 contained.append(child.name)
                         else:
                             contained.append(child.name)
+
+            pack_compat = get_pack_compatibility(pack.manifest.app_version, child_versions)
+            pack_cfg_ver: int = (
+                min_child_cfg_ver
+                if (pack_compat.is_outdated and min_child_cfg_ver is not None)
+                else CURRENT_CONFIG_VERSION
+            )
+            pack_target_app: str = pack_compat.effective_app_version or get_app_version()
             size: int = 0
             if folder.exists():
                 try:
@@ -247,6 +267,8 @@ class ModBrowserClient:
                     contained_entities=contained,
                     is_installed=True,
                     installed_version=pack.manifest.version or "1.0.0",
+                    config_version=pack_cfg_ver,
+                    target_app_version=pack_target_app,
                     is_local_only=True,
                 )
             )

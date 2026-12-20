@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Any, Optional
 from PySide6.QtCore import QPoint, QRect, Signal
 from PySide6.QtWidgets import QMessageBox, QVBoxLayout
 
-from pytoningans.core.constants import EntityType
+from pytoningans.core.constants import EntityType, HitboxShapeKind
+from pytoningans.core.mod_manager.config_io import normalize_hitbox_shape
 from ...components import CollapsibleSection
 from ..base_panel import BasePanel
 from .controls import (
@@ -92,6 +93,7 @@ class PhysicsPanel(BasePanel):
         self.hy_spin = self.hitbox_group.hy_spin
         self.hw_spin = self.hitbox_group.hw_spin
         self.hh_spin = self.hitbox_group.hh_spin
+        self.hitbox_shape_combo = self.hitbox_group.shape_combo
         self.hold_check = self.hold_group.hold_check
         self.hold_x_spin = self.hold_group.hold_x_spin
         self.hold_y_spin = self.hold_group.hold_y_spin
@@ -152,6 +154,7 @@ class PhysicsPanel(BasePanel):
             self.hold_x_spin, self.hold_y_spin,
         ):
             spin.valueChanged.connect(self._on_spinbox_changed)
+        self.hitbox_shape_combo.currentIndexChanged.connect(self._on_spinbox_changed)
 
     def _is_living_entity(self) -> bool:
         return self.controller.manager.entity_type == EntityType.ENTITY
@@ -293,6 +296,13 @@ class PhysicsPanel(BasePanel):
         self.hy_spin.setValue(hitbox.y())
         self.hw_spin.setValue(hitbox.width())
         self.hh_spin.setValue(hitbox.height())
+        hb_shape: HitboxShapeKind = self.controller.manager.get_frame_hitbox_shape(
+            state, frame_idx, anim_override=state
+        )
+        shape_idx: int = self.hitbox_shape_combo.findData(hb_shape)
+        self.hitbox_shape_combo.blockSignals(True)
+        self.hitbox_shape_combo.setCurrentIndex(max(0, shape_idx))
+        self.hitbox_shape_combo.blockSignals(False)
         self.atkx_spin.setValue(ov_state.attack_hitbox.x())
         self.atky_spin.setValue(ov_state.attack_hitbox.y())
         self.atkw_spin.setValue(ov_state.attack_hitbox.width())
@@ -313,10 +323,10 @@ class PhysicsPanel(BasePanel):
         self.triggers_input.setText(", ".join(ov_state.triggers))
         self.triggers_input.blockSignals(False)
 
-        raw_extra_hbs = self.controller.manager.get_frame_extra_hitboxes(
+        raw_extra_specs = self.controller.manager.get_frame_extra_hitbox_specs(
             state, frame_idx, anim_override=state
         )
-        self.extra_hitboxes_group.set_entries_from_qrects(raw_extra_hbs)
+        self.extra_hitboxes_group.set_entries_from_specs(raw_extra_specs)
 
         if self.preview_label is not None:
             self.preview_label.attack_range = (
@@ -331,6 +341,8 @@ class PhysicsPanel(BasePanel):
                 is_attack_frame=ov_state.is_attack if is_living else False,
                 extra_hitboxes=self.extra_hitboxes_group.to_qrect_tuples(),
                 selected_extra_index=self.extra_hitboxes_group.current_row(),
+                hitbox_shape=hb_shape,
+                extra_hitbox_shapes=self.extra_hitboxes_group.to_shape_list(),
             )
         self._is_loading = False
 
@@ -338,6 +350,7 @@ class PhysicsPanel(BasePanel):
         if self.preview_label is None:
             return
         self.preview_label.extra_hitboxes = self.extra_hitboxes_group.to_qrect_tuples()
+        self.preview_label.extra_hitbox_shapes = self.extra_hitboxes_group.to_shape_list()
         self.preview_label.selected_extra_hitbox_index = self.extra_hitboxes_group.current_row()
         self.preview_label.update()
 
@@ -393,7 +406,13 @@ class PhysicsPanel(BasePanel):
 
         if self.preview_label is not None:
             self.preview_label.update_physics_overlay(
-                anchor, hitbox, atk_hitbox, hold_anchor, has_hold, is_attack_frame=is_attack
+                anchor,
+                hitbox,
+                atk_hitbox,
+                hold_anchor,
+                has_hold,
+                is_attack_frame=is_attack,
+                hitbox_shape=normalize_hitbox_shape(self.hitbox_shape_combo.currentData()),
             )
         self._save_to_override()
         self._update_visibility_groups()
@@ -406,6 +425,7 @@ class PhysicsPanel(BasePanel):
             hitbox_y=self.hy_spin.value(),
             hitbox_w=self.hw_spin.value(),
             hitbox_h=self.hh_spin.value(),
+            hitbox_shape=normalize_hitbox_shape(self.hitbox_shape_combo.currentData()).value,
             is_attack_frame=self.attack_frame_check.isChecked(),
             attack_x=self.atkx_spin.value(),
             attack_y=self.atky_spin.value(),
@@ -466,6 +486,10 @@ class PhysicsPanel(BasePanel):
         self.hy_spin.setValue(vals.hitbox_y)
         self.hw_spin.setValue(vals.hitbox_w)
         self.hh_spin.setValue(vals.hitbox_h)
+        shape_idx: int = self.hitbox_shape_combo.findData(
+            normalize_hitbox_shape(vals.hitbox_shape)
+        )
+        self.hitbox_shape_combo.setCurrentIndex(max(0, shape_idx))
         self.attack_frame_check.setChecked(vals.is_attack_frame)
         self.atkx_spin.setValue(vals.attack_x)
         self.atky_spin.setValue(vals.attack_y)
@@ -492,7 +516,8 @@ class PhysicsPanel(BasePanel):
             return
         target_hw: int = self.hw_spin.value()
         target_hh: int = self.hh_spin.value()
-        magic_propagate_hitboxes(meta, target_hw, target_hh)
+        target_shape: str = normalize_hitbox_shape(self.hitbox_shape_combo.currentData()).value
+        magic_propagate_hitboxes(meta, target_hw, target_hh, hitbox_shape=target_shape)
         self.load_data()
         QMessageBox.information(
             self,

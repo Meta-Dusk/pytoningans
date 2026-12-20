@@ -27,11 +27,18 @@ from .discovery import (
     get_available_packs, invalidate_mod_list_cache, resolve_mod_path,
 )
 from .modpack import ModPackRegistry
-from .physics import get_frame_extra_hitboxes, get_frame_hold_point, get_frame_physics
+from .physics import (
+    get_frame_extra_hitbox_specs,
+    get_frame_extra_hitboxes,
+    get_frame_hitbox_shape,
+    get_frame_hold_point,
+    get_frame_physics,
+)
 from .sprites import bake_sprite_sheet, get_frame, resize_sprite_sheet, resolve_dimensions
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QPoint, QRect
+    from ..constants import HitboxShapeKind
     from .modpack import ModPack
     from .discovery import ModEntryInfo
     from .cache import CacheKey
@@ -69,6 +76,7 @@ class ModManager:
         self.smooth_scaling: bool = False
         self.is_static: bool = False
         self._static_physics_cache: Optional[tuple[QPoint, QRect]] = None
+        self._static_hitbox_shape_cache: Optional[HitboxShapeKind] = None
 
         self.config_version: int = CURRENT_CONFIG_VERSION
         self.app_version: str = ""
@@ -78,6 +86,8 @@ class ModManager:
         self.rotate_hitboxes: bool = False
         self.rotate_flying_hitboxes: bool = False
         self.bounciness: float = 0.0
+        self.can_roll: bool = False
+        self.slipperiness: float = 0.0
         self.solid_collision: bool = False
         self.allow_wall_climb: bool = True
         self.repeatable_use: bool = False
@@ -212,6 +222,7 @@ class ModManager:
         self.tags = [t.lower().strip() for t in tags if t.strip()]
 
         self._static_physics_cache = None
+        self._static_hitbox_shape_cache = None
         self.is_static = data.get("is_static", False)
         if not self.is_static and entity_type in (EntityType.ITEM, EntityType.STRUCTURE):
             if data.get("columns", 1) == 1 and data.get("rows", 1) == 1:
@@ -266,6 +277,13 @@ class ModManager:
             self.bounciness = 0.55
         else:
             self.bounciness = 0.0
+        self.can_roll = bool(behavior_data.get("can_roll", False))
+        try:
+            self.slipperiness = max(
+                0.0, min(1.0, float(behavior_data.get("slipperiness", 0.0)))
+            )
+        except (TypeError, ValueError):
+            self.slipperiness = 0.0
         self.solid_collision = bool(behavior_data.get("solid_collision", False))
         self.allow_wall_climb = bool(behavior_data.get("allow_wall_climb", True))
         self.repeatable_use = bool(behavior_data.get("repeatable_use", False))
@@ -367,6 +385,7 @@ class ModManager:
         if self.is_static:
             sync_static_physics(self.animations)
         self._static_physics_cache = None
+        self._static_hitbox_shape_cache = None
 
         current_app_ver: str = get_app_version()
         self.app_version = current_app_ver
@@ -389,6 +408,8 @@ class ModManager:
                 rotate_hitboxes=self.rotate_hitboxes,
                 rotate_flying_hitboxes=self.rotate_flying_hitboxes,
                 bounciness=self.bounciness,
+                can_roll=self.can_roll,
+                slipperiness=self.slipperiness,
                 solid_collision=self.solid_collision,
                 allow_wall_climb=self.allow_wall_climb,
                 repeatable_use=self.repeatable_use,
@@ -421,6 +442,16 @@ class ModManager:
 
         self.config = config
         save_config_file(config_path, config)
+        if self.pack_id:
+            from .modpack import sync_pack_manifest
+
+            pack_dir: Path = (
+                self.pack.folder_path
+                if self.pack is not None
+                else (self.mods_dir / self.pack_id)
+            )
+            if (pack_dir / "pack.json").is_file():
+                sync_pack_manifest(pack_dir)
         self.invalidate_mod_list_cache()
         try:
             generate_animations_enum(mod_path, self.animations)
@@ -464,7 +495,10 @@ class ModManager:
         *,
         anim_override: Optional[str] = None,
     ) -> Optional[QPixmap]:
-        """Crops and returns the specific animation frame from the sprite sheet with caching."""
+        """
+        Crops and returns the specific animation frame from the
+        sprite sheet with caching.
+        """
         return get_frame(
             self._global_sheet,
             self.current_mod_name,
@@ -476,7 +510,10 @@ class ModManager:
         )
 
     def bake_sprite_sheet(self) -> bool:
-        """Permanently bakes all crop/stride settings into a new uniform sprite sheet file."""
+        """
+        Permanently bakes all crop/stride settings into a new
+        uniform sprite sheet file.
+        """
         baked = bake_sprite_sheet(
             self.mods_dir,
             self.current_mod_folder,
@@ -490,6 +527,7 @@ class ModManager:
             self.global_columns = baked.columns
             self.global_rows = baked.rows
             self._static_physics_cache = None
+            self._static_hitbox_shape_cache = None
             self._resolve_dimensions()
             self.save_mod_config(self.current_mod_folder, self.current_mod_name)
             self.invalidate_mod_list_cache()
@@ -504,7 +542,10 @@ class ModManager:
         smooth: bool = False,
         scale_metadata: bool = True,
     ) -> bool:
-        """Resizes sprite_sheet.png and optionally scales animation metadata proportionally."""
+        """
+        Resizes sprite_sheet.png and optionally scales animation
+        metadata proportionally.
+        """
         success, new_sheet = resize_sprite_sheet(
             self.mods_dir,
             self.current_mod_folder,
@@ -518,6 +559,7 @@ class ModManager:
         if success and new_sheet is not None:
             self._global_sheet = new_sheet
             self._static_physics_cache = None
+            self._static_hitbox_shape_cache = None
             self._resolve_dimensions()
             self.save_mod_config(self.current_mod_folder, self.current_mod_name)
             self.invalidate_mod_list_cache()
@@ -542,7 +584,10 @@ class ModManager:
     ) -> tuple[QPoint, QRect]:
         """Returns the (Anchor Point, Hitbox Rect) for the current frame."""
         if self.is_static:
-            if self._static_physics_cache is not None and anim_override is None:
+            if (
+                self._static_physics_cache is not None and
+                anim_override is None
+            ):
                 return self._static_physics_cache
             result: tuple[QPoint, QRect] = get_frame_physics(
                 self.animations,
@@ -573,9 +618,48 @@ class ModManager:
         anim_override: Optional[str] = None,
     ) -> Optional[QPoint]:
         """
-        Returns the custom Item Hold Anchor Point for the current frame if configured, or None.
+        Returns the custom Item Hold Anchor Point for
+        the current frame if configured, or None.
         """
         return get_frame_hold_point(
+            self.animations,
+            state,
+            tick_index,
+            self.is_static,
+            state_animations=self.state_animations,
+            anim_override=anim_override,
+        )
+
+    def get_frame_hitbox_shape(
+        self,
+        state: str,
+        tick_index: int,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> HitboxShapeKind:
+        """
+        Returns the primary collision hitbox shape
+        kind for the current frame.
+        """
+        if self.is_static:
+            if (
+                self._static_hitbox_shape_cache is not None and
+                anim_override is None
+            ):
+                return self._static_hitbox_shape_cache
+            shape: HitboxShapeKind = get_frame_hitbox_shape(
+                self.animations,
+                state,
+                tick_index,
+                self.is_static,
+                state_animations=self.state_animations,
+                anim_override=anim_override,
+            )
+            if anim_override is None:
+                self._static_hitbox_shape_cache = shape
+            return shape
+
+        return get_frame_hitbox_shape(
             self.animations,
             state,
             tick_index,
@@ -591,8 +675,31 @@ class ModManager:
         *,
         anim_override: Optional[str] = None,
     ) -> list[tuple[str, QRect]]:
-        """Returns normalized (tag, QRect) additional/tagged hitboxes for the current frame."""
+        """
+        Returns normalized (tag, QRect) additional/tagged hitboxes for
+        the current frame.
+        """
         return get_frame_extra_hitboxes(
+            self.animations,
+            state,
+            tick_index,
+            self.is_static,
+            state_animations=self.state_animations,
+            anim_override=anim_override,
+        )
+
+    def get_frame_extra_hitbox_specs(
+        self,
+        state: str,
+        tick_index: int,
+        *,
+        anim_override: Optional[str] = None,
+    ) -> list[tuple[str, QRect, HitboxShapeKind]]:
+        """
+        Returns normalized (tag, QRect, HitboxShapeKind)
+        additional/tagged hitboxes.
+        """
+        return get_frame_extra_hitbox_specs(
             self.animations,
             state,
             tick_index,

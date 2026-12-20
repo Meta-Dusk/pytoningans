@@ -24,8 +24,9 @@ from ...ui.mod_editor.components import CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
 from ...ui.mod_editor.resize_dialog import ResizeSpriteDialog
 from ...ui.mod_editor.panels import (
-    BasePanel, AnimationSubsystem, BehaviorStatsPanel, BehaviorScriptPanel, StructureBehaviorPanel,
-    ItemBehaviorPanel, DialoguePanel, PhysicsPanel, InstanceNamesPanel, TagsPanel
+    BasePanel, AnimationSubsystem, BehaviorStatsPanel, BehaviorScriptPanel,
+    StructureBehaviorPanel, ItemBehaviorPanel, DialoguePanel, PhysicsPanel,
+    InstanceNamesPanel, TagsPanel, ModPackControllerPanel,
 )
 
 if TYPE_CHECKING:
@@ -138,11 +139,13 @@ class ModEditorWindow(QWidget):
         )
         self.instance_names_panel = InstanceNamesPanel(self.controller)
         self.tags_panel = TagsPanel(self.controller)
+        self.modpack_controller_panel = ModPackControllerPanel(self.controller)
         
         self.panels: list[BasePanel] = [
             self.dialogue_panel, self.behavior_stats, self.behavior_script,
             self.structure_behavior, self.item_behavior, self.anim_sys,
-            self.physics_panel, self.instance_names_panel, self.tags_panel
+            self.physics_panel, self.instance_names_panel, self.tags_panel,
+            self.modpack_controller_panel,
         ]
 
         # Scroll Areas & Responsive Splitter
@@ -229,9 +232,11 @@ class ModEditorWindow(QWidget):
         self.right_layout.addWidget(self.behavior_script)
         self.right_layout.addWidget(self.structure_behavior)
         self.right_layout.addWidget(self.item_behavior)
+        self.right_layout.addWidget(self.modpack_controller_panel)
         self.right_layout.addWidget(self.dialogue_panel)
         self.structure_behavior.hide()
         self.item_behavior.hide()
+        self.modpack_controller_panel.hide()
         
         left_scroll.setWidget(left_content)
         right_scroll.setWidget(right_content)

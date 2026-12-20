@@ -76,8 +76,10 @@ class EntityDragMixin(BaseEntityMixin):
                 living_entity.release_cursor()
             self.is_dragged = True
             entity.bring_to_front()
-            if self.physics_sys is not None and self.physics_sys.is_climbing:
-                self.physics_sys.stop_climb()
+            if self.physics_sys is not None:
+                self.physics_sys.rolling_timer_ms = 0.0
+                if self.physics_sys.is_climbing:
+                    self.physics_sys.stop_climb()
             self.sprite_rotation = 0.0
             if (
                 self.anim_sys is not None and

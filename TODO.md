@@ -53,9 +53,8 @@ None for now.
 
 ## Main Features
 
-- [P4] Add circular hitboxes if possible. Make them optimized for "ball" behaviors. Also include a new "rolling" state (only if the circular hitbox is used for "ball" entities).
+- [P4] Update the Mod Release Card widget in the Mod Browser window to be better UI/UX-wise. Make it better to view its contents, and have thumbnails for the pack, and its submods and such.
 
 ## Mod Editor Improvements
 
-- [P4] Add feature to handle modpack controller (the script for it), such as adding, removing, or opening it.
 - [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).

@@ -22,7 +22,7 @@ def _make_group_box(title: str) -> tuple[QGroupBox, QFormLayout]:
     form.setVerticalSpacing(6)
     return group, form
 
-
+# TODO: Refactor each behavior-specific panel by moving them elsewhere
 class BehaviorStatsPanel(BasePanel):
     attack_range_changed = Signal(int)
     can_drag_changed = Signal(bool)
@@ -144,6 +144,12 @@ class BehaviorStatsPanel(BasePanel):
         # --- Group 4: Physics & World Collision ---
         phys_group, phys_form = _make_group_box("Physics and World Collision")
         self.bounciness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.slipperiness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.can_roll_check = QCheckBox("Allow Rolling (Ball Physics on Circular Hitbox)")
+        self.can_roll_check.setToolTip(
+            "When enabled and the primary hitbox shape is Circle / Ellipse, "
+            "horizontal momentum rolls the entity continuously and enters the rolling state."
+        )
         self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.allow_wall_climb_check = QCheckBox("Allow Wall Climbing on Sides")
         self.allow_wall_climb_check.setChecked(True)
@@ -159,6 +165,14 @@ class BehaviorStatsPanel(BasePanel):
             create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
             self.bounciness_spin,
         )
+        phys_form.addRow(
+            create_info_label(
+                "Slipperiness:",
+                "Ground coasting factor (0.0 = standard friction, 1.0 = ice-like coasting).",
+            ),
+            self.slipperiness_spin,
+        )
+        phys_form.addRow("", self.can_roll_check)
         phys_form.addRow("", self.solid_collision_check)
         phys_form.addRow("", self.allow_wall_climb_check)
         phys_form.addRow("", self.ignore_window_physics_check)
@@ -179,6 +193,8 @@ class BehaviorStatsPanel(BasePanel):
         self.rotate_on_drag_check.stateChanged.connect(self._on_rotate_on_drag_toggled)
         self.drag_rotation_angle_spin.valueChanged.connect(self._on_edited)
         self.bounciness_spin.valueChanged.connect(self._on_edited)
+        self.slipperiness_spin.valueChanged.connect(self._on_edited)
+        self.can_roll_check.stateChanged.connect(self._on_edited)
         self.solid_collision_check.stateChanged.connect(self._on_solid_collision_toggled)
         self.allow_wall_climb_check.stateChanged.connect(self._on_edited)
         self.can_fly_check.stateChanged.connect(self._on_can_fly_toggled)
@@ -252,6 +268,8 @@ class BehaviorStatsPanel(BasePanel):
             "rotate_hitboxes": self.rotate_hitboxes_check.isChecked(),
             "rotate_flying_hitboxes": self.rotate_flying_hitboxes_check.isChecked(),
             "bounciness": self.bounciness_spin.value(),
+            "slipperiness": self.slipperiness_spin.value(),
+            "can_roll": self.can_roll_check.isChecked(),
             "solid_collision": self.solid_collision_check.isChecked(),
             "allow_wall_climb": self.allow_wall_climb_check.isChecked(),
             "can_fly": self.can_fly_check.isChecked(),
@@ -279,6 +297,8 @@ class BehaviorStatsPanel(BasePanel):
         self.rotate_hitboxes_check.setChecked(bool(stats.get("rotate_hitboxes", False)))
         self.rotate_flying_hitboxes_check.setChecked(bool(stats.get("rotate_flying_hitboxes", False)))
         self.bounciness_spin.setValue(float(stats.get("bounciness", 0.0)))
+        self.slipperiness_spin.setValue(float(stats.get("slipperiness", 0.0)))
+        self.can_roll_check.setChecked(bool(stats.get("can_roll", False)))
         self.solid_collision_check.setChecked(bool(stats.get("solid_collision", False)))
         self.allow_wall_climb_check.setChecked(bool(stats.get("allow_wall_climb", True)))
         self.can_fly_check.setChecked(stats.get("can_fly", False))
@@ -458,6 +478,12 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
             "When enabled, this structure spawns with gravity disabled and floats in place."
         )
         self.bounciness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.slipperiness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.can_roll_check = QCheckBox("Allow Rolling (Ball Physics on Circular Hitbox)")
+        self.can_roll_check.setToolTip(
+            "When enabled and the primary hitbox shape is Circle / Ellipse, "
+            "horizontal momentum rolls the structure continuously and enters the rolling state."
+        )
         self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.allow_wall_climb_check = QCheckBox("Allow Wall Climbing on Sides")
         self.allow_wall_climb_check.setChecked(True)
@@ -465,6 +491,8 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
 
         self.can_fly_check.stateChanged.connect(self._on_structure_physics_changed)
         self.bounciness_spin.valueChanged.connect(self._on_structure_physics_changed)
+        self.slipperiness_spin.valueChanged.connect(self._on_structure_physics_changed)
+        self.can_roll_check.stateChanged.connect(self._on_structure_physics_changed)
         self.solid_collision_check.stateChanged.connect(self._on_structure_physics_changed)
         self.allow_wall_climb_check.stateChanged.connect(self._on_structure_physics_changed)
         self.ignore_window_physics_check.stateChanged.connect(self._on_structure_physics_changed)
@@ -474,6 +502,14 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
             create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
             self.bounciness_spin,
         )
+        phys_form.addRow(
+            create_info_label(
+                "Slipperiness:",
+                "Ground coasting factor (0.0 = standard friction, 1.0 = ice-like coasting).",
+            ),
+            self.slipperiness_spin,
+        )
+        phys_form.addRow("", self.can_roll_check)
         phys_form.addRow("", self.solid_collision_check)
         phys_form.addRow("", self.allow_wall_climb_check)
         phys_form.addRow("", self.ignore_window_physics_check)
@@ -494,6 +530,8 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
         mm.fade_in_on_spawn = self.fade_in_check.isChecked()
         mm.can_fly = self.can_fly_check.isChecked()
         mm.bounciness = self.bounciness_spin.value()
+        mm.slipperiness = self.slipperiness_spin.value()
+        mm.can_roll = self.can_roll_check.isChecked()
         mm.solid_collision = self.solid_collision_check.isChecked()
         mm.allow_wall_climb = self.allow_wall_climb_check.isChecked()
         mm.ignore_window_physics = self.ignore_window_physics_check.isChecked()
@@ -509,6 +547,8 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
         self.fade_in_check.setChecked(bool(mm.fade_in_on_spawn))
         self.can_fly_check.setChecked(bool(mm.can_fly))
         self.bounciness_spin.setValue(float(mm.bounciness))
+        self.slipperiness_spin.setValue(float(mm.slipperiness))
+        self.can_roll_check.setChecked(bool(mm.can_roll))
         self.solid_collision_check.setChecked(bool(mm.solid_collision))
         self.allow_wall_climb_check.setChecked(bool(mm.allow_wall_climb))
         self.ignore_window_physics_check.setChecked(bool(mm.ignore_window_physics))
@@ -602,6 +642,12 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
             "When enabled, this item spawns with gravity disabled and floats in place."
         )
         self.bounciness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.slipperiness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
+        self.can_roll_check = QCheckBox("Allow Rolling (Ball Physics on Circular Hitbox)")
+        self.can_roll_check.setToolTip(
+            "When enabled and the primary hitbox shape is Circle / Ellipse, "
+            "horizontal momentum rolls the item continuously and enters the rolling state."
+        )
         self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.allow_wall_climb_check = QCheckBox("Allow Wall Climbing on Sides")
         self.allow_wall_climb_check.setChecked(True)
@@ -609,6 +655,8 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
 
         self.can_fly_check.stateChanged.connect(self._on_item_physics_changed)
         self.bounciness_spin.valueChanged.connect(self._on_item_physics_changed)
+        self.slipperiness_spin.valueChanged.connect(self._on_item_physics_changed)
+        self.can_roll_check.stateChanged.connect(self._on_item_physics_changed)
         self.solid_collision_check.stateChanged.connect(self._on_item_physics_changed)
         self.allow_wall_climb_check.stateChanged.connect(self._on_item_physics_changed)
         self.ignore_window_physics_check.stateChanged.connect(self._on_item_physics_changed)
@@ -618,6 +666,14 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
             create_info_label("Bounciness:", "Restitution factor (0.0 = none, 1.0 = full bounce)."),
             self.bounciness_spin,
         )
+        phys_form.addRow(
+            create_info_label(
+                "Slipperiness:",
+                "Ground coasting factor (0.0 = standard friction, 1.0 = ice-like coasting).",
+            ),
+            self.slipperiness_spin,
+        )
+        phys_form.addRow("", self.can_roll_check)
         phys_form.addRow("", self.solid_collision_check)
         phys_form.addRow("", self.allow_wall_climb_check)
         phys_form.addRow("", self.ignore_window_physics_check)
@@ -639,6 +695,8 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         mm.fade_in_on_spawn = self.fade_in_check.isChecked()
         mm.can_fly = self.can_fly_check.isChecked()
         mm.bounciness = self.bounciness_spin.value()
+        mm.slipperiness = self.slipperiness_spin.value()
+        mm.can_roll = self.can_roll_check.isChecked()
         mm.solid_collision = self.solid_collision_check.isChecked()
         mm.allow_wall_climb = self.allow_wall_climb_check.isChecked()
         mm.ignore_window_physics = self.ignore_window_physics_check.isChecked()
@@ -655,6 +713,8 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         self.fade_in_check.setChecked(bool(mm.fade_in_on_spawn))
         self.can_fly_check.setChecked(bool(mm.can_fly))
         self.bounciness_spin.setValue(float(mm.bounciness))
+        self.slipperiness_spin.setValue(float(mm.slipperiness))
+        self.can_roll_check.setChecked(bool(mm.can_roll))
         self.solid_collision_check.setChecked(bool(mm.solid_collision))
         self.allow_wall_climb_check.setChecked(bool(mm.allow_wall_climb))
         self.ignore_window_physics_check.setChecked(bool(mm.ignore_window_physics))

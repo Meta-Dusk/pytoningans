@@ -1,9 +1,9 @@
-import subprocess
 from pathlib import Path
 from PySide6.QtWidgets import QWidget, QFormLayout, QVBoxLayout, QPushButton
 
-from pytoningans.ui.mod_editor.controller import ModEditorController
-from pytoningans.ui.mod_editor.components import CollapsibleSection
+from ..controller import ModEditorController
+from ..components import CollapsibleSection
+from pytoningans.utils import open_script_in_editor
 
 class BasePanel(QWidget):
     """Contains the shared methods of all Mod Editor Panels."""
@@ -71,13 +71,9 @@ class BaseBehaviorPanel(BasePanel):
     
     def _open_script(self) -> None:
         path: Path = self._get_script_path()
-        if not path.exists(): self._create_script()
-        try:
-            #? Cast Path objects to strings for the CLI arguments
-            subprocess.Popen(['code', str(self.controller.manager.mods_dir), str(path)], shell=True)
-        except Exception:
-            #? os.startfile natively supports Path-like objects in Python 3.8+
-            import os; os.startfile(path)
+        if not path.exists():
+            self._create_script()
+        open_script_in_editor(self.controller.manager.mods_dir, path)
     
     def _create_script(self) -> None:
         path: Path = self._get_script_path()

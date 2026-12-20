@@ -169,6 +169,8 @@ class ModEditorController:
             "rotate_hitboxes": self.manager.rotate_hitboxes,
             "rotate_flying_hitboxes": self.manager.rotate_flying_hitboxes,
             "bounciness": self.manager.bounciness,
+            "can_roll": self.manager.can_roll,
+            "slipperiness": self.manager.slipperiness,
             "solid_collision": self.manager.solid_collision,
             "allow_wall_climb": self.manager.allow_wall_climb,
             "can_fly": self.manager.can_fly,
@@ -207,6 +209,9 @@ class ModEditorController:
             self.manager.bounciness = max(0.0, min(1.0, float(stats["bounciness"])))
         elif "is_bouncy" in stats:
             self.manager.bounciness = 0.55 if stats["is_bouncy"] else 0.0
+        self.manager.can_roll = bool(stats.get("can_roll", self.manager.can_roll))
+        if "slipperiness" in stats:
+            self.manager.slipperiness = max(0.0, min(1.0, float(stats["slipperiness"])))
         self.manager.solid_collision = bool(stats.get("solid_collision", self.manager.solid_collision))
         self.manager.allow_wall_climb = bool(stats.get("allow_wall_climb", self.manager.allow_wall_climb))
         self.manager.can_fly = stats.get("can_fly", self.manager.can_fly)

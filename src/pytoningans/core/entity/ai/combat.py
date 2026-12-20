@@ -229,7 +229,7 @@ def process_combat(ai: AISystem) -> None:
                     base_hitbox.x() + base_hitbox.width(),
                     base_hitbox.y(), range_px, base_hitbox.height()
                 )
-            attack_shapes = [(QRectF(atk_hitbox).translated(ai.entity.pos()), None)]
+            attack_shapes = [(QRectF(atk_hitbox).translated(ai.entity.pos()), None, None)]
         else:
             return
 

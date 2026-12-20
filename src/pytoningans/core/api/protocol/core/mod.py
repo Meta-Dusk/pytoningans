@@ -25,6 +25,8 @@ class IModInfo(Protocol):
     regen_rate: float
     bounciness: float
     is_bouncy: bool
+    can_roll: bool
+    slipperiness: float
     solid_collision: bool
     allow_wall_climb: bool
     repeatable_use: bool

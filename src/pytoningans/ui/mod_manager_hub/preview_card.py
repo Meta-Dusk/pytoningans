@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ...core.mod_manager import get_pack_script_path, has_pack_script
 from ..mod_catalog import load_folder_preview_pixmap, load_mod_preview_pixmap
 from ..theme import IconLabel, UiIcon, get_themed_pixmap
 
@@ -126,6 +127,13 @@ class ModPreviewCard(QFrame):
 
         self._set_warning(folder.outdated_reason if folder.is_outdated else "")
         details: list[str] = []
+        if not folder.is_standalone and folder.folder_path is not None:
+            script_name: str = get_pack_script_path(folder.folder_path).name
+            details.append(
+                f"Controller: {script_name}"
+                if has_pack_script(folder.folder_path)
+                else "Controller: None"
+            )
         if folder.description.strip():
             details.append(folder.description.strip())
         if folder.tags:

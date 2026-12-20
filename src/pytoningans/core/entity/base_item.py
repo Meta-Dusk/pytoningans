@@ -132,6 +132,8 @@ class BaseItem(BaseEntity):
         # Disable physics simulation while held
         self.locks.physics = False
         self.velocity_y = 0.0
+        if self.physics_sys is not None:
+            self.physics_sys.rolling_timer_ms = 0.0
         self.state = ItemState.HELD
         self._update_held_position()
         return True

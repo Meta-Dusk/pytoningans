@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 
 from ...core.constants import EntityType
 from ...core.mod_manager.modpack import ModPackRegistry
-from ...core.mod_manager.versioning import get_mod_compatibility
+from ...core.mod_manager.versioning import get_pack_compatibility
 from ...core.settings import SettingsManager
 from ..theme import UiIcon, apply_button_icon
 from .delegate import ModCatalogDelegate
@@ -413,9 +413,6 @@ class ModCatalogTableWidget(QWidget):
                 author = pack_obj.author
                 description = pack_obj.description
                 tags = list(pack_obj.manifest.tags)
-                compat = get_mod_compatibility(app_version)
-                is_outdated = compat.is_outdated
-                outdated_reason = compat.reason
             else:
                 name = (children[0].pack_name if children else None) or pack_id
                 version = ""
@@ -424,17 +421,14 @@ class ModCatalogTableWidget(QWidget):
                 author = ""
                 description = ""
                 tags = []
-                compat = get_mod_compatibility("")
-                is_outdated = compat.is_outdated
-                outdated_reason = compat.reason
 
-            if not is_outdated:
-                outdated_children = sum(1 for c in children if c.is_outdated)
-                if outdated_children > 0:
-                    is_outdated = True
-                    outdated_reason = (
-                        f"{outdated_children} sub-mod(s) built for an older version."
-                    )
+            pack_compat = get_pack_compatibility(
+                app_version,
+                [(c.app_version, c.config_version) for c in children],
+            )
+            app_version = pack_compat.effective_app_version
+            is_outdated = pack_compat.is_outdated
+            outdated_reason = pack_compat.reason
 
             folders.append(
                 CatalogFolderInfo(

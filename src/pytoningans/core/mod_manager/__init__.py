@@ -9,6 +9,7 @@ from .cache import CacheKey
 from .config_io import (
     generate_mods_enum,
     normalize_frame_triggers,
+    normalize_hitbox_shape,
     resolve_animation_name,
 )
 from .discovery import (
@@ -28,7 +29,13 @@ from .modpack import (
     LoadedPackScript,
     ModPack,
     ModPackRegistry,
+    PackScriptResult,
+    build_pack_script_boilerplate,
+    create_pack_script,
+    get_pack_script_path,
+    has_pack_script,
     load_pack_manifest,
+    remove_pack_script,
     sync_pack_manifest,
 )
 
@@ -61,7 +68,9 @@ from .transfer import (
 
 from .versioning import (
     ModCompatibility,
+    PackCompatibility,
     get_mod_compatibility,
+    get_pack_compatibility,
     parse_semver,
 )
 
@@ -84,13 +93,20 @@ __all__ = [
     "ModEntryInfo",
     "generate_mods_enum",
     "normalize_frame_triggers",
+    "normalize_hitbox_shape",
     "resolve_animation_name",
     
     # Modpacks
     "LoadedPackScript",
     "ModPack",
     "ModPackRegistry",
+    "PackScriptResult",
+    "build_pack_script_boilerplate",
+    "create_pack_script",
+    "get_pack_script_path",
+    "has_pack_script",
     "load_pack_manifest",
+    "remove_pack_script",
     "sync_pack_manifest",
     "sync_mods_api",
     "get_local_api_version",
@@ -116,6 +132,8 @@ __all__ = [
 
     # Versioning
     "ModCompatibility",
+    "PackCompatibility",
     "get_mod_compatibility",
+    "get_pack_compatibility",
     "parse_semver",
 ]

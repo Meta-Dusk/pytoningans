@@ -23,7 +23,9 @@ from ..core.config_schema import ModConfig
 from ..core.constants import (
     AnimationMeta, EntityState, EntityType, ItemState, StructureState
 )
-from ..core.mod_manager import get_available_packs, sync_pack_manifest
+from ..core.mod_manager import (
+    build_pack_script_boilerplate, get_available_packs, sync_pack_manifest,
+)
 from ..utils.paths import get_app_version
 from .title_bar import CustomTitleBar
 from .tool_tip import ToolTipLabel
@@ -368,21 +370,9 @@ class ModCreationDialog(QDialog):
             )
 
             # Scaffold starter pack controller
-            pack_script: str = (
-                f'"""Shared runtime controller for modpack \'{display_name}\'."""\n'
-                "from api import BaseModPack, PackMenuAction\n\n\n"
-                "class PackController(BaseModPack):\n"
-                "    def on_pack_loaded(self) -> None:\n"
-                "        # Initialize shared variables across all pack entities\n"
-                "        self.shared_state['status'] = 'Active'\n\n"
-                "    def on_entity_spawned(self, entity) -> None:\n"
-                "        # Called when any entity belonging to this pack spawns\n"
-                "        pass\n\n"
-                "    def get_context_menu_actions(self, entity) -> list[PackMenuAction]:\n"
-                "        # Return custom desktop context menu actions for pack entities\n"
-                "        return []\n"
+            (target_dir / "pack.py").write_text(
+                build_pack_script_boilerplate(display_name), encoding="utf-8"
             )
-            (target_dir / "pack.py").write_text(pack_script, encoding="utf-8")
 
             self.new_mod_folder = folder_name
             self.is_pack_creation = True

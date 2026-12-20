@@ -16,8 +16,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pytoningans.core.constants import HitboxType
-from pytoningans.core.mod_manager.config_io import normalize_hitbox_tag
+from pytoningans.core.constants import HitboxShapeKind, HitboxType
+from pytoningans.core.mod_manager.config_io import (
+    normalize_hitbox_shape, normalize_hitbox_tag,
+)
 from ...components import create_info_label
 from .controls import make_grid_layout, make_spinbox
 
@@ -36,8 +38,13 @@ _PRESET_TAGS: tuple[str, ...] = (
 
 
 def _format_extra_entry(entry: ExtraHitboxDict) -> str:
+    shape_suffix: str = (
+        " (ellipse)"
+        if normalize_hitbox_shape(entry.get("shape")) == HitboxShapeKind.ELLIPSE
+        else ""
+    )
     return (
-        f"[{entry['tag']}]  x={entry['x']}, y={entry['y']}, "
+        f"[{entry['tag']}]{shape_suffix}  x={entry['x']}, y={entry['y']}, "
         f"w={entry['w']}, h={entry['h']}"
     )
 
@@ -111,6 +118,11 @@ class ExtraHitboxesGroup(QGroupBox):
         grid.addWidget(self.hw_spin, 1, 1)
         grid.addWidget(QLabel("Height:"), 1, 2)
         grid.addWidget(self.hh_spin, 1, 3)
+        self.shape_combo = QComboBox()
+        self.shape_combo.addItem("Rectangle", HitboxShapeKind.RECT)
+        self.shape_combo.addItem("Circle / Ellipse", HitboxShapeKind.ELLIPSE)
+        grid.addWidget(QLabel("Shape:"), 2, 0)
+        grid.addWidget(self.shape_combo, 2, 1, 1, 3)
         ed_vbox.addLayout(grid)
 
         self.editor_widget.setEnabled(False)
@@ -122,11 +134,14 @@ class ExtraHitboxesGroup(QGroupBox):
         self.dup_btn.clicked.connect(self._on_duplicate)
         self.del_btn.clicked.connect(self._on_remove)
         self.tag_combo.currentTextChanged.connect(self._on_edited)
+        self.shape_combo.currentIndexChanged.connect(self._on_edited)
         for spin in (self.hx_spin, self.hy_spin, self.hw_spin, self.hh_spin):
             spin.valueChanged.connect(self._on_edited)
 
     def set_default_rect_provider(self, provider: Callable[[], QRect]) -> None:
-        """Sets the callback providing the seed rectangle when adding a new extra hitbox."""
+        """
+        Sets the callback providing the seed rectangle when adding a new extra hitbox.
+        """
         self._default_rect_provider = provider
 
     def current_row(self) -> int:
@@ -142,19 +157,52 @@ class ExtraHitboxesGroup(QGroupBox):
             for e in self._entries
         ]
 
+    def to_shape_list(self) -> list[HitboxShapeKind]:
+        return [normalize_hitbox_shape(e.get("shape")) for e in self._entries]
+
     def set_entries(
-        self, entries: list[ExtraHitboxDict], *, select_row: Optional[int] = None
+        self, entries: list[ExtraHitboxDict],
+        *, select_row: Optional[int] = None
     ) -> None:
         self._entries = [deepcopy(e) for e in entries]
-        target: int = self.list_widget.currentRow() if select_row is None else select_row
+        target: int = (
+            self.list_widget.currentRow() if select_row is None else select_row
+        )
         self._refresh_list(select_row=target)
 
     def set_entries_from_qrects(
-        self, raw_extra_hbs: list[tuple[str, QRect]], *, select_row: Optional[int] = None
+        self, raw_extra_hbs: list[tuple[str, QRect]],
+        *, select_row: Optional[int] = None
     ) -> None:
         entries: list[ExtraHitboxDict] = [
-            {"tag": tag, "x": r.x(), "y": r.y(), "w": r.width(), "h": r.height()}
+            {
+                "tag": tag,
+                "x": r.x(),
+                "y": r.y(),
+                "w": r.width(),
+                "h": r.height(),
+                "shape": HitboxShapeKind.RECT.value,
+            }
             for tag, r in raw_extra_hbs
+        ]
+        self.set_entries(entries, select_row=select_row)
+
+    def set_entries_from_specs(
+        self,
+        raw_specs: list[tuple[str, QRect, HitboxShapeKind]],
+        *,
+        select_row: Optional[int] = None,
+    ) -> None:
+        entries: list[ExtraHitboxDict] = [
+            {
+                "tag": tag,
+                "x": r.x(),
+                "y": r.y(),
+                "w": r.width(),
+                "h": r.height(),
+                "shape": normalize_hitbox_shape(shape).value,
+            }
+            for tag, r, shape in raw_specs
         ]
         self.set_entries(entries, select_row=select_row)
 
@@ -199,6 +247,10 @@ class ExtraHitboxesGroup(QGroupBox):
         self.tag_combo.blockSignals(True)
         self.tag_combo.setCurrentText(entry["tag"])
         self.tag_combo.blockSignals(False)
+        self.shape_combo.blockSignals(True)
+        shape_idx: int = self.shape_combo.findData(normalize_hitbox_shape(entry.get("shape")))
+        self.shape_combo.setCurrentIndex(max(0, shape_idx))
+        self.shape_combo.blockSignals(False)
         for spin, key in (
             (self.hx_spin, "x"),
             (self.hy_spin, "y"),
@@ -225,6 +277,7 @@ class ExtraHitboxesGroup(QGroupBox):
             "y": base_rect.y(),
             "w": max(10, base_rect.width() // 2),
             "h": max(10, base_rect.height() // 2),
+            "shape": HitboxShapeKind.RECT.value,
         }
         self._entries.append(new_entry)
         self._refresh_list(select_row=len(self._entries) - 1)
@@ -241,6 +294,7 @@ class ExtraHitboxesGroup(QGroupBox):
             "y": src["y"] + 4,
             "w": src["w"],
             "h": src["h"],
+            "shape": normalize_hitbox_shape(src.get("shape")).value,
         })
         self._refresh_list(select_row=len(self._entries) - 1)
         self.entries_changed.emit()
@@ -259,12 +313,14 @@ class ExtraHitboxesGroup(QGroupBox):
         row: int = self.list_widget.currentRow()
         if not (0 <= row < len(self._entries)):
             return
+        shape_data = self.shape_combo.currentData()
         entry: ExtraHitboxDict = {
             "tag": normalize_hitbox_tag(self.tag_combo.currentText()),
             "x": self.hx_spin.value(),
             "y": self.hy_spin.value(),
             "w": self.hw_spin.value(),
             "h": self.hh_spin.value(),
+            "shape": normalize_hitbox_shape(shape_data).value,
         }
         self._entries[row] = entry
         item = self.list_widget.item(row)

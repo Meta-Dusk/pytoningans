@@ -63,6 +63,7 @@ class AISystem:
             EntityState.DRAG,
             EntityState.FALLING,
             EntityState.JUMPING,
+            EntityState.ROLLING,
         ):
             return
 

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from PySide6.QtGui import QPolygonF, QTransform
 from PySide6.QtCore import Qt, QPoint, QPointF, QObject, Signal, QRect
 
-from ..constants import AnimationMeta, EntityState
+from ..constants import AnimationMeta, EntityState, HitboxShapeKind
 from ..mod_manager.config_io import normalize_frame_triggers
 
 if TYPE_CHECKING:
@@ -13,6 +13,7 @@ if TYPE_CHECKING:
     from ..entity import BaseEntity, BaseItem
     from ..entity.indicators import DebugHitboxOverlayItem
     from ..mod_manager import ModManager
+    from .physics.hitbox_geometry import EllipseParams
 
 type _EntityTransforms = tuple[int, bool, int]
 
@@ -58,6 +59,47 @@ def _map_rect_to_rotated_shape(
     aabb_w: int = max(1, math.ceil(max_x) - aabb_x)
     aabb_h: int = max(1, math.ceil(max_y) - aabb_y)
     return QRect(aabb_x, aabb_y, aabb_w, aabb_h), QPolygonF(corners)
+
+
+def _map_ellipse_to_transformed_shape(
+    transform: QTransform,
+    raw_rect: QRect,
+    mapped_rect: QRect,
+    scale: float,
+    *,
+    rotate: bool,
+) -> tuple[QRect, EllipseParams]:
+    """
+    Maps a raw frame-local ellipse bounding QRect through `transform` into a
+    tight enclosing QRect and `EllipseParams` tuple `(cx, cy, rx, ry, angle_rad)`.
+    """
+    cx_raw: float = raw_rect.x() + raw_rect.width() / 2.0
+    cy_raw: float = raw_rect.y() + raw_rect.height() / 2.0
+    mapped_c: QPointF = transform.map(QPointF(cx_raw, cy_raw))
+    cx: float = (mapped_c.x() - mapped_rect.x()) * scale
+    cy: float = (mapped_c.y() - mapped_rect.y()) * scale
+    rx: float = max(0.5, (raw_rect.width() / 2.0) * scale)
+    ry: float = max(0.5, (raw_rect.height() / 2.0) * scale)
+
+    angle_rad: float = 0.0
+    if rotate and abs(rx - ry) > 1e-6:
+        mapped_x: QPointF = transform.map(QPointF(cx_raw + 1.0, cy_raw))
+        angle_rad = math.atan2(mapped_x.y() - mapped_c.y(), mapped_x.x() - mapped_c.x())
+
+    if angle_rad == 0.0:
+        half_w: float = rx
+        half_h: float = ry
+    else:
+        cos_a: float = math.cos(angle_rad)
+        sin_a: float = math.sin(angle_rad)
+        half_w = math.hypot(rx * cos_a, ry * sin_a)
+        half_h = math.hypot(rx * sin_a, ry * cos_a)
+
+    aabb_x: int = math.floor(cx - half_w)
+    aabb_y: int = math.floor(cy - half_h)
+    aabb_w: int = max(1, math.ceil(cx + half_w) - aabb_x)
+    aabb_h: int = max(1, math.ceil(cy + half_h) - aabb_y)
+    return QRect(aabb_x, aabb_y, aabb_w, aabb_h), (cx, cy, rx, ry, angle_rad)
 
 
 class AnimationSystem(QObject):
@@ -190,9 +232,21 @@ class AnimationSystem(QObject):
             meta = self.entity.mod_manager.resolve_animation_meta(
                 self.entity.state, anim_override=self.animation_override
             )
-        if meta is None: return
-        
-        frame_duration: int = 1000 // max(1, meta.fps)
+        if meta is None:
+            return
+
+        if (
+            self.entity is not None
+            and self.entity.state == EntityState.ROLLING
+            and (meta.end_frame - meta.start_frame) >= 1
+        ):
+            speed: float = abs(self.entity.velocity_x)
+            if speed < 0.15:
+                return
+            effective_fps: float = max(1.0, meta.fps * max(0.25, min(2.5, speed / 6.0)))
+            frame_duration: int = max(16, int(1000.0 / effective_fps))
+        else:
+            frame_duration = 1000 // max(1, meta.fps)
         
         if self.time_since_last_frame >= frame_duration:
             # Keep leftover time for perfectly smooth animations
@@ -302,16 +356,23 @@ class AnimationSystem(QObject):
             frame_triggers = normalize_frame_triggers(overrides.get("triggers"))
 
         # Enforce that rotation is only allowed during
-        # active movement, drag, falling, interact, attack, climbing, or dying
+        # active movement, drag, falling, rolling, interact, attack, climbing, or dying
+        mm: ModManager = self.entity.mod_manager
+        primary_shape: HitboxShapeKind = mm.get_frame_hitbox_shape(
+            self.entity.state, self.current_frame, anim_override=self.animation_override
+        )
+        self.entity.current_hitbox_shape = primary_shape
+
         is_moving_or_dragged: bool = (
             self.entity.is_dragged or
-            abs(getattr(self.entity, "velocity_x", 0.0)) > 0.01 or
-            abs(getattr(self.entity, "velocity_y", 0.0)) > 0.01
+            abs(self.entity.velocity_x) > 0.01 or
+            abs(self.entity.velocity_y) > 0.01
         )
         if not is_moving_or_dragged and self.entity.state not in (
             EntityState.MOVING,
             EntityState.DRAG,
             EntityState.FALLING,
+            EntityState.ROLLING,
             EntityState.INTERACT,
             EntityState.ATTACK,
             EntityState.CLIMBING,
@@ -319,7 +380,7 @@ class AnimationSystem(QObject):
         ) and not getattr(self.entity, "is_dead", False):
             self.entity.sprite_rotation = 0.0
 
-        raw_angle: int = int(round(self.entity.sprite_rotation / 2.0) * 2.0)
+        raw_angle: int = int(round(self.entity.sprite_rotation / 2.0) * 2.0) % 360
 
         # Base transform (horizontal flip if facing left, upright)
         t_base = QTransform()
@@ -338,17 +399,25 @@ class AnimationSystem(QObject):
 
         # Determine rotation pivot:
         #? Default pivot is the frame anchor (e.g. feet for ground/death animations).
-        #? When actively flying towards a target in MOVING state, pivot around hitbox center.
+        #? When flying in MOVING state or rolling as a ball, pivot around hitbox center.
+        is_dead: bool = bool(getattr(self.entity, "is_dead", False))
         is_flying_pitch: bool = (
-            self.entity.mod_manager.can_fly and
+            mm.can_fly and
             self.entity.state == EntityState.MOVING and
-            not getattr(self.entity, "is_dead", False)
+            not is_dead
         )
+        is_rolling_pivot: bool = (
+            not is_dead and (
+                self.entity.state == EntityState.ROLLING or
+                (mm.can_roll and primary_shape == HitboxShapeKind.ELLIPSE)
+            )
+        )
+        pivot_around_center: bool = is_flying_pitch or is_rolling_pivot
 
         # Rotated transform
         transform = QTransform(t_base)
         if raw_angle != 0:
-            if is_flying_pitch:
+            if pivot_around_center:
                 cur_px: float = float(base_center.x())
                 cur_py: float = float(base_center.y())
             else:
@@ -364,8 +433,7 @@ class AnimationSystem(QObject):
         final_cx: float = mapped_center.x() - mapped_rect.x()
         final_cy: float = mapped_center.y() - mapped_rect.y()
 
-        # Determine whether rotated OBB hitboxes should be computed for this frame
-        mm: ModManager = self.entity.mod_manager
+        # Determine whether rotated OBB/ellipse hitboxes should be computed for this frame
         should_rotate_hitboxes: bool = (
             raw_angle != 0
             and mm.rotate_hitboxes
@@ -374,10 +442,18 @@ class AnimationSystem(QObject):
         scale: float = self.entity.render_scale
 
         # Primary Body Hitbox transformation
-        if should_rotate_hitboxes and hw > 0 and hh > 0:
+        if primary_shape == HitboxShapeKind.ELLIPSE and hw > 0 and hh > 0:
+            self.entity.current_hitbox, self.entity.current_hitbox_ellipse = (
+                _map_ellipse_to_transformed_shape(
+                    transform, raw_hitbox, mapped_rect, scale, rotate=should_rotate_hitboxes
+                )
+            )
+            self.entity.current_hitbox_poly = None
+        elif should_rotate_hitboxes and hw > 0 and hh > 0:
             self.entity.current_hitbox, self.entity.current_hitbox_poly = (
                 _map_rect_to_rotated_shape(transform, raw_hitbox, mapped_rect, scale)
             )
+            self.entity.current_hitbox_ellipse = None
         else:
             current_hitbox = QRect(
                 int(round(final_cx - hw / 2.0)),
@@ -394,6 +470,7 @@ class AnimationSystem(QObject):
             else:
                 self.entity.current_hitbox = current_hitbox
             self.entity.current_hitbox_poly = None
+            self.entity.current_hitbox_ellipse = None
 
         # Attack Hitbox transformation
         if atk_rect.width() > 0 and atk_rect.height() > 0:
@@ -426,23 +503,35 @@ class AnimationSystem(QObject):
             self.entity.current_attack_hitbox_poly = None
 
         # Additional / Tagged Hitboxes transformation
-        raw_extras: list[tuple[str, QRect]] = (
-            self.entity.mod_manager.get_frame_extra_hitboxes(
+        raw_extra_specs: list[tuple[str, QRect, HitboxShapeKind]] = (
+            mm.get_frame_extra_hitbox_specs(
                 self.entity.state, self.current_frame,
                 anim_override=self.animation_override
             )
         )
         transformed_extras: list[tuple[str, QRect]] = []
         transformed_extra_polys: list[Optional[QPolygonF]] = []
-        for ex_tag, ex_rect in raw_extras:
+        transformed_extra_shapes: list[HitboxShapeKind] = []
+        transformed_extra_ellipses: list[Optional[EllipseParams]] = []
+        for ex_tag, ex_rect, ex_shape in raw_extra_specs:
             if ex_rect.width() <= 0 or ex_rect.height() <= 0:
                 continue
-            if should_rotate_hitboxes:
+            if ex_shape == HitboxShapeKind.ELLIPSE:
+                out_rect, out_ellipse = _map_ellipse_to_transformed_shape(
+                    transform, ex_rect, mapped_rect, scale, rotate=should_rotate_hitboxes
+                )
+                transformed_extras.append((ex_tag, out_rect))
+                transformed_extra_polys.append(None)
+                transformed_extra_shapes.append(HitboxShapeKind.ELLIPSE)
+                transformed_extra_ellipses.append(out_ellipse)
+            elif should_rotate_hitboxes:
                 out_rect, out_poly = _map_rect_to_rotated_shape(
                     transform, ex_rect, mapped_rect, scale
                 )
                 transformed_extras.append((ex_tag, out_rect))
                 transformed_extra_polys.append(out_poly)
+                transformed_extra_shapes.append(HitboxShapeKind.RECT)
+                transformed_extra_ellipses.append(None)
             else:
                 ex_cx: float = ex_rect.x() + ex_rect.width() / 2.0
                 ex_cy: float = ex_rect.y() + ex_rect.height() / 2.0
@@ -463,8 +552,13 @@ class AnimationSystem(QObject):
                         int(round(out_rect.height() * scale)),
                     )
                 transformed_extras.append((ex_tag, out_rect))
+                transformed_extra_polys.append(None)
+                transformed_extra_shapes.append(HitboxShapeKind.RECT)
+                transformed_extra_ellipses.append(None)
         self.entity.current_extra_hitboxes = transformed_extras
         self.entity.current_extra_hitbox_polys = transformed_extra_polys
+        self.entity.current_extra_hitbox_shapes = transformed_extra_shapes
+        self.entity.current_extra_hitbox_ellipses = transformed_extra_ellipses
 
         # Item Hold Anchor Extraction and Transformation
         raw_hold: Optional[QPoint] = self.entity.mod_manager.get_frame_hold_point(
@@ -497,7 +591,7 @@ class AnimationSystem(QObject):
         self._last_anchor = QPoint(base_final_ax, base_final_ay)
 
         # Step B: Rotation compensation (keeps pivot stationary in scene coordinates)
-        if is_flying_pitch:
+        if pivot_around_center:
             rot_off_x: float = float(round(final_cx - base_final_cx))
             rot_off_y: float = float(round(final_cy - base_final_cy))
         else:

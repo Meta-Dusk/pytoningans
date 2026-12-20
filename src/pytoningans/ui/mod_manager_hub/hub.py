@@ -19,6 +19,7 @@ from .context_menu import build_catalog_context_menu
 from .preview_card import ModPreviewCard
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from PySide6.QtCore import QPoint, QRect
     from PySide6.QtGui import QCloseEvent, QResizeEvent, QScreen
     from PySide6.QtWidgets import QLineEdit, QMenu
@@ -334,3 +335,12 @@ class ModManagerHub(QWidget):
 
     def _on_open_mods_folder_clicked(self) -> None:
         actions.open_mods_folder(self)
+
+    def _on_create_pack_controller(self, pack_dir: Path, pack_name: str) -> None:
+        actions.create_pack_controller(self, pack_dir, pack_name)
+
+    def _on_open_pack_controller(self, pack_dir: Path) -> None:
+        actions.open_pack_controller(self, pack_dir)
+
+    def _on_remove_pack_controller(self, pack_dir: Path, pack_name: str) -> None:
+        actions.remove_pack_controller(self, pack_dir, pack_name)
