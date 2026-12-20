@@ -10,7 +10,7 @@ from __future__ import annotations
 from enum import IntEnum, unique
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
@@ -64,6 +64,8 @@ class SettingsDialog(QDialog):
     Dynamically auto-resizes to fit content with a custom resize grip.
     """
 
+    open_console_requested = Signal()
+
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self.settings_manager: SettingsManager = SettingsManager.get()
@@ -100,6 +102,9 @@ class SettingsDialog(QDialog):
         self.combat_tab = CombatTab(self)
         self.spawning_tab = SpawningTab(self)
         self.developer_tab = DeveloperTab(self)
+        self.developer_tab.open_console_requested.connect(
+            self.open_console_requested.emit
+        )
         self.discord_tab = DiscordTab(self)
 
         self._tab_widgets = [

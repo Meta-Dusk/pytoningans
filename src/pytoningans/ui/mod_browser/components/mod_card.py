@@ -1,80 +1,150 @@
 """
 PyToNingans Mod Browser - Mod Card Component
-===========================================
-Visual card widget rendering community mod details, ratings, download stats,
-tags, outdated badges, update buttons, and one-click actions.
+============================================
+Visual card widget rendering community mod details, thumbnails, ratings,
+download stats, tags, collapsible sorted pack contents with sub-mod previews,
+outdated badges, update buttons, and one-click actions.
 """
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QFrame, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QWidget, QMessageBox
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QMessageBox,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
 
 from pytoningans.core.constants import EntityType, VerificationStatus
 from ...mod_browser.auth import AuthManager
-from ...theme import IconLabel, UiIcon
+from ...theme import IconLabel, UiIcon, render_glyph_pixmap
+from ..thumbnails import (
+    ImageUrlCheckResult,
+    RemoteThumbnailWorker,
+    load_local_mod_thumbnail,
+    resolve_pack_submod_previews,
+)
 
 if TYPE_CHECKING:
+    from PySide6.QtGui import QPixmap
     from ..models import CommunityModItem
     from ...mod_browser.auth import UserProfile
+    from ..thumbnails import PackSubModPreview
+
+
+_MAIN_THUMB_SIZE: int = 64
+_SUB_THUMB_SIZE: int = 28
+_GROUP_ORDER: tuple[tuple[str, str], ...] = (
+    (EntityType.ENTITY, "Entities"),
+    (EntityType.ITEM, "Items"),
+    (EntityType.STRUCTURE, "Structures"),
+    ("other", "Included"),
+)
+_GROUP_COLORS: dict[str, str] = {
+    EntityType.ENTITY: "#a6e3a1",
+    EntityType.ITEM: "#f9e2af",
+    EntityType.STRUCTURE: "#89dceb",
+    "other": "#cba6f7",
+}
+
+
+def _fallback_icon_for_type(entity_type: str, *, is_pack: bool = False) -> UiIcon:
+    if is_pack:
+        return UiIcon.PACK
+    if entity_type == EntityType.STRUCTURE:
+        return UiIcon.FOLDER
+    if entity_type == EntityType.ITEM:
+        return UiIcon.STAR
+    return UiIcon.DOT
+
+
+def _group_label_color(entity_type: str) -> str:
+    return _GROUP_COLORS.get(entity_type, "#cba6f7")
+
+
+def _summarize_submods(previews: list[PackSubModPreview]) -> str:
+    counts: dict[str, int] = {}
+    for p in previews:
+        key = str(p.entity_type).lower()
+        counts[key] = counts.get(key, 0) + 1
+    parts: list[str] = []
+    labels: tuple[tuple[str, str, str], ...] = (
+        (EntityType.ENTITY, "Entity", "Entities"),
+        (EntityType.ITEM, "Item", "Items"),
+        (EntityType.STRUCTURE, "Structure", "Structures"),
+    )
+    for key, singular, plural in labels:
+        n = counts.get(key, 0)
+        if n > 0:
+            parts.append(f"{n} {singular if n == 1 else plural}")
+    return ", ".join(parts)
 
 
 class ModCardWidget(QFrame):
     """Card widget representing an individual community mod or modpack listing."""
 
     install_requested = Signal(object)
-    """Passes object of type `CommunityModItem`."""
-    
     uninstall_requested = Signal(object)
-    """Passes object of type `CommunityModItem`."""
-    
     update_requested = Signal(object)
-    """Passes object of type `CommunityModItem`."""
-    
     inspect_requested = Signal(object)
-    """Passes object of type `CommunityModItem`."""
-    
     rate_requested = Signal(object)
-    """Passes object of type `CommunityModItem`."""
-    
     publish_requested = Signal(object)
-    """Passes object of type `CommunityModItem`."""
-    
     unpublish_requested = Signal(object)
-    """Passes object of type `CommunityModItem`."""
 
     def __init__(
-        self, mod_item: CommunityModItem, parent: Optional[QWidget] = None,
-        *, online_mode: bool = False
+        self,
+        mod_item: CommunityModItem,
+        parent: Optional[QWidget] = None,
+        *,
+        online_mode: bool = False,
+        mods_dir: Optional[Path] = None,
     ) -> None:
         super().__init__(parent)
         self.mod_item: CommunityModItem = mod_item
         self.online_mode: bool = online_mode
+        self.mods_dir: Optional[Path] = mods_dir
+        self._thumb_worker: Optional[RemoteThumbnailWorker] = None
+        self._contents_expanded: bool = False
+        self._contents_toggle_btn: Optional[QPushButton] = None
+        self._contents_drawer: Optional[QFrame] = None
         self._setup_ui()
 
     def _is_owner(self) -> bool:
-        """Determines if the currently logged-in user owns this mod/modpack."""
         user: Optional[UserProfile] = AuthManager.get().current_user
         if user is None or not user.id or user.id.startswith("local_"):
             return False
         return self.mod_item.author_id == user.id
 
+    def _get_verifier_name(self) -> str:
+        if self.mod_item.verified_by is not None:
+            name: Optional[str] = AuthManager.get().get_user_name_by_uuid(
+                self.mod_item.verified_by, fetch_remote=False
+            )
+            return name or f"User {self.mod_item.verified_by[:8]}"
+        return "Unknown"
+
     def _get_verification_badge(self) -> IconLabel:
-        """Returns a verification status badge widget if applicable."""
-        badge: IconLabel
         match self.mod_item.verification_status:
             case VerificationStatus.APPROVED:
                 badge = IconLabel(
-                    "Verified", icon_name=UiIcon.CHECK, icon_size=11, icon_color="#10b981", spacing=4
+                    "Verified",
+                    icon_name=UiIcon.CHECK,
+                    icon_size=11,
+                    icon_color="#10b981",
+                    spacing=4,
                 )
                 badge.setObjectName("BadgeSuccess")
-                verified_at: str = (
+                verified_at = (
                     self.mod_item.verified_at[:10]
                     if self.mod_item.verified_at is not None
-                    else 'Unknown'
+                    else "Unknown"
                 )
                 badge.setToolTip(
                     f"Verified by: {self._get_verifier_name()}\n"
@@ -82,43 +152,132 @@ class ModCardWidget(QFrame):
                 )
             case VerificationStatus.REJECTED:
                 badge = IconLabel(
-                    "Rejected", icon_name=UiIcon.CROSS, icon_size=11, icon_color="#fbbf24", spacing=4
+                    "Rejected",
+                    icon_name=UiIcon.CROSS,
+                    icon_size=11,
+                    icon_color="#fbbf24",
+                    spacing=4,
                 )
                 badge.setObjectName("BadgeWarning")
                 badge.setToolTip(
                     f"Rejected by: {self._get_verifier_name()}\n"
-                    f"Reason: Community review did not approve this mod."
+                    "Reason: Community review did not approve this mod."
                 )
             case VerificationStatus.PENDING:
                 badge = IconLabel(
-                    "Pending", icon_name=UiIcon.PENDING, icon_size=11, icon_color="#38bdf8", spacing=4
+                    "Pending",
+                    icon_name=UiIcon.PENDING,
+                    icon_size=11,
+                    icon_color="#38bdf8",
+                    spacing=4,
                 )
                 badge.setObjectName("BadgeInfo")
                 badge.setToolTip("Pending verification by an admin.")
         return badge
-    
-    def _get_verifier_name(self) -> str:
-        """Returns the display name of the user who verified this mod."""
-        if self.mod_item.verified_by is not None:
-            name: Optional[str] = AuthManager.get().get_user_name_by_uuid(
-                self.mod_item.verified_by, fetch_remote=False
+
+    def _create_thumbnail_label(self) -> QLabel:
+        thumb = QLabel(self)
+        thumb.setFixedSize(_MAIN_THUMB_SIZE, _MAIN_THUMB_SIZE)
+        thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        thumb.setStyleSheet(
+            "background-color: #181825; border: 1px solid #313244; "
+            "border-radius: 8px;"
+        )
+        local_pix: Optional[QPixmap] = None
+        if self.mods_dir is not None and (
+            self.mod_item.is_local_only or self.mod_item.is_installed
+        ):
+            pix: QPixmap = load_local_mod_thumbnail(
+                self.mods_dir / self.mod_item.id, size=_MAIN_THUMB_SIZE - 8
             )
-            if name:
-                return name
-            return f"User {self.mod_item.verified_by[:8]}"
-        return "Unknown"
+            if not pix.isNull():
+                local_pix = pix
+
+        if local_pix is not None:
+            thumb.setPixmap(local_pix)
+            return thumb
+
+        fallback_icon: UiIcon = _fallback_icon_for_type(
+            str(self.mod_item.entity_type).lower(), is_pack=self.mod_item.is_pack
+        )
+        thumb.setPixmap(
+            render_glyph_pixmap(fallback_icon, size=26, color="#89b4fa")
+        )
+
+        icon_url: str = (self.mod_item.icon_url or "").strip()
+        if icon_url:
+            self._start_remote_thumb(icon_url, thumb)
+        return thumb
+
+    def _start_remote_thumb(self, url: str, target_label: QLabel) -> None:
+        worker = RemoteThumbnailWorker(url, size=_MAIN_THUMB_SIZE - 8, parent=self)
+        self._thumb_worker = worker
+
+        def _on_loaded(result: object) -> None:
+            if (
+                isinstance(result, ImageUrlCheckResult) and
+                result.valid and
+                result.pixmap is not None and
+                not result.pixmap.isNull()
+            ):
+                target_label.setPixmap(result.pixmap)
+
+        def _on_finished() -> None:
+            if self._thumb_worker is worker:
+                self._thumb_worker = None
+            worker.deleteLater()
+
+        worker.result_ready.connect(_on_loaded)
+        worker.finished.connect(_on_finished)
+        worker.start()
 
     def _setup_ui(self) -> None:
-        self.setFrameShape(QFrame.Shape.StyledPanel); self.setObjectName("ModCardWidget")
+        self.setFrameShape(QFrame.Shape.StyledPanel)
+        self.setObjectName("ModCardWidget")
 
         layout = QVBoxLayout(self)
-        layout.setContentsMargins(12, 12, 12, 12); layout.setSpacing(8)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(8)
 
-        # --- Top Header: Type Badge, Name, Outdated Indicator, Installed status ---
-        header_layout = QHBoxLayout(); header_layout.setSpacing(8)
+        top_row = QHBoxLayout()
+        top_row.setSpacing(12)
+        top_row.setAlignment(Qt.AlignmentFlag.AlignTop)
 
-        # Type badge
-        type_text: str = "PACK" if self.mod_item.is_pack else self.mod_item.entity_type.upper()
+        self.thumb_label = self._create_thumbnail_label()
+        top_row.addWidget(self.thumb_label)
+
+        info_col = QVBoxLayout()
+        info_col.setContentsMargins(0, 0, 0, 0)
+        info_col.setSpacing(4)
+        info_col.addLayout(self._build_header_row())
+        info_col.addLayout(self._build_author_row())
+
+        desc_label = QLabel(self.mod_item.description)
+        desc_label.setWordWrap(True)
+        desc_label.setStyleSheet(
+            "color: #bac2de; font-size: 12px; margin-top: 2px;"
+        )
+        info_col.addWidget(desc_label)
+
+        if self.mod_item.tags:
+            info_col.addLayout(self._build_tags_row())
+
+        top_row.addLayout(info_col, stretch=1)
+        layout.addLayout(top_row)
+
+        if self.mod_item.is_pack and self.mod_item.contained_entities:
+            self._add_pack_contents_section(layout)
+
+        layout.addLayout(self._build_footer_row())
+
+    def _build_header_row(self) -> QHBoxLayout:
+        header_layout = QHBoxLayout()
+        header_layout.setSpacing(8)
+
+        type_text = (
+            "PACK" if self.mod_item.is_pack else
+            str(self.mod_item.entity_type).upper()
+        )
         type_badge = QLabel(f" {type_text} ")
         if self.mod_item.is_pack:
             type_badge.setObjectName("BadgePack")
@@ -130,22 +289,27 @@ class ModCardWidget(QFrame):
             type_badge.setObjectName("BadgeEntity")
         header_layout.addWidget(type_badge)
 
-        # Mod Name
         name_label = QLabel(self.mod_item.name)
-        name_label.setStyleSheet("font-size: 14px; font-weight: bold; color: #cdd6f4;")
+        name_label.setStyleSheet(
+            "font-size: 14px; font-weight: bold; color: #cdd6f4;"
+        )
         header_layout.addWidget(name_label, stretch=1)
 
-        # Outdated warning badge
         if self.mod_item.is_outdated:
-            reasons_text: str = "\n• ".join(self.mod_item.outdated_reasons)
+            reasons_text = "\n• ".join(self.mod_item.outdated_reasons)
             outdated_badge = IconLabel(
-                "Outdated", icon_name=UiIcon.WARNING, icon_size=11, icon_color="#fbbf24", spacing=4
+                "Outdated",
+                icon_name=UiIcon.WARNING,
+                icon_size=11,
+                icon_color="#fbbf24",
+                spacing=4,
             )
-            outdated_badge.setToolTip(f"Outdated Compatibility Warning:\n• {reasons_text}")
+            outdated_badge.setToolTip(
+                f"Outdated Compatibility Warning:\n• {reasons_text}"
+            )
             outdated_badge.setObjectName("BadgeWarning")
             header_layout.addWidget(outdated_badge)
 
-        # Installation / Update Status Badges
         if self.mod_item.is_local_only:
             local_badge = IconLabel(
                 f"Local Creation (v{self.mod_item.version})",
@@ -157,95 +321,99 @@ class ModCardWidget(QFrame):
             local_badge.setObjectName("BadgeLocal")
             header_layout.addWidget(local_badge)
         elif self.mod_item.is_installed:
-            if self.mod_item.has_update:
-                update_badge = IconLabel(
-                    f"Update Available (v{self.mod_item.version})",
-                    icon_name=UiIcon.UPDATE,
-                    icon_size=11,
-                    icon_color="#38bdf8",
-                    spacing=4,
-                )
-                update_badge.setToolTip(
-                    f"Installed: v{self.mod_item.installed_version} -> Latest: v{self.mod_item.version}"
-                )
-                update_badge.setObjectName("BadgeInfo")
-                header_layout.addWidget(update_badge)
-            else:
-                ver_display: str = self.mod_item.installed_version or self.mod_item.version
-                installed_badge = IconLabel(
-                    f"Installed (v{ver_display})",
-                    icon_name=UiIcon.CHECK,
-                    icon_size=11,
-                    icon_color="#10b981",
-                    spacing=4,
-                )
-                installed_badge.setObjectName("BadgeSuccess")
-                header_layout.addWidget(installed_badge)
+            header_layout.addWidget(self._build_install_status_badge())
 
-        # Verification status badge
         if self.online_mode and not self.mod_item.is_local_only:
-            verification_badge: IconLabel = self._get_verification_badge()
-            header_layout.addWidget(verification_badge)
+            header_layout.addWidget(self._get_verification_badge())
+        return header_layout
 
-        layout.addLayout(header_layout)
+    def _build_install_status_badge(self) -> IconLabel:
+        if self.mod_item.has_update:
+            badge = IconLabel(
+                f"Update Available (v{self.mod_item.version})",
+                icon_name=UiIcon.UPDATE,
+                icon_size=11,
+                icon_color="#38bdf8",
+                spacing=4,
+            )
+            badge.setToolTip(
+                f"Installed: v{self.mod_item.installed_version} -> "
+                f"Latest: v{self.mod_item.version}"
+            )
+            badge.setObjectName("BadgeInfo")
+            return badge
+        ver_display: str = (
+            self.mod_item.installed_version or self.mod_item.version
+        )
+        badge = IconLabel(
+            f"Installed (v{ver_display})",
+            icon_name=UiIcon.CHECK,
+            icon_size=11,
+            icon_color="#10b981",
+            spacing=4,
+        )
+        badge.setObjectName("BadgeSuccess")
+        return badge
 
-        # --- Sub-Header: Author, Badges, GitHub link, and Version ---
-        sub_layout = QHBoxLayout(); sub_layout.setSpacing(6)
+    def _build_author_row(self) -> QHBoxLayout:
+        sub_layout = QHBoxLayout()
+        sub_layout.setSpacing(6)
 
         by_label = QLabel("by")
         by_label.setStyleSheet("color: #a6adc8; font-size: 12px;")
         sub_layout.addWidget(by_label)
 
         author_label = QLabel(self.mod_item.author)
-        author_label.setStyleSheet("color: #cdd6f4; font-size: 12px; font-weight: bold;")
+        author_label.setStyleSheet(
+            "color: #cdd6f4; font-size: 12px; font-weight: bold;"
+        )
         sub_layout.addWidget(author_label)
 
-        # Developer badge
         if self.mod_item.is_developer:
             dev_badge = IconLabel(
-                "Developer", icon_name=UiIcon.STAR, icon_size=10, icon_color="#cba6f7", spacing=4
+                "Developer",
+                icon_name=UiIcon.STAR,
+                icon_size=10,
+                icon_color="#cba6f7",
+                spacing=4,
             )
             dev_badge.setToolTip("Official PyToNingans Core Developer")
-            dev_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(203, 166, 247, 0.25);
-                    border: 1px solid #cba6f7;
-                    border-radius: 3px;
-                    padding: 1px 5px;
-                }
-            """)
-            dev_badge.set_text_style("color: #cba6f7; font-size: 10px; font-weight: bold;")
+            dev_badge.setStyleSheet(
+                "IconLabel { background-color: rgba(203, 166, 247, 0.25); "
+                "border: 1px solid #cba6f7; border-radius: 3px; padding: 1px 5px; }"
+            )
+            dev_badge.set_text_style(
+                "color: #cba6f7; font-size: 10px; font-weight: bold;"
+            )
             sub_layout.addWidget(dev_badge)
-
-        # Verified badge if not developer but verified
         elif "Verified Creator" in self.mod_item.author_badges:
             verified_badge = IconLabel(
-                "Verified", icon_name=UiIcon.CHECK, icon_size=10, icon_color="#89dceb", spacing=4
+                "Verified",
+                icon_name=UiIcon.CHECK,
+                icon_size=10,
+                icon_color="#89dceb",
+                spacing=4,
             )
             verified_badge.setToolTip("Verified Community Creator")
-            verified_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(137, 220, 235, 0.2);
-                    border: 1px solid #89dceb;
-                    border-radius: 3px;
-                    padding: 1px 5px;
-                }
-            """)
-            verified_badge.set_text_style("color: #89dceb; font-size: 10px; font-weight: bold;")
+            verified_badge.setStyleSheet(
+                "IconLabel { background-color: rgba(137, 220, 235, 0.2); "
+                "border: 1px solid #89dceb; border-radius: 3px; padding: 1px 5px; }"
+            )
+            verified_badge.set_text_style(
+                "color: #89dceb; font-size: 10px; font-weight: bold;"
+            )
             sub_layout.addWidget(verified_badge)
-        
-        # print(f"[ModCardWidget::_setup_ui] Author Badges: {self.item.author_badges}")
 
-        # GitHub Profile Link (clickable)
         author_gh: Optional[str] = self.mod_item.author_github
         if author_gh is not None:
             gh_link = QLabel(
                 f"<a href='https://github.com/{author_gh}' "
-                "style='color: #89b4fa; "
-                f"text-decoration: none;'>{author_gh}</a>"
+                f"style='color: #89b4fa; text-decoration: none;'>{author_gh}</a>"
             )
             gh_link.setOpenExternalLinks(True)
-            gh_link.setToolTip(f"View the GitHub profile of '{author_gh}' in your default browser")
+            gh_link.setToolTip(
+                f"View the GitHub profile of '{author_gh}' in your default browser"
+            )
             gh_link.setStyleSheet("font-size: 11px;")
             sub_layout.addWidget(gh_link)
 
@@ -256,134 +424,279 @@ class ModCardWidget(QFrame):
         meta_label.setStyleSheet("color: #a6adc8; font-size: 12px;")
         sub_layout.addWidget(meta_label)
         sub_layout.addStretch()
+        return sub_layout
 
-        layout.addLayout(sub_layout)
+    def _build_tags_row(self) -> QHBoxLayout:
+        tags_layout = QHBoxLayout()
+        tags_layout.setSpacing(5)
+        for tag in self.mod_item.tags[:6]:
+            chip = QLabel(f"#{tag}")
+            chip.setStyleSheet(
+                "background-color: #1e1e2e; color: #9399b2; "
+                "border: 1px solid #313244; border-radius: 4px; "
+                "padding: 1px 6px; font-size: 10px;"
+            )
+            tags_layout.addWidget(chip)
+        tags_layout.addStretch()
+        return tags_layout
 
-        # --- Description ---
-        desc_label = QLabel(self.mod_item.description); desc_label.setWordWrap(True)
-        desc_label.setStyleSheet("color: #bac2de; font-size: 12px; margin-top: 2px; margin-bottom: 2px;")
-        layout.addWidget(desc_label)
+    def _add_pack_contents_section(self, parent_layout: QVBoxLayout) -> None:
+        previews: list[PackSubModPreview] = resolve_pack_submod_previews(
+            self.mod_item, self.mods_dir
+        )
+        if not previews:
+            return
 
-        # If modpack, display contained entities pill list
-        if self.mod_item.is_pack and self.mod_item.contained_entities:
-            pack_contents_lbl = QLabel(f"Includes: {', '.join(self.mod_item.contained_entities)}")
-            pack_contents_lbl.setWordWrap(True)
-            pack_contents_lbl.setStyleSheet("color: #89dceb; font-size: 11px; font-style: italic;")
-            layout.addWidget(pack_contents_lbl)
+        summary: str = _summarize_submods(previews)
+        base_label: str = f"View Contents ({len(previews)})"
+        if summary:
+            base_label = f"{base_label}  •  {summary}"
 
-        # --- Tags row ---
-        if self.mod_item.tags:
-            tags_layout = QHBoxLayout(); tags_layout.setSpacing(4)
-            for tag in self.mod_item.tags[:4]:
-                chip = QLabel(f"#{tag}")
-                chip.setStyleSheet("color: #6c7086; font-size: 11px;")
-                tags_layout.addWidget(chip)
-            tags_layout.addStretch()
-            layout.addLayout(tags_layout)
+        toggle_btn = QPushButton(base_label, self)
+        toggle_btn.setStyleSheet(
+            "QPushButton { text-align: left; background-color: #181825; "
+            "color: #89dceb; border: 1px solid #313244; border-radius: 5px; "
+            "padding: 4px 10px; font-size: 11px; }"
+            "QPushButton:hover { background-color: #1e1e2e; }"
+        )
+        toggle_btn.setIcon(
+            render_glyph_pixmap(UiIcon.CHEVRON_RIGHT, size=12, color="#89dceb")
+        )
+        toggle_btn.clicked.connect(lambda: self._toggle_pack_contents(previews))
+        self._contents_toggle_btn = toggle_btn
+        parent_layout.addWidget(toggle_btn)
 
-        # --- Stats and Actions Footer ---
-        footer_layout = QHBoxLayout(); footer_layout.setSpacing(10)
+        drawer = QFrame(self)
+        drawer.setStyleSheet(
+            "QFrame { background-color: #181825; border: 1px solid #313244; "
+            "border-radius: 6px; }"
+        )
+        drawer_layout = QVBoxLayout(drawer)
+        drawer_layout.setContentsMargins(10, 8, 10, 8)
+        drawer_layout.setSpacing(6)
+
+        grouped: dict[str, list[PackSubModPreview]] = {}
+        for preview in previews:
+            key: str = str(preview.entity_type).lower()
+            if key not in (EntityType.ENTITY, EntityType.ITEM, EntityType.STRUCTURE):
+                key = "other"
+            grouped.setdefault(key, []).append(preview)
+
+        for key, heading in _GROUP_ORDER:
+            items: Optional[list[PackSubModPreview]] = grouped.get(key)
+            if not items:
+                continue
+            header = QLabel(f"{heading} ({len(items)})", drawer)
+            header.setStyleSheet(
+                f"color: {_group_label_color(key)}; font-size: 11px; "
+                "font-weight: bold; border: none;"
+            )
+            drawer_layout.addWidget(header)
+
+            grid = QGridLayout()
+            grid.setSpacing(6)
+            cols = 3
+            for idx, item in enumerate(items):
+                tile = self._build_submod_tile(item, drawer)
+                grid.addWidget(tile, idx // cols, idx % cols)
+            drawer_layout.addLayout(grid)
+
+        drawer.setVisible(False)
+        self._contents_drawer = drawer
+        parent_layout.addWidget(drawer)
+
+    def _build_submod_tile(
+        self, preview: PackSubModPreview, parent: QWidget
+    ) -> QFrame:
+        tile = QFrame(parent)
+        tile.setStyleSheet(
+            "QFrame { background-color: #1e1e2e; border: 1px solid #313244; "
+            "border-radius: 4px; }"
+        )
+        row = QHBoxLayout(tile)
+        row.setContentsMargins(5, 4, 6, 4)
+        row.setSpacing(6)
+
+        icon_lbl = QLabel(tile)
+        icon_lbl.setFixedSize(_SUB_THUMB_SIZE, _SUB_THUMB_SIZE)
+        icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        icon_lbl.setStyleSheet("border: none; background: transparent;")
+        pix: QPixmap = (
+            load_local_mod_thumbnail(preview.folder_path, size=_SUB_THUMB_SIZE)
+            if preview.folder_path is not None
+            else QPixmap()
+        )
+        if not pix.isNull():
+            icon_lbl.setPixmap(pix)
+        else:
+            fallback = _fallback_icon_for_type(str(preview.entity_type).lower())
+            icon_lbl.setPixmap(
+                render_glyph_pixmap(
+                    fallback,
+                    size=14,
+                    color=_group_label_color(str(preview.entity_type).lower()),
+                )
+            )
+        row.addWidget(icon_lbl)
+
+        name_lbl = QLabel(preview.name, tile)
+        name_lbl.setStyleSheet("color: #cdd6f4; font-size: 11px; border: none;")
+        name_lbl.setWordWrap(True)
+        row.addWidget(name_lbl, stretch=1)
+        return tile
+
+    def _toggle_pack_contents(self, previews: list[PackSubModPreview]) -> None:
+        if self._contents_drawer is None or self._contents_toggle_btn is None:
+            return
+        self._contents_expanded = not self._contents_expanded
+        self._contents_drawer.setVisible(self._contents_expanded)
+        summary: str = _summarize_submods(previews)
+        action: str = "Hide Contents" if self._contents_expanded else "View Contents"
+        label: str = f"{action} ({len(previews)})"
+        if summary:
+            label = f"{label}  •  {summary}"
+        icon: UiIcon = (
+            UiIcon.CHEVRON_DOWN if self._contents_expanded else UiIcon.CHEVRON_RIGHT
+        )
+        self._contents_toggle_btn.setText(label)
+        self._contents_toggle_btn.setIcon(
+            render_glyph_pixmap(icon, size=12, color="#89dceb")
+        )
+
+    def _build_footer_row(self) -> QHBoxLayout:
+        footer_layout = QHBoxLayout()
+        footer_layout.setSpacing(10)
 
         if self.mod_item.is_local_only:
             draft_lbl = QLabel("Local Workspace")
-            draft_lbl.setStyleSheet("color: #cba6f7; font-size: 11px; font-style: italic;")
+            draft_lbl.setStyleSheet(
+                "color: #cba6f7; font-size: 11px; font-style: italic;"
+            )
             footer_layout.addWidget(draft_lbl)
             footer_layout.addStretch()
 
             inspect_btn = QPushButton("Inspect")
-            inspect_btn.setToolTip("View files and run AST security audit on this local mod")
+            inspect_btn.setToolTip(
+                "View files and run AST security audit on this local mod"
+            )
             inspect_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
-            inspect_btn.clicked.connect(lambda: self.inspect_requested.emit(self.mod_item))
+            inspect_btn.clicked.connect(
+                lambda: self.inspect_requested.emit(self.mod_item)
+            )
             footer_layout.addWidget(inspect_btn)
 
             pub_btn = QPushButton("Publish to Community")
             pub_btn.setObjectName("SuccessBtn")
-            pub_btn.setToolTip(f"Package and publish '{self.mod_item.name}' to the community catalog")
-            pub_btn.setStyleSheet("padding: 4px 12px; font-size: 11px; font-weight: bold;")
-            pub_btn.clicked.connect(lambda: self.publish_requested.emit(self.mod_item))
+            pub_btn.setToolTip(
+                f"Package and publish '{self.mod_item.name}' to the community catalog"
+            )
+            pub_btn.setStyleSheet(
+                "padding: 4px 12px; font-size: 11px; font-weight: bold;"
+            )
+            pub_btn.clicked.connect(
+                lambda: self.publish_requested.emit(self.mod_item)
+            )
             pub_btn.setVisible(self.online_mode)
             footer_layout.addWidget(pub_btn)
+            return footer_layout
+
+        rating_lbl = IconLabel(
+            self.mod_item.formatted_rating,
+            icon_name=UiIcon.STAR,
+            icon_size=12,
+            icon_color="#f9e2af",
+            spacing=4,
+        )
+        rating_lbl.set_text_style(
+            "color: #f9e2af; font-weight: bold; font-size: 12px;"
+        )
+        footer_layout.addWidget(rating_lbl)
+
+        dl_lbl = IconLabel(
+            str(self.mod_item.downloads),
+            icon_name=UiIcon.DOWNLOAD,
+            icon_size=12,
+            icon_color="#a6adc8",
+            spacing=4,
+        )
+        dl_lbl.set_text_style("color: #a6adc8; font-size: 12px;")
+        footer_layout.addWidget(dl_lbl)
+        footer_layout.addStretch()
+
+        if self.mod_item.releases:
+            changelog_btn = QPushButton("Changelog")
+            changelog_btn.setToolTip("View version history and release notes")
+            changelog_btn.setStyleSheet(
+                "padding: 4px 8px; font-size: 11px; color: #a6adc8;"
+            )
+            changelog_btn.clicked.connect(self._show_changelog)
+            footer_layout.addWidget(changelog_btn)
+
+        rate_btn = QPushButton("Rate")
+        rate_btn.setToolTip(
+            f"Submit a rating (1.0-10.0) for {self.mod_item.name}"
+        )
+        rate_btn.setStyleSheet("padding: 4px 8px; font-size: 11px;")
+        rate_btn.clicked.connect(lambda: self.rate_requested.emit(self.mod_item))
+        rate_btn.setVisible(self.online_mode)
+        footer_layout.addWidget(rate_btn)
+
+        inspect_btn = QPushButton("Inspect")
+        inspect_btn.setToolTip(
+            "View files, source code, and run AST security audit"
+        )
+        inspect_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
+        inspect_btn.clicked.connect(
+            lambda: self.inspect_requested.emit(self.mod_item)
+        )
+        footer_layout.addWidget(inspect_btn)
+
+        if self.mod_item.is_installed:
+            if self.mod_item.has_update:
+                update_btn = QPushButton(f"Update (v{self.mod_item.version})")
+                update_btn.setToolTip(
+                    f"Upgrade to version {self.mod_item.version}"
+                )
+                update_btn.setObjectName("InfoBtn")
+                update_btn.clicked.connect(
+                    lambda: self.update_requested.emit(self.mod_item)
+                )
+                footer_layout.addWidget(update_btn)
+
+            uninstall_btn = QPushButton("Uninstall")
+            uninstall_btn.setObjectName("DangerBtn")
+            uninstall_btn.clicked.connect(
+                lambda: self.uninstall_requested.emit(self.mod_item)
+            )
+            footer_layout.addWidget(uninstall_btn)
         else:
-            # Rating display
-            rating_lbl = IconLabel(
-                self.mod_item.formatted_rating,
-                icon_name=UiIcon.STAR,
-                icon_size=12,
-                icon_color="#f9e2af",
-                spacing=4,
+            install_btn = QPushButton("Install")
+            install_btn.setObjectName("SuccessBtn")
+            install_btn.clicked.connect(
+                lambda: self.install_requested.emit(self.mod_item)
             )
-            rating_lbl.set_text_style("color: #f9e2af; font-weight: bold; font-size: 12px;")
-            footer_layout.addWidget(rating_lbl)
+            footer_layout.addWidget(install_btn)
 
-            # Downloads display
-            dl_lbl = IconLabel(
-                str(self.mod_item.downloads),
-                icon_name=UiIcon.DOWNLOAD,
-                icon_size=12,
-                icon_color="#a6adc8",
-                spacing=4,
+        if self._is_owner():
+            unpub_btn = QPushButton("Unpublish")
+            unpub_btn.setObjectName("DangerBtn")
+            unpub_btn.setToolTip(
+                f"Remove '{self.mod_item.name}' from the community catalog"
             )
-            dl_lbl.set_text_style("color: #a6adc8; font-size: 12px;")
-            footer_layout.addWidget(dl_lbl)
+            unpub_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
+            unpub_btn.clicked.connect(
+                lambda: self.unpublish_requested.emit(self.mod_item)
+            )
+            footer_layout.addWidget(unpub_btn)
 
-            footer_layout.addStretch()
-
-            # Action: Changelog button if multiple releases or changelog available
-            if self.mod_item.releases:
-                changelog_btn = QPushButton("Changelog")
-                changelog_btn.setToolTip("View version history and release notes")
-                changelog_btn.setStyleSheet("padding: 4px 8px; font-size: 11px; color: #a6adc8;")
-                changelog_btn.clicked.connect(self._show_changelog)
-                footer_layout.addWidget(changelog_btn)
-
-            # Action 1: Rate button
-            rate_btn = QPushButton("Rate")
-            rate_btn.setToolTip(f"Submit a rating (1.0-10.0) for {self.mod_item.name}")
-            rate_btn.setStyleSheet("padding: 4px 8px; font-size: 11px;")
-            rate_btn.clicked.connect(lambda: self.rate_requested.emit(self.mod_item))
-            rate_btn.setVisible(self.online_mode)
-            footer_layout.addWidget(rate_btn)
-
-            # Action 2: Inspect and Safety button
-            inspect_btn = QPushButton("Inspect")
-            inspect_btn.setToolTip("View files, source code, and run AST security audit")
-            inspect_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
-            inspect_btn.clicked.connect(lambda: self.inspect_requested.emit(self.mod_item))
-            footer_layout.addWidget(inspect_btn)
-
-            # Action 3: Install / Update / Uninstall buttons
-            if self.mod_item.is_installed:
-                if self.mod_item.has_update:
-                    update_btn = QPushButton(f"Update (v{self.mod_item.version})")
-                    update_btn.setToolTip(f"Upgrade to version {self.mod_item.version}")
-                    update_btn.setObjectName("InfoBtn")
-                    update_btn.clicked.connect(lambda: self.update_requested.emit(self.mod_item))
-                    footer_layout.addWidget(update_btn)
-
-                uninstall_btn = QPushButton("Uninstall")
-                uninstall_btn.setObjectName("DangerBtn")
-                uninstall_btn.clicked.connect(lambda: self.uninstall_requested.emit(self.mod_item))
-                footer_layout.addWidget(uninstall_btn)
-            else:
-                install_btn = QPushButton("Install")
-                install_btn.setObjectName("SuccessBtn")
-                install_btn.clicked.connect(lambda: self.install_requested.emit(self.mod_item))
-                footer_layout.addWidget(install_btn)
-
-            # Action 4: Unpublish button (owner only)
-            if self._is_owner():
-                unpub_btn = QPushButton("Unpublish")
-                unpub_btn.setObjectName("DangerBtn")
-                unpub_btn.setToolTip(f"Remove '{self.mod_item.name}' from the community catalog")
-                unpub_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
-                unpub_btn.clicked.connect(lambda: self.unpublish_requested.emit(self.mod_item))
-                footer_layout.addWidget(unpub_btn)
-
-        layout.addLayout(footer_layout)
+        return footer_layout
 
     def _show_changelog(self) -> None:
-        """Displays release notes in an information dialog."""
         lines: list[str] = [f"<b>Release History for {self.mod_item.name}</b><br>"]
         for r in self.mod_item.releases:
-            lines.append(f"<b>Version {r.version}</b> ({r.created_at}):<br>• {r.changelog}<br>")
-        QMessageBox.information(self, f"{self.mod_item.name} - Changelog", "<br>".join(lines))
+            lines.append(
+                f"<b>Version {r.version}</b> ({r.created_at}):<br>• {r.changelog}<br>"
+            )
+        QMessageBox.information(
+            self, f"{self.mod_item.name} - Changelog", "<br>".join(lines)
+        )

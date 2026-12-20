@@ -17,6 +17,8 @@ from .paths import (
     get_asset_path,
     get_mods_directory,
     get_settings_path,
+    get_logs_directory,
+    get_thumbnail_cache_directory,
     _DEFAULT_APP_VERSION,
     get_app_version,
 )
@@ -46,6 +48,8 @@ __all__ = [
     "get_asset_path",
     "get_mods_directory",
     "get_settings_path",
+    "get_logs_directory",
+    "get_thumbnail_cache_directory",
     "_DEFAULT_APP_VERSION",
     "get_app_version",
     

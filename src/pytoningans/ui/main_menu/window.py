@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QTimer
 from ..mod_manager_hub import ModManagerHub
 from ..mod_browser import ModBrowserDialog
 from ..mod_settings_dialog import ModSettingsDialog
+from ..developer_console import DeveloperConsoleDialog
 from ..settings_dialog import SettingsDialog
 from ..title_bar import CustomTitleBar
 from ..mod_editor.components import CustomSizeGrip
@@ -36,6 +37,7 @@ class MainMenu(QWidget):
         self.browser_dialog: Optional[ModBrowserDialog] = None
         self.mod_settings_dialog: Optional[ModSettingsDialog] = None
         self.settings_dialog: Optional[SettingsDialog] = None
+        self.console_dialog: Optional[DeveloperConsoleDialog] = None
         self._setup_ui()
 
     def _create_vertical_separator(self) -> QFrame:
@@ -78,6 +80,7 @@ class MainMenu(QWidget):
         self.system_controls_panel.open_hub_requested.connect(self._open_hub)
         self.system_controls_panel.open_mod_settings_requested.connect(self.open_mod_settings)
         self.system_controls_panel.open_settings_requested.connect(self.open_settings)
+        self.system_controls_panel.open_console_requested.connect(self.open_console)
         right_layout.addWidget(self.system_controls_panel)
 
         right_layout.addStretch()
@@ -161,6 +164,7 @@ class MainMenu(QWidget):
         if self.settings_dialog is None or not self.settings_dialog.isVisible():
             self.settings_dialog = SettingsDialog(self)
             self.settings_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.settings_dialog.open_console_requested.connect(self.open_console)
             self.settings_dialog.destroyed.connect(self._on_settings_destroyed)
             self.settings_dialog.show()
         else:
@@ -184,3 +188,15 @@ class MainMenu(QWidget):
 
     def _on_browser_destroyed(self) -> None:
         self.browser_dialog = None
+
+    def open_console(self) -> None:
+        if self.console_dialog is None or not self.console_dialog.isVisible():
+            self.console_dialog = DeveloperConsoleDialog(self.manager, self)
+            self.console_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.console_dialog.destroyed.connect(self._on_console_destroyed)
+            self.console_dialog.show()
+        else:
+            self.console_dialog.activateWindow()
+
+    def _on_console_destroyed(self) -> None:
+        self.console_dialog = None

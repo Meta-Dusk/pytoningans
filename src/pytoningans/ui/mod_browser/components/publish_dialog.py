@@ -27,6 +27,11 @@ from pytoningans.ui.title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon, formatted_size
 from ..auth import AuthManager
 from ..models import parse_semver
+from ..thumbnails import (
+    ImageUrlCheckResult,
+    RemoteThumbnailWorker,
+    validate_image_url_syntax,
+)
 from .auth_dialog import AuthDialog
 
 if TYPE_CHECKING:
@@ -133,6 +138,38 @@ class PublishModDialog(QDialog):
         self.desc_input.setMaximumHeight(65)
         layout.addWidget(self.desc_input)
 
+        # Optional Thumbnail Image URL with Verification
+        layout.addWidget(QLabel("Thumbnail Image URL (Optional):"))
+        thumb_row = QHBoxLayout()
+        thumb_row.setSpacing(6)
+        self.icon_url_preview = QLabel()
+        self.icon_url_preview.setFixedSize(36, 36)
+        self.icon_url_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.icon_url_preview.setStyleSheet(
+            "background-color: #181825; border: 1px solid #313244; border-radius: 4px;"
+        )
+        thumb_row.addWidget(self.icon_url_preview)
+
+        self.icon_url_input = QLineEdit()
+        self.icon_url_input.setPlaceholderText("https://example.com/thumbnail.png")
+        self.icon_url_input.textChanged.connect(self._on_icon_url_edited)
+        thumb_row.addWidget(self.icon_url_input, stretch=1)
+
+        self.verify_url_btn = QPushButton("Verify")
+        self.verify_url_btn.setObjectName("CompactSecondaryBtn")
+        self.verify_url_btn.clicked.connect(self._on_verify_icon_url)
+        thumb_row.addWidget(self.verify_url_btn)
+        layout.addLayout(thumb_row)
+
+        self.icon_url_status = QLabel(
+            "Direct HTTP/HTTPS image link (PNG/JPG/WebP, max 2 MB)."
+        )
+        self.icon_url_status.setStyleSheet("color: #888888; font-size: 10px;")
+        self.icon_url_status.setWordWrap(True)
+        layout.addWidget(self.icon_url_status)
+        self._verified_icon_url: Optional[str] = None
+        self._thumb_worker: Optional[RemoteThumbnailWorker] = None
+
         # Security Pre-flight Status Frame
         self.security_frame = QFrame()
         self.security_frame.setFrameShape(QFrame.Shape.StyledPanel)
@@ -225,6 +262,7 @@ class PublishModDialog(QDialog):
             )
             self.mode_banner.setObjectName("ModeBannerActive")
             self.desc_input.setPlainText(existing_item.description)
+            self.icon_url_input.setText(existing_item.icon_url or "")
 
             # Suggest version bump (e.g. 1.0.0 -> 1.0.1)
             old_semver = parse_semver(existing_item.version)
@@ -239,6 +277,7 @@ class PublishModDialog(QDialog):
         else:
             self.mode_banner.setText("Publishing Mode: New Mod Listing")
             self.mode_banner.setObjectName("ModeBanner")
+            self.icon_url_input.clear()
             self.version_input.setText("1.0.0")
             self.ver_hint_label.setText("(Initial release)")
             self.publish_btn.setText("Package and Publish")
@@ -390,6 +429,21 @@ class PublishModDialog(QDialog):
         except Exception as e:
             print(f"[PublishModDialog] Warning: Could not stamp version into local manifest: {e}")
 
+        icon_url = self.icon_url_input.text().strip()
+        if icon_url:
+            ok, reason = validate_image_url_syntax(icon_url)
+            if not ok:
+                QMessageBox.warning(self, "Invalid Thumbnail URL", reason)
+                return
+            if self._verified_icon_url != icon_url:
+                QMessageBox.warning(
+                    self,
+                    "Verify Thumbnail URL",
+                    "Please click 'Verify' to confirm the thumbnail link is a valid "
+                    "image before publishing (or leave the field empty).",
+                )
+                return
+
         import tempfile
         staging_dir: Path = Path(tempfile.gettempdir()) / "pytoningans_publish"
         staging_dir.mkdir(parents=True, exist_ok=True)
@@ -420,6 +474,7 @@ class PublishModDialog(QDialog):
                     contained_entities=contained_entities,
                     size_bytes=size_bytes,
                     zip_path=export_res.path,
+                    icon_url=icon_url or None,
                 )
                 if not pub_res.success:
                     QMessageBox.warning(self, "Publication Conflict", pub_res.message)
@@ -442,6 +497,56 @@ class PublishModDialog(QDialog):
         finally:
             if zip_path.exists():
                 zip_path.unlink(missing_ok=True)
+
+    def _on_icon_url_edited(self, _text: str) -> None:
+        self._verified_icon_url = None
+        self.icon_url_preview.clear()
+        self.icon_url_status.setStyleSheet("color: #888888; font-size: 10px;")
+        self.icon_url_status.setText(
+            "Direct HTTP/HTTPS image link (PNG/JPG/WebP, max 2 MB)."
+        )
+
+    def _on_verify_icon_url(self) -> None:
+        url = self.icon_url_input.text().strip()
+        ok, reason = validate_image_url_syntax(url)
+        if not ok:
+            self.icon_url_status.setStyleSheet("color: #f87171; font-size: 10px;")
+            self.icon_url_status.setText(reason)
+            return
+
+        self.verify_url_btn.setEnabled(False)
+        self.icon_url_status.setStyleSheet("color: #38bdf8; font-size: 10px;")
+        self.icon_url_status.setText("Checking image link...")
+        worker = RemoteThumbnailWorker(url, size=32, parent=self)
+        self._thumb_worker = worker
+
+        def _on_done(result: object) -> None:
+            self.verify_url_btn.setEnabled(True)
+            if not isinstance(result, ImageUrlCheckResult):
+                return
+            if result.valid and result.pixmap is not None:
+                self._verified_icon_url = url
+                self.icon_url_preview.setPixmap(result.pixmap)
+                self.icon_url_status.setStyleSheet(
+                    "color: #10b981; font-size: 10px;"
+                )
+                self.icon_url_status.setText(result.message)
+            else:
+                self._verified_icon_url = None
+                self.icon_url_preview.clear()
+                self.icon_url_status.setStyleSheet(
+                    "color: #f87171; font-size: 10px;"
+                )
+                self.icon_url_status.setText(result.message)
+
+        def _on_finished() -> None:
+            if self._thumb_worker is worker:
+                self._thumb_worker = None
+            worker.deleteLater()
+
+        worker.result_ready.connect(_on_done)
+        worker.finished.connect(_on_finished)
+        worker.start()
 
     def _update_verification_status(self, item: CommunityModItem) -> None:
         """Updates the verification status display for an existing catalog item."""

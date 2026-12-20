@@ -5,7 +5,7 @@ import os, shutil, subprocess, sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QThread, QUrl
+from PySide6.QtCore import QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -25,6 +25,7 @@ from ...mod_browser.supabase_client import SupabaseClient
 from pytoningans.utils import (
     get_app_version,
     get_base_path,
+    get_logs_directory,
     get_mods_directory,
     get_settings_path,
 )
@@ -39,7 +40,9 @@ _ACTIVE_WORKERS: set[QThread] = set()
 
 
 class DeveloperTab(BaseSettingsTab):
-    """Tab exposing Developer Mode, FPS overlay, catalog test tools, folders, and API sync."""
+    """Tab exposing Developer Mode, console/logging, catalog tools, and API sync."""
+
+    open_console_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -101,6 +104,20 @@ class DeveloperTab(BaseSettingsTab):
         self.show_fps_cb.toggled.connect(self._notify_values_changed)
         dev_layout.addWidget(self.show_fps_cb)
 
+        self.file_logging_cb = QCheckBox("Save Console Logs to File")
+        self.file_logging_cb.setToolTip(
+            "Saves timestamped session logs to Documents/PyToNingans/logs."
+        )
+        self.file_logging_cb.toggled.connect(self._notify_values_changed)
+        dev_layout.addWidget(self.file_logging_cb)
+
+        self.open_console_btn = QPushButton("Open Developer Console")
+        self.open_console_btn.setToolTip(
+            "Open the in-app timestamped log viewer and command console."
+        )
+        self.open_console_btn.clicked.connect(self.open_console_requested.emit)
+        dev_layout.addWidget(self.open_console_btn)
+
         # Developer Quick Actions Box
         self.dev_actions_box = QWidget()
         actions_layout = QVBoxLayout(self.dev_actions_box)
@@ -149,6 +166,11 @@ class DeveloperTab(BaseSettingsTab):
         )
         self.open_mods_vscode_btn.clicked.connect(self._open_mods_in_vscode)
         btn_row_3.addWidget(self.open_mods_vscode_btn)
+
+        self.open_logs_btn = QPushButton("Open Logs Folder")
+        self.open_logs_btn.setToolTip("Opens Documents/PyToNingans/logs")
+        self.open_logs_btn.clicked.connect(self._open_logs_dir)
+        btn_row_3.addWidget(self.open_logs_btn)
         actions_layout.addLayout(btn_row_3)
 
         actions_layout.addWidget(create_separator())
@@ -208,6 +230,7 @@ class DeveloperTab(BaseSettingsTab):
         self.debug_mode_cb.setChecked(settings.enable_debug_mode)
         self.dev_actions_box.setEnabled(settings.enable_debug_mode)
         self.show_fps_cb.setChecked(settings.show_fps)
+        self.file_logging_cb.setChecked(settings.enable_file_logging)
         self._refresh_api_version_label()
         self._check_admin_access()
         self._is_loading = False
@@ -215,6 +238,7 @@ class DeveloperTab(BaseSettingsTab):
     def collect_values(self) -> dict[str, Any]:
         return {
             "enable_debug_mode": self.debug_mode_cb.isChecked(),
+            "enable_file_logging": self.file_logging_cb.isChecked(),
             "show_fps": self.show_fps_cb.isChecked(),
         }
 
@@ -246,6 +270,11 @@ class DeveloperTab(BaseSettingsTab):
         mods_dir: Path = get_base_path() / "assets"
         mods_dir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(mods_dir)))
+
+    def _open_logs_dir(self) -> None:
+        logs_dir: Path = get_logs_directory()
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs_dir)))
 
     @staticmethod
     def _resolve_vscode_executable() -> Optional[str]:

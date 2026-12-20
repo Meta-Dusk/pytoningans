@@ -18,11 +18,10 @@ from PySide6.QtWidgets import (
     QWidget, QMessageBox, QFrame, QMenu, QProgressBar
 )
 
-from pytoningans.core.mod_manager import ModManager
-from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
-from pytoningans.core.constants import EntityType
-from pytoningans.core.discord_rpc import DiscordRPCManager
-from pytoningans.core.settings import SettingsManager
+from ...core.config_schema import CURRENT_CONFIG_VERSION
+from ...core.constants import EntityType
+from ...core.discord_rpc import DiscordRPCManager
+from ...core.settings import SettingsManager
 from ...utils import get_main_icon
 
 from ...ui.theme import IconLabel, UiIcon, apply_button_icon, get_themed_icon, repolish
@@ -45,7 +44,8 @@ if TYPE_CHECKING:
     from PySide6.QtCore import QThread, QRect
     from PySide6.QtGui import QCloseEvent, QResizeEvent, QScreen, QAction
     from ..main_menu import MainMenu
-    from pytoningans.core.settings import AppSettings
+    from ...core.mod_manager import ModManager
+    from ...core.settings import AppSettings
 
 
 class ModBrowserDialog(QDialog):
@@ -477,7 +477,11 @@ class ModBrowserDialog(QDialog):
 
         self.empty_label.setVisible(False)
         for mod_item in mod_items:
-            card = ModCardWidget(mod_item, online_mode=self._settings.online_mode)
+            card = ModCardWidget(
+                mod_item,
+                online_mode=self._settings.online_mode,
+                mods_dir=self.mod_manager.mods_dir,
+            )
             card.install_requested.connect(self._on_install_requested)
             card.uninstall_requested.connect(self._on_uninstall_requested)
             card.update_requested.connect(self._on_update_requested)

@@ -55,10 +55,8 @@ None for now.
 ## Main Features
 
 - [P2] Finish the Christmas Modpack
-- [P4] Add logging feature (saves the console outputs in `Documents/` or smth).
-- [P4] Try improving the logs printed in the console, by having timestamps, and maybe the potential for commands?
 - [P4] Add option to be able to organize the contents of a mod/pack better, by letting modders segregate the contents of the scripts into separate files/folders for better maintainability.
-- [P4] Update the Mod Release Card widget in the Mod Browser window to be better UI/UX-wise. Make it better to view its contents, and have thumbnails for the pack, and its submods and such.
+- [P4] Improve the Mod Inspector Window, and make it more modern, while keeping a minimal look. A good reference would be like VSCode, and don't forget to update it to support the multi-folder mod/pack structure feature.
 
 ## Mod Editor Improvements
 

@@ -536,6 +536,7 @@ class ModBrowserClient:
         contained_entities: Optional[list[str]] = None,
         size_bytes: int = 0,
         zip_path: Optional[Path] = None,
+        icon_url: Optional[str] = None,
     ) -> PublishResult:
         """
         Publishes a new mod or updates an existing publication.
@@ -590,6 +591,8 @@ class ModBrowserClient:
                 existing_item.tags = list(set(existing_item.tags + tags))
             if contained_entities:
                 existing_item.contained_entities = contained_entities
+            if icon_url is not None:
+                existing_item.icon_url = icon_url or None
 
             if self.cloud.is_configured:
                 mod_update: dict[str, Any] = {
@@ -598,6 +601,7 @@ class ModBrowserClient:
                     "size_bytes": existing_item.size_bytes,
                     "updated_at": "now()",
                     "package_url": existing_item.package_url,
+                    "icon_url": existing_item.icon_url,
                     "config_version": CURRENT_CONFIG_VERSION,
                     "target_app_version": get_app_version(),
                 }
@@ -668,6 +672,7 @@ class ModBrowserClient:
             size_bytes=size_bytes,
             is_pack=is_pack,
             contained_entities=contained_entities,
+            icon_url=icon_url or None,
             package_url=package_url,
             created_at=today,
             updated_at=today,

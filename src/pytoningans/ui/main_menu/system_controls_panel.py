@@ -9,20 +9,24 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal
 
 from ..theme import apply_theme
+from ...core.settings import SettingsManager
 
 
 class SystemControlsPanel(QWidget):
-    """Panel managing mod hub, mod settings, settings dialog, theme toggling, and shutdown."""
+    """Panel managing mod hub, mod settings, settings dialog, theme, and shutdown."""
 
     open_hub_requested = Signal()
     open_browser_requested = Signal()
     open_mod_settings_requested = Signal()
     open_settings_requested = Signal()
+    open_console_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._is_dark_mode: bool = True
         self._setup_ui()
+        SettingsManager.get().settings_changed.connect(self._sync_debug_visibility)
+        self._sync_debug_visibility()
 
     def _create_separator(self) -> QFrame:
         sep = QFrame()
@@ -69,6 +73,13 @@ class SystemControlsPanel(QWidget):
         mgmt_grid.addWidget(self.settings_btn, 1, 1)
         layout.addLayout(mgmt_grid)
 
+        self.console_btn = QPushButton("Developer Console")
+        self.console_btn.setToolTip(
+            "Open the timestamped log viewer and command console"
+        )
+        self.console_btn.clicked.connect(self.open_console_requested.emit)
+        layout.addWidget(self.console_btn)
+
         layout.addWidget(self._create_separator())
 
         # System Controls Section
@@ -85,6 +96,9 @@ class SystemControlsPanel(QWidget):
         sys_layout.addWidget(self.theme_btn, stretch=1)
         sys_layout.addWidget(self.shutdown_btn, stretch=1)
         layout.addLayout(sys_layout)
+
+    def _sync_debug_visibility(self) -> None:
+        self.console_btn.setVisible(SettingsManager.get().settings.enable_debug_mode)
 
     def _toggle_theme(self) -> None:
         self._is_dark_mode = not self._is_dark_mode

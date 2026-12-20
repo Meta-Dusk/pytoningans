@@ -1,28 +1,7 @@
 from __future__ import annotations
 
-import sys, signal, os, traceback
+import sys, signal, os
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
-
-if TYPE_CHECKING:
-    from types import TracebackType
-
-
-def log_uncaught_exceptions(
-    exc_type: type[BaseException],
-    exc_value: BaseException,
-    exc_traceback: Optional[TracebackType]
-) -> None:
-    if issubclass(exc_type, KeyboardInterrupt):
-        sys.__excepthook__(exc_type, exc_value, exc_traceback)
-        return
-    log_path: Path = Path(sys.executable).parent / "startup_crash.log"
-    with open(log_path, "w", encoding="utf-8") as f:
-        f.write("=== UNHANDLED CRASH LOG ===\n")
-        traceback.print_exception(exc_type, exc_value, exc_traceback, file=f)
-
-
-sys.excepthook = log_uncaught_exceptions
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QFontDatabase, QFont
@@ -30,6 +9,7 @@ from PySide6.QtCore import Qt
 
 from pytoningans.core.constants import APP_CONFIG, EntityType
 from pytoningans.core.discord_rpc import DiscordRPCManager
+from pytoningans.core.logging import LogLevel, LogManager, install_logging
 from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
@@ -55,6 +35,22 @@ def main() -> None:
     
     app.setApplicationName(APP_CONFIG.name)
     app.setQuitOnLastWindowClosed(False)
+
+    settings_manager: SettingsManager = SettingsManager.get()
+    log_manager: LogManager = install_logging(
+        enable_file_logging=settings_manager.settings.enable_file_logging
+    )
+    settings_manager.settings_changed.connect(
+        lambda: log_manager.set_file_logging_enabled(
+            settings_manager.settings.enable_file_logging
+        )
+    )
+    app.aboutToQuit.connect(log_manager.shutdown)
+    log_manager.log(
+        LogLevel.SYSTEM,
+        f"Starting {APP_CONFIG.name}...",
+    )
+
     apply_theme("dark")
     app.setWindowIcon(get_main_icon())
     
