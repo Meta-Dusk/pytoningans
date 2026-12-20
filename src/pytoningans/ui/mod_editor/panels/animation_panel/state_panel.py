@@ -51,7 +51,7 @@ class StateConfigPanel(QWidget):
         self.state_section.content_layout.addLayout(crud_layout)
 
         # --- Group 1: Playback & Frame Range ---
-        playback_group = QGroupBox("Playback & Frame Range")
+        playback_group = QGroupBox("Playback and Frame Range")
         playback_form = QFormLayout(playback_group)
         playback_form.setContentsMargins(10, 10, 10, 10)
         playback_form.setSpacing(8)
@@ -100,7 +100,7 @@ class StateConfigPanel(QWidget):
         self.state_section.content_layout.addWidget(playback_group)
 
         # --- Group 2: Cropping & Cell Overrides ---
-        crop_group = QGroupBox("Cropping & Cell Overrides")
+        crop_group = QGroupBox("Cropping and Cell Overrides")
         crop_vbox = QVBoxLayout(crop_group)
         crop_vbox.setContentsMargins(10, 10, 10, 10)
         crop_vbox.setSpacing(8)

@@ -1,0 +1,126 @@
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
+
+from ..mod_catalog import load_folder_preview_pixmap, load_mod_preview_pixmap
+
+if TYPE_CHECKING:
+    from ...core.mod_manager import ModEntryInfo
+    from ..mod_catalog import CatalogFolderInfo
+
+
+class ModPreviewCard(QFrame):
+    """Compact selection preview card displayed in the Mod Manager Hub side panel."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self.setObjectName("ActionRow")
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        prev_layout = QVBoxLayout(self)
+        prev_layout.setContentsMargins(10, 10, 10, 10)
+        prev_layout.setSpacing(6)
+
+        prev_top = QHBoxLayout()
+        prev_top.setSpacing(8)
+        self.thumb_lbl = QLabel("—")
+        self.thumb_lbl.setFixedSize(48, 48)
+        self.thumb_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.thumb_lbl.setStyleSheet(
+            "background-color: #181825; border: 1px solid #313244; "
+            "border-radius: 5px; color: #6c7086;"
+        )
+        prev_top.addWidget(self.thumb_lbl)
+
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(2)
+        self.name_lbl = QLabel("No selection")
+        self.name_lbl.setWordWrap(True)
+        self.name_lbl.setStyleSheet("font-weight: bold;")
+        self.meta_lbl = QLabel("")
+        self.meta_lbl.setObjectName("HelperText")
+        self.meta_lbl.setWordWrap(True)
+        text_col.addWidget(self.name_lbl)
+        text_col.addWidget(self.meta_lbl)
+        prev_top.addLayout(text_col, stretch=1)
+        prev_layout.addLayout(prev_top)
+
+        self.detail_lbl = QLabel("")
+        self.detail_lbl.setObjectName("HelperText")
+        self.detail_lbl.setWordWrap(True)
+        self.detail_lbl.hide()
+        prev_layout.addWidget(self.detail_lbl)
+
+    def _set_thumbnail(self, pix: QPixmap, fallback_text: str) -> None:
+        if not pix.isNull():
+            self.thumb_lbl.setText("")
+            self.thumb_lbl.setPixmap(pix)
+            return
+        self.thumb_lbl.setPixmap(QPixmap())
+        self.thumb_lbl.setText(fallback_text)
+
+    def _set_details(self, lines: list[str]) -> None:
+        if not lines:
+            self.detail_lbl.hide()
+            return
+        self.detail_lbl.setText("\n".join(lines))
+        self.detail_lbl.show()
+
+    def show_empty(self) -> None:
+        """Resets the preview card to its empty state."""
+        self._set_thumbnail(QPixmap(), "—")
+        self.name_lbl.setText("No selection")
+        self.meta_lbl.setText("")
+        self._set_details([])
+
+    def show_folder(self, folder: CatalogFolderInfo) -> None:
+        """Displays metadata and preview thumbnail for a modpack or standalone folder."""
+        pix: QPixmap = load_folder_preview_pixmap(folder, size=42)
+        self._set_thumbnail(pix, "🗁" if folder.is_standalone else "❒")
+
+        self.name_lbl.setText(folder.name)
+        count: int = len(folder.entries)
+        meta_parts: list[str] = [f"{count} {'mod' if count == 1 else 'mods'}"]
+        if folder.version:
+            meta_parts.append(f"v{folder.version}")
+        if not folder.is_standalone:
+            meta_parts.append(f"App v{folder.app_version}" if folder.app_version else "Legacy")
+        if folder.author:
+            meta_parts.append(f"by {folder.author}")
+        self.meta_lbl.setText(" • ".join(meta_parts))
+
+        details: list[str] = []
+        if folder.is_outdated and folder.outdated_reason:
+            details.append(f"⚠︎ {folder.outdated_reason}")
+        if folder.description.strip():
+            details.append(folder.description.strip())
+        if folder.tags:
+            details.append("Tags: " + ", ".join(folder.tags[:6]))
+        self._set_details(details)
+
+    def show_entry(self, entry: ModEntryInfo) -> None:
+        """Displays metadata and preview thumbnail for a selected mod entry."""
+        pix: QPixmap = load_mod_preview_pixmap(entry, size=42)
+        self._set_thumbnail(pix, "?")
+
+        self.name_lbl.setText(entry.display_name)
+        pack_label: str = f'"{entry.pack_name}"' if entry.pack_name else "(Standalone)"
+        ver_label: str = (
+            f"v{entry.app_version}"
+            if entry.app_version
+            else f"Legacy (cfg v{entry.config_version})"
+        )
+        self.meta_lbl.setText(f"{pack_label} {entry.entity_type.capitalize()} • {ver_label}")
+
+        details: list[str] = []
+        if entry.is_outdated and entry.outdated_reason:
+            details.append(f"⚠︎ {entry.outdated_reason}")
+        if entry.tags:
+            details.append("Tags: " + ", ".join(entry.tags[:8]))
+        self._set_details(details)

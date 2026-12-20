@@ -271,7 +271,7 @@ class ProfileTab(BaseSettingsTab):
         if is_dev:
             self.avatar_lbl.set_border_color("#cba6f7")
             dev_badge = QLabel("★ Developer")
-            dev_badge.setToolTip("Recognized PyToNingans Core Developer & Maintainer")
+            dev_badge.setToolTip("Recognized PyToNingans Core Developer and Maintainer")
             dev_badge.setStyleSheet("""
                 background-color: rgba(203, 166, 247, 0.25);
                 color: #cba6f7;

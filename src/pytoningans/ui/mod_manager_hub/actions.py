@@ -1,0 +1,514 @@
+from __future__ import annotations
+
+import json
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING, Optional, Any
+
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
+
+from ...core.discord_rpc import DiscordRPCManager
+from ...core.mod_manager import (
+    ModPackRegistry,
+    add_mod_to_pack,
+    delete_mod_or_pack,
+    export_mod_or_pack_to_zip,
+    extract_mod_or_pack_from_zip,
+    remove_mod_from_pack,
+    resolve_mod_path,
+)
+from ..mod_catalog import clear_mod_preview_cache
+from ..mod_creation_dialog import ModCreationDialog
+from ..mod_inspector import ModInspectorDialog
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QAbstractButton, QPushButton
+    from ...core.mod_manager import ModEntryInfo
+    from ..mod_catalog import CatalogFolderInfo
+    from .hub import ModManagerHub
+
+
+@dataclass(frozen=True, slots=True)
+class _ExportTarget:
+    target_dir: Path
+    default_name: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _DeleteTarget:
+    target_dir: Path
+    parent_pack_dir: Optional[Path]
+    deleted_pack_id: Optional[str]
+
+
+def refresh_hub_after_change(
+    hub: ModManagerHub, *, select_mod_id: Optional[str] = None
+) -> None:
+    """
+    Clears caches, reloads the catalog list, optionally re-selects a mod,
+    and notifies listeners.
+    """
+    clear_mod_preview_cache()
+    hub._refresh_list(force_refresh=True)
+    if select_mod_id is not None:
+        hub._select_folder(select_mod_id)
+    hub.mods_updated.emit()
+
+
+def _close_editor_if_matching(
+    hub: ModManagerHub,
+    *,
+    mod_id: Optional[str] = None,
+    pack_id: Optional[str] = None,
+) -> None:
+    editor = hub.editor_window
+    if editor is None or not editor.isVisible():
+        return
+    cur_ed_mod: Optional[str] = editor._current_loaded_mod
+    if mod_id is not None and cur_ed_mod == mod_id:
+        editor.close()
+        return
+    if pack_id and cur_ed_mod and cur_ed_mod.startswith(f"{pack_id}:"):
+        editor.close()
+
+
+def _rename_pack(hub: ModManagerHub, folder: CatalogFolderInfo) -> None:
+    if folder.pack_id is None:
+        return
+    new_name, ok = QInputDialog.getText(
+        hub, "Rename Modpack", "New modpack display name:", text=folder.name
+    )
+    cleaned: str = new_name.strip()
+    if not ok or not cleaned or cleaned == folder.name:
+        return
+
+    manifest_path: Path = hub.mod_manager.mods_dir / folder.pack_id / "pack.json"
+    try:
+        data: dict[str, Any] = (
+            json.loads(manifest_path.read_text(encoding="utf-8"))
+            if manifest_path.is_file()
+            else {"id": folder.pack_id}
+        )
+        data["name"] = cleaned
+        manifest_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
+        ModPackRegistry.clear()
+        hub.mod_manager.invalidate_mod_list_cache()
+        refresh_hub_after_change(hub)
+    except Exception as e:
+        QMessageBox.critical(hub, "Rename Failed", f"Could not rename modpack: {e}")
+
+
+def _rename_mod(hub: ModManagerHub, entry: ModEntryInfo) -> None:
+    new_name, ok = QInputDialog.getText(
+        hub, "Rename Mod", "New mod display name:", text=entry.display_name
+    )
+    cleaned: str = new_name.strip()
+    if not ok or not cleaned or cleaned == entry.display_name:
+        return
+
+    cfg_path: Path = entry.folder_path / "config.json"
+    try:
+        data: dict[str, Any] = (
+            json.loads(cfg_path.read_text(encoding="utf-8"))
+            if cfg_path.is_file()
+            else {}
+        )
+        data["name"] = cleaned
+        cfg_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
+        hub.mod_manager.invalidate_mod_list_cache()
+        refresh_hub_after_change(hub, select_mod_id=entry.mod_id)
+    except Exception as e:
+        QMessageBox.critical(hub, "Rename Failed", f"Could not rename mod: {e}")
+
+
+def rename_selected(hub: ModManagerHub) -> None:
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        _rename_pack(hub, folder)
+        return
+    entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
+    if entry is not None:
+        _rename_mod(hub, entry)
+
+
+def inspect_selected(hub: ModManagerHub) -> None:
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        if folder.pack_id is None:
+            return
+        target_dir: Path = hub.mod_manager.mods_dir / folder.pack_id
+    else:
+        selected_id: Optional[str] = hub._get_selected_folder()
+        if selected_id is None:
+            return
+        resolved = resolve_mod_path(hub.mod_manager.mods_dir, selected_id)
+        if resolved.mod_dir is None or not resolved.mod_dir.exists():
+            QMessageBox.warning(
+                hub, "Mod Not Found", f"Could not find folder for '{selected_id}'."
+            )
+            return
+        target_dir = (
+            (hub.mod_manager.mods_dir / resolved.pack_id)
+            if resolved.pack_id
+            else resolved.mod_dir
+        )
+
+    dialog = ModInspectorDialog(target_dir, hub)
+    DiscordRPCManager.get().push_context(
+        "mod_manager_hub:inspect",
+        details="Managing Mods",
+        state=f"Inspecting {target_dir.name}",
+        widget=dialog,
+    )
+    try:
+        dialog.exec()
+    finally:
+        DiscordRPCManager.get().pop_context("mod_manager_hub:inspect")
+
+
+def create_mod(hub: ModManagerHub) -> None:
+    dialog = ModCreationDialog(hub.mod_manager.mods_dir, hub)
+    dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+    result: int = dialog.exec()
+    if result == QDialog.DialogCode.Accepted:
+        refresh_hub_after_change(hub)
+        if dialog.is_pack_creation:
+            QMessageBox.information(
+                hub,
+                "Modpack Created",
+                f"Modpack bundle '{dialog.new_mod_folder}' was successfully created.\n\n"
+                "You can now add entities, items, or structures into this modpack by selecting "
+                "'Add Object into Existing Modpack' in the Mod Creator.",
+            )
+        else:
+            hub._select_folder(dialog.new_mod_folder)
+            hub._open_editor(dialog.new_mod_folder)
+    try:
+        dialog.deleteLater()
+    except Exception:
+        pass
+
+
+def import_zip(hub: ModManagerHub) -> None:
+    file_path, _ = QFileDialog.getOpenFileName(
+        hub,
+        "Import Mod or Modpack Package",
+        dir="",
+        filter="Zip Archives (*.zip);;All Files (*.*)",
+    )
+    if not file_path:
+        return
+
+    ext_res = extract_mod_or_pack_from_zip(Path(file_path), hub.mod_manager.mods_dir)
+    if not ext_res.success:
+        QMessageBox.critical(hub, "Import Failed", ext_res.message)
+        return
+    QMessageBox.information(hub, "Import Successful", ext_res.message)
+    refresh_hub_after_change(hub)
+
+
+def _resolve_export_target(hub: ModManagerHub) -> Optional[_ExportTarget]:
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        if folder.pack_id is None:
+            return None
+        return _ExportTarget(hub.mod_manager.mods_dir / folder.pack_id, folder.pack_id)
+
+    selected_id: Optional[str] = hub._get_selected_folder()
+    if selected_id is None:
+        return None
+    resolved = resolve_mod_path(hub.mod_manager.mods_dir, selected_id)
+    if resolved.mod_dir is None or not resolved.mod_dir.exists():
+        QMessageBox.warning(
+            hub, "Mod Not Found", f"Could not find folder for '{selected_id}'."
+        )
+        return None
+
+    default_name: str = selected_id.replace(":", "_").replace("/", "_").replace("\\", "_")
+    if not resolved.pack_id:
+        return _ExportTarget(resolved.mod_dir, default_name)
+
+    msg_box = QMessageBox(hub)
+    msg_box.setWindowTitle("Export Modpack Option")
+    msg_box.setText(
+        f"'{selected_id}' belongs to modpack '{resolved.pack_id}'.\n"
+        "What would you like to export?"
+    )
+    msg_box.addButton("Export Entity Only", QMessageBox.ButtonRole.ActionRole)
+    export_pack_btn: QPushButton = msg_box.addButton(
+        "Export Entire Pack", QMessageBox.ButtonRole.AcceptRole
+    )
+    cancel_btn: QPushButton = msg_box.addButton(
+        "Cancel", QMessageBox.ButtonRole.RejectRole
+    )
+    msg_box.exec()
+
+    clicked: QAbstractButton = msg_box.clickedButton()
+    if clicked == cancel_btn:
+        return None
+    if clicked == export_pack_btn:
+        return _ExportTarget(hub.mod_manager.mods_dir / resolved.pack_id, resolved.pack_id)
+    return _ExportTarget(resolved.mod_dir, resolved.mod_dir.name)
+
+
+def export_selected(hub: ModManagerHub) -> None:
+    target: Optional[_ExportTarget] = _resolve_export_target(hub)
+    if target is None:
+        return
+
+    save_path, _ = QFileDialog.getSaveFileName(
+        hub,
+        "Export Mod / Pack (.zip)",
+        dir=f"{target.default_name}.zip",
+        filter="Zip Archives (*.zip);;All Files (*.*)",
+    )
+    if not save_path:
+        return
+
+    exp_res = export_mod_or_pack_to_zip(target.target_dir, Path(save_path))
+    if exp_res.success:
+        QMessageBox.information(hub, "Export Successful", exp_res.message)
+    else:
+        QMessageBox.critical(hub, "Export Failed", exp_res.message)
+
+
+def _reload_after_mod_transfer(
+    hub: ModManagerHub, old_mod_id: str, new_mod_id: Optional[str]
+) -> None:
+    refresh_hub_after_change(hub, select_mod_id=new_mod_id)
+    editor = hub.editor_window
+    if (
+        new_mod_id is not None
+        and editor is not None
+        and editor.isVisible()
+        and editor._current_loaded_mod == old_mod_id
+    ):
+        editor.load_mod(new_mod_id)
+
+
+def add_to_pack(hub: ModManagerHub) -> None:
+    entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
+    if entry is None:
+        return
+    packs = hub.mod_manager.get_available_packs()
+    candidates = [
+        (pid, pack)
+        for pid, pack in sorted(packs.items(), key=lambda kv: kv[1].name.lower())
+        if pid != entry.pack_id
+    ]
+    if not candidates:
+        QMessageBox.information(
+            hub,
+            "No Modpacks Available",
+            "Create a modpack first before adding mods to one.",
+        )
+        return
+
+    labels: list[str] = [f"{pack.name} ({pid})" for pid, pack in candidates]
+    chosen_label, ok = QInputDialog.getItem(
+        hub,
+        "Add to Modpack" if entry.pack_id is None else "Move to Modpack",
+        f"Select destination modpack for '{entry.display_name}':",
+        labels,
+        current=0,
+        editable=False,
+    )
+    if not ok or not chosen_label:
+        return
+
+    target_pack_id: str = candidates[labels.index(chosen_label)][0]
+    result = add_mod_to_pack(hub.mod_manager.mods_dir, entry.mod_id, target_pack_id)
+    if not result.success:
+        QMessageBox.critical(hub, "Transfer Failed", result.message)
+        return
+    _reload_after_mod_transfer(hub, entry.mod_id, result.new_mod_id)
+
+
+def remove_from_pack(hub: ModManagerHub) -> None:
+    entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
+    if entry is None or not entry.pack_id:
+        return
+
+    folder_name: str = entry.folder_path.name
+    dest_dir: Path = hub.mod_manager.mods_dir / folder_name
+    if dest_dir.exists():
+        alt_name, ok = QInputDialog.getText(
+            hub,
+            "Folder Name Already Exists",
+            f"A standalone mod folder named '{folder_name}' already exists.\n"
+            "Enter a different folder name:",
+            text=f"{folder_name}_standalone",
+        )
+        if not ok or not alt_name.strip():
+            return
+        folder_name = alt_name.strip()
+
+    result = remove_mod_from_pack(
+        hub.mod_manager.mods_dir, entry.mod_id, target_folder_name=folder_name
+    )
+    if not result.success:
+        QMessageBox.critical(hub, "Transfer Failed", result.message)
+        return
+    _reload_after_mod_transfer(hub, entry.mod_id, result.new_mod_id)
+
+
+def delete_pack_folder(hub: ModManagerHub, folder: CatalogFolderInfo) -> None:
+    if folder.pack_id is None:
+        return
+    target_dir: Path = folder.folder_path or (hub.mod_manager.mods_dir / folder.pack_id)
+    confirm: QMessageBox.StandardButton = QMessageBox.question(
+        hub,
+        "Confirm Delete Entire Pack",
+        "Are you sure you want to permanently delete the entire modpack folder "
+        f"'{folder.name}' ({folder.pack_id})?\nAll contained entities will be removed.",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    )
+    if confirm != QMessageBox.StandardButton.Yes:
+        return
+
+    result = delete_mod_or_pack(hub.mod_manager.mods_dir, target_dir)
+    if not result.success:
+        QMessageBox.critical(hub, "Error", result.message)
+        return
+
+    _close_editor_if_matching(hub, pack_id=folder.pack_id)
+    cur_pack = hub.catalog_table.get_current_pack_folder()
+    if cur_pack is not None and cur_pack.pack_id == folder.pack_id:
+        hub.catalog_table.exit_folder()
+    refresh_hub_after_change(hub)
+
+
+def _resolve_pack_member_delete_target(
+    hub: ModManagerHub, selected_id: str, resolved_path: Path, pack_id: str
+) -> Optional[_DeleteTarget]:
+    msg_box = QMessageBox(hub)
+    msg_box.setWindowTitle("Confirm Deletion")
+    msg_box.setText(
+        f"'{selected_id}' is part of modpack '{pack_id}'.\n"
+        "What would you like to delete?"
+    )
+    msg_box.addButton("Delete Entity Only", QMessageBox.ButtonRole.ActionRole)
+    del_pack_btn: QPushButton = msg_box.addButton(
+        "Delete Entire Pack", QMessageBox.ButtonRole.DestructiveRole
+    )
+    cancel_btn: QPushButton = msg_box.addButton(
+        "Cancel", QMessageBox.ButtonRole.RejectRole
+    )
+    msg_box.exec()
+
+    clicked: QAbstractButton = msg_box.clickedButton()
+    if clicked == cancel_btn:
+        return None
+
+    pack_obj = hub.mod_manager.get_available_packs().get(pack_id)
+    pack_dir: Path = (
+        pack_obj.folder_path if pack_obj is not None else (hub.mod_manager.mods_dir / pack_id)
+    )
+    if clicked != del_pack_btn:
+        return _DeleteTarget(
+            target_dir=resolved_path,
+            parent_pack_dir=pack_dir,
+            deleted_pack_id=None,
+        )
+
+    confirm = QMessageBox.question(
+        hub,
+        "Confirm Delete Entire Pack",
+        "Are you sure you want to permanently delete the entire modpack folder "
+        f"'{pack_id}'?\nAll contained entities will be removed.",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    )
+    if confirm != QMessageBox.StandardButton.Yes:
+        return None
+    return _DeleteTarget(
+        target_dir=pack_dir,
+        parent_pack_dir=None,
+        deleted_pack_id=pack_id,
+    )
+
+
+def delete_selected(hub: ModManagerHub) -> None:
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        delete_pack_folder(hub, folder)
+        return
+
+    selected_id: Optional[str] = hub._get_selected_folder()
+    if selected_id is None:
+        return
+    resolved = resolve_mod_path(hub.mod_manager.mods_dir, selected_id)
+    if resolved.mod_dir is None or not resolved.mod_dir.exists():
+        QMessageBox.warning(
+            hub, "Mod Not Found", f"Could not find folder for '{selected_id}'."
+        )
+        return
+
+    target: Optional[_DeleteTarget]
+    if resolved.pack_id:
+        target = _resolve_pack_member_delete_target(
+            hub, selected_id, resolved.mod_dir, resolved.pack_id
+        )
+    else:
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            hub,
+            "Confirm Deletion",
+            f"Are you sure you want to permanently delete the '{selected_id}' "
+            "mod?\n\nThis action cannot be undone.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        target = _DeleteTarget(
+            target_dir=resolved.mod_dir,
+            parent_pack_dir=None,
+            deleted_pack_id=None,
+        )
+
+    if target is None:
+        return
+
+    result = delete_mod_or_pack(
+        hub.mod_manager.mods_dir,
+        target.target_dir,
+        parent_pack_dir=target.parent_pack_dir,
+    )
+    if not result.success:
+        QMessageBox.critical(hub, "Error", result.message)
+        return
+
+    _close_editor_if_matching(hub, mod_id=selected_id, pack_id=target.deleted_pack_id)
+    if target.deleted_pack_id:
+        cur_pack = hub.catalog_table.get_current_pack_folder()
+        if cur_pack is not None and cur_pack.pack_id == target.deleted_pack_id:
+            hub.catalog_table.exit_folder()
+    refresh_hub_after_change(hub)
+
+
+def open_selected_folder(hub: ModManagerHub) -> None:
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        if folder.pack_id is None:
+            return
+        target_dir: Path = hub.mod_manager.mods_dir / folder.pack_id
+    else:
+        selected_folder: Optional[str] = hub._get_selected_folder()
+        if selected_folder is None:
+            return
+        resolved_path = resolve_mod_path(
+            hub.mod_manager.mods_dir, selected_folder
+        ).mod_dir
+        target_dir = (
+            resolved_path
+            if resolved_path is not None
+            else (hub.mod_manager.mods_dir / selected_folder)
+        )
+    if target_dir.exists():
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target_dir.resolve())))
+
+
+def open_mods_folder(hub: ModManagerHub) -> None:
+    target_dir: Path = hub.mod_manager.mods_dir
+    if target_dir.exists():
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target_dir.resolve())))

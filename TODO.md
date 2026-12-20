@@ -53,6 +53,7 @@ None for now.
 
 ## Main Features
 
+- [P2] Figure out a way to render emojis and such in the same font style of the text (since some emojis have their own look in some font styles).
 - [P4] Add circular hitboxes if possible. Make them optimized for "ball" behaviors. Also include a new "rolling" state (only if the circular hitbox is used for "ball" entities).
 
 ## Mod Editor Improvements

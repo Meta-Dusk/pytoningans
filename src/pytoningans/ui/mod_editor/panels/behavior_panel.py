@@ -39,7 +39,7 @@ class BehaviorStatsPanel(BasePanel):
         self.section = CollapsibleSection("Core Entity Stats")
 
         # --- Group 1: AI & Combat ---
-        ai_group, ai_form = _make_group_box("AI & Combat")
+        ai_group, ai_form = _make_group_box("AI and Combat")
         self.behavior_type_combo = QComboBox()
         for b_type in BehaviorType:
             self.behavior_type_combo.addItem(b_type.value.capitalize(), userData=b_type)
@@ -93,7 +93,7 @@ class BehaviorStatsPanel(BasePanel):
         self.section.content_layout.addWidget(ai_group)
 
         # --- Group 2: Movement & Flight ---
-        move_group, move_form = _make_group_box("Movement & Flight")
+        move_group, move_form = _make_group_box("Movement and Flight")
         self.move_speed_spin = create_double_spinbox(0.1, 50.0, step=0.5, decimals=1)
         self.jump_height_spin = create_spinbox(0, 100)
         self.can_fly_check = QCheckBox("Enable Flight (Ignores Gravity)")
@@ -110,7 +110,7 @@ class BehaviorStatsPanel(BasePanel):
         self.section.content_layout.addWidget(move_group)
 
         # --- Group 3: Dragging & Rotation ---
-        drag_group, drag_form = _make_group_box("Dragging & Rotation")
+        drag_group, drag_form = _make_group_box("Dragging and Rotation")
         self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
         self.can_drag_check.setChecked(True)
         self.rotate_on_drag_check = QCheckBox("Rotate While Dragging (Tilt With Cursor Motion)")
@@ -133,7 +133,7 @@ class BehaviorStatsPanel(BasePanel):
         drag_form.addRow(
             create_info_label(
                 "Max Drag Rotation (°):",
-                "Maximum tilt angle in degrees while dragging (0–90°)."
+                "Maximum tilt angle in degrees while dragging (0-90°)."
             ),
             self.drag_rotation_angle_spin,
         )
@@ -142,7 +142,7 @@ class BehaviorStatsPanel(BasePanel):
         self.section.content_layout.addWidget(drag_group)
 
         # --- Group 4: Physics & World Collision ---
-        phys_group, phys_form = _make_group_box("Physics & World Collision")
+        phys_group, phys_form = _make_group_box("Physics and World Collision")
         self.bounciness_spin = create_double_spinbox(0.0, 1.0, step=0.05, decimals=2)
         self.solid_collision_check = QCheckBox("Solid Collision (Blocks and Supports Other Entities)")
         self.allow_wall_climb_check = QCheckBox("Allow Wall Climbing on Sides")
@@ -415,14 +415,14 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
         self._is_updating_ui: bool = False
 
         # --- Group 1: Lifecycle & Appearance ---
-        life_group, life_form = _make_group_box("Lifecycle & Appearance")
+        life_group, life_form = _make_group_box("Lifecycle and Appearance")
         self.fade_in_check = QCheckBox("Fade In on Spawn")
         self.fade_in_check.stateChanged.connect(self._on_structure_physics_changed)
         life_form.addRow("", self.fade_in_check)
         self.section.content_layout.addWidget(life_group)
 
         # --- Group 2: Dragging & Rotation ---
-        drag_group, drag_form = _make_group_box("Dragging & Rotation")
+        drag_group, drag_form = _make_group_box("Dragging and Rotation")
         self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
         self.can_drag_check.setChecked(True)
         self.rotate_on_drag_check = QCheckBox("Rotate While Dragging (Tilt With Cursor Motion)")
@@ -444,7 +444,7 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
         drag_form.addRow(
             create_info_label(
                 "Max Drag Rotation (°):",
-                "Maximum tilt angle in degrees while dragging (0–90°)."
+                "Maximum tilt angle in degrees while dragging (0-90°)."
             ),
             self.drag_rotation_angle_spin,
         )
@@ -452,7 +452,7 @@ class StructureBehaviorPanel(BaseBehaviorPanel):
         self.section.content_layout.addWidget(drag_group)
 
         # --- Group 3: Physics & World Collision ---
-        phys_group, phys_form = _make_group_box("Physics & World Collision")
+        phys_group, phys_form = _make_group_box("Physics and World Collision")
         self.can_fly_check = QCheckBox("Start Floating (Disable Gravity)")
         self.can_fly_check.setToolTip(
             "When enabled, this structure spawns with gravity disabled and floats in place."
@@ -552,7 +552,7 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         self._is_updating_ui: bool = False
 
         # --- Group 1: Item Usage & Appearance ---
-        usage_group, usage_form = _make_group_box("Item Usage & Appearance")
+        usage_group, usage_form = _make_group_box("Item Usage and Appearance")
         self.repeatable_use_check = QCheckBox("Repeatable Use (Can Be Used Multiple Times)")
         self.repeatable_use_check.setToolTip(
             "When enabled, this item can be used repeatedly and returns to Held/Idle "
@@ -566,7 +566,7 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         self.section.content_layout.addWidget(usage_group)
 
         # --- Group 2: Dragging & Rotation ---
-        drag_group, drag_form = _make_group_box("Dragging & Rotation")
+        drag_group, drag_form = _make_group_box("Dragging and Rotation")
         self.can_drag_check = QCheckBox("Allow Dragging (Left-Click and Drag)")
         self.can_drag_check.setChecked(True)
         self.rotate_on_drag_check = QCheckBox("Rotate While Dragging (Tilt With Cursor Motion)")
@@ -588,7 +588,7 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         drag_form.addRow(
             create_info_label(
                 "Max Drag Rotation (°):",
-                "Maximum tilt angle in degrees while dragging (0–90°)."
+                "Maximum tilt angle in degrees while dragging (0-90°)."
             ),
             self.drag_rotation_angle_spin,
         )
@@ -596,7 +596,7 @@ class ItemBehaviorPanel(BaseBehaviorPanel):
         self.section.content_layout.addWidget(drag_group)
 
         # --- Group 3: Physics & World Collision ---
-        phys_group, phys_form = _make_group_box("Physics & World Collision")
+        phys_group, phys_form = _make_group_box("Physics and World Collision")
         self.can_fly_check = QCheckBox("Start Floating (Disable Gravity)")
         self.can_fly_check.setToolTip(
             "When enabled, this item spawns with gravity disabled and floats in place."
