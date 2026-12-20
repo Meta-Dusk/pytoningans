@@ -39,9 +39,10 @@ class BaseEntityBehavior:
 
     def on_collision(self, entity: IEntity, other: IBaseEntity) -> bool:
         """
-        Called when this entity's effective physics hitbox overlaps another entity,
-        item, or structure in the world.
-        Return True to mark the collision as handled (suppressing default item collision handling).
+        Called when any of this entity's active hitboxes (primary body or custom-tagged
+        extra hitboxes) overlaps another entity, item, or structure's hitboxes.
+        Return True to mark the collision as handled (suppressing default item
+        collision handling).
         """
         return False
 
@@ -63,9 +64,11 @@ class BaseEntityBehavior:
     ) -> Optional[IBaseEntity | Pos2D | SeekTarget] | bool:
         """
         Called during the AI decision tick before item seeking and wandering.
-        - Return an `IBaseEntity`, `Pos2D`, or `SeekTarget(target, offset=..., stop_distance=...)`
+        - Return an `IBaseEntity`, `Pos2D`, or
+          `SeekTarget(target, offset=..., stop_distance=...)`
           to navigate towards it (aligning effective body hitbox centers by default).
-        - Return True to indicate custom seeking was handled (skips default item seeking & wandering).
+        - Return True to indicate custom seeking was handled
+          (skips default item seeking and wandering).
         - Return False or None to continue to `on_seek_item` / default AI decisions.
         """
         return None
@@ -77,7 +80,8 @@ class BaseEntityBehavior:
         Called when the entity evaluates seeking an item (e.g. survival or scavenging).
         - Return a specific `IItem` or `SeekTarget` to actively pathfind towards it.
         - Return True to indicate custom seeking was handled (skips default search).
-        - Return False or None to allow default survival seeking (e.g. seeking healing items when low on HP) to run.
+        - Return False or None to allow default survival seeking
+          (e.g. seeking healing items when low on HP) to run.
         """
         return None
 
@@ -167,7 +171,9 @@ class BaseStructureBehavior:
     and entity interaction triggers.
     """
     def on_spawn(self, structure: IStructure) -> None:
-        """Called once when the structure is placed in a world. Ideal for attaching components."""
+        """Called once when the structure is placed in a world.
+        Ideal for attaching components.
+        """
         pass
 
     def on_update(self, structure: IStructure, dt: int) -> None:
@@ -176,8 +182,8 @@ class BaseStructureBehavior:
 
     def on_collision(self, structure: IStructure, other: IBaseEntity) -> bool:
         """
-        Called when another entity, item, or structure overlaps this structure's
-        effective physics hitbox.
+        Called when any of this structure's active hitboxes (primary body or custom-tagged
+        extra hitboxes) overlaps another entity, item, or structure's hitboxes.
         Return True to mark the collision as handled.
         """
         return False
@@ -190,8 +196,12 @@ class BaseStructureBehavior:
         """Called when the mouse cursor leaves the structure's bounding area."""
         pass
 
-    def on_state_change(self, structure: IStructure, old_state: str, new_state: str) -> None:
-        """Called when the structure's operational state changes (e.g. idle <-> active)."""
+    def on_state_change(
+        self, structure: IStructure, old_state: str, new_state: str
+    ) -> None:
+        """Called when the structure's operational state changes
+        (e.g. idle <-> active).
+        """
         pass
 
     def on_animation_trigger(
@@ -260,8 +270,9 @@ class BaseItemBehavior:
 
     def on_collision(self, item: IItem, other: IBaseEntity) -> bool:
         """
-        Called when another entity, item, or structure overlaps this item's
-        effective physics hitbox while the item is interactable.
+        Called when any of this item's active hitboxes (primary body or custom-tagged
+        extra hitboxes) overlaps another entity, item, or structure's hitboxes
+        while the item is interactable.
         Return True to override default collision handling (e.g. consumable pickup/use).
         """
         return False

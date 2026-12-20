@@ -34,6 +34,8 @@ class AISystem:
         self.entity: Optional[Entity] = entity
 
         self.decision_accumulator: int = 0
+        self.decision_interval_ms: int = 2500
+        self.override_default_ai: bool = False
 
         self.interact_time_left: int = 0
         self.interaction_cooldown: int = 0
@@ -82,15 +84,16 @@ class AISystem:
 
         self.entity.update_seeking()
 
-        if self.decision_accumulator >= 2500:
+        interval_ms: int = max(100, self.decision_interval_ms)
+        if self.decision_accumulator >= interval_ms:
             self.decision_accumulator = 0
-            if self._check_environment():
+            if not self.override_default_ai and self._check_environment():
                 return
             self._ai_decision_tick()
 
         self.check_combat()
 
-        if self.entity.state != EntityState.ATTACK:
+        if not self.override_default_ai and self.entity.state != EntityState.ATTACK:
             self.check_interactions()
 
     def _ensure_ground_snap(self):

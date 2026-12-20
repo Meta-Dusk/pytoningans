@@ -152,27 +152,32 @@ class ModSettingsDialog(QWidget):
             self._on_panel_selected(-1)
 
     def _on_panel_selected(self, row: int) -> None:
-        self.content_container.clear()
-        if not (0 <= row < len(self._entries)):
-            self.panel_title_lbl.setText("No Mod Settings Available")
-            self.content_container.add_label(
-                "No active mods or modpacks have registered custom settings panels yet.\n\n"
-                "Modders can override BaseModPack.build_settings_ui(ui) or call "
-                "world.ui.register_mod_panel(mod_id, title, builder).",
-                color="#94a3b8",
-            )
-            return
-
-        _, title, builder = self._entries[row]
-        self.panel_title_lbl.setText(title)
+        self.content_container.widget.setUpdatesEnabled(False)
         try:
-            builder(self.content_container)
-        except Exception as e:
-            self.content_container.add_label(
-                f"Error building mod settings panel: {e}",
-                color="#ef4444",
-                bold=True,
-            )
+            self.content_container.clear()
+            if not (0 <= row < len(self._entries)):
+                self.panel_title_lbl.setText("No Mod Settings Available")
+                self.content_container.add_label(
+                    "No active mods or modpacks have registered custom settings "
+                    "panels yet.\n\n"
+                    "Modders can override BaseModPack.build_settings_ui(ui) or call "
+                    "world.ui.register_mod_panel(mod_id, title, builder).",
+                    color="#94a3b8",
+                )
+                return
+
+            _, title, builder = self._entries[row]
+            self.panel_title_lbl.setText(title)
+            try:
+                builder(self.content_container)
+            except Exception as e:
+                self.content_container.add_label(
+                    f"Error building mod settings panel: {e}",
+                    color="#ef4444",
+                    bold=True,
+                )
+        finally:
+            self.content_container.widget.setUpdatesEnabled(True)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

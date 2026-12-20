@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from ..api import BaseBehavior, IBaseEntity, IEntity
 
 
+# TODO: Refactor Entity class to be more modular or have mixins
 class Entity(LivingCursorMixin, BaseEntity):
     """Living entities with AI, health, dialogue, and combat."""
 
@@ -116,6 +117,34 @@ class Entity(LivingCursorMixin, BaseEntity):
         """Returns True if the entity is actively seeking a target."""
         return self._seek_target is not None
 
+    @property
+    def ai_override(self) -> bool:
+        """When True, suppresses default desktop wandering/idling, environment
+        dialogue, and socializing.
+        """
+        return self.ai_sys.override_default_ai if self.ai_sys is not None else False
+
+    @ai_override.setter
+    def ai_override(self, enabled: bool) -> None:
+        if self.ai_sys is not None:
+            self.ai_sys.override_default_ai = bool(enabled)
+
+    @property
+    def ai_decision_interval_ms(self) -> int:
+        """Milliseconds between `on_decision_tick` and seeking evaluations
+        (default 2500, min 100).
+        """
+        return self.ai_sys.decision_interval_ms if self.ai_sys is not None else 2500
+
+    @ai_decision_interval_ms.setter
+    def ai_decision_interval_ms(self, interval_ms: int) -> None:
+        if self.ai_sys is None:
+            return
+        clamped: int = max(100, int(interval_ms))
+        self.ai_sys.decision_interval_ms = clamped
+        if self.ai_sys.decision_accumulator > clamped:
+            self.ai_sys.decision_accumulator = clamped
+
     def seek(
         self,
         target: IBaseEntity | BaseEntity | Pos2D,
@@ -125,7 +154,9 @@ class Entity(LivingCursorMixin, BaseEntity):
         follow: bool = True,
         on_arrived: Optional[Callable[[], None]] = None,
     ) -> None:
-        """Pathfinds toward an entity or world point, aligning effective body hitbox centers."""
+        """Pathfinds toward an entity or world point, aligning effective body hitbox
+        centers.
+        """
         from .ai.item_seeking import compute_seek_destination
 
         self._seek_target = cast("BaseEntity | Pos2D", target)
@@ -338,7 +369,9 @@ class Entity(LivingCursorMixin, BaseEntity):
     def _can_collide(self) -> bool:
         return super()._can_collide() and not self.is_dead
 
-    def update_systems(self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None) -> None:
+    def update_systems(
+        self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None
+    ) -> None:
         if self.is_paused: return
 
         if self.bubble is not None: self.bubble.tick(dt)
@@ -543,7 +576,9 @@ class Entity(LivingCursorMixin, BaseEntity):
                 target_rot = -90.0 if random.random() > 0.5 else 90.0
 
         if target_rot != 0.0:
-            self._rot_anim = QVariantAnimation(self.world if self.world is not None else None)
+            self._rot_anim = QVariantAnimation(
+                self.world if self.world is not None else None
+            )
             self._rot_anim.setDuration(600)
             self._rot_anim.setStartValue(self.sprite_rotation)
             self._rot_anim.setEndValue(target_rot)
@@ -591,7 +626,9 @@ class Entity(LivingCursorMixin, BaseEntity):
         self.setOpacity(1.0)
         self.sprite_rotation = 0.0
 
-        anim_meta: Optional[AnimationMeta] = self.mod_manager.animations.get(EntityState.REVIVING)
+        anim_meta: Optional[AnimationMeta] = self.mod_manager.animations.get(
+            EntityState.REVIVING
+        )
 
         if anim_meta is not None:
             total_frames: int = (anim_meta.end_frame - anim_meta.start_frame) + 1
@@ -772,7 +809,9 @@ class Entity(LivingCursorMixin, BaseEntity):
             if self.ai_sys is not None:
                 if self.anim_sys is not None:
                     try:
-                        self.anim_sys.attack_frame_hit.disconnect(self.ai_sys.process_combat)
+                        self.anim_sys.attack_frame_hit.disconnect(
+                            self.ai_sys.process_combat
+                        )
                     except Exception:
                         pass
                 self.ai_sys.entity = None

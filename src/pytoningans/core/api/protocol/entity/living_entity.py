@@ -9,6 +9,8 @@ if TYPE_CHECKING:
     from ..core import IEntityManager
     from .base_item import IItem
 
+type OptionalActionCallback = Optional[Callable[[], None]]
+
 
 @runtime_checkable
 class IEntity(IBaseEntity, Protocol):
@@ -28,7 +30,9 @@ class IEntity(IBaseEntity, Protocol):
         offset_y: Optional[int] = None,
         duration_ms: Optional[int] = None,
     ) -> None:
-        """Grabs the OS mouse cursor, locking it to the entity's position (+ offset) as it moves."""
+        """Grabs the OS mouse cursor, locking it to the entity's position (+ offset)
+        as it moves.
+        """
         ...
 
     def release_cursor(self) -> None:
@@ -36,7 +40,9 @@ class IEntity(IBaseEntity, Protocol):
         ...
 
     def follow_cursor(self, enabled: bool = True, min_distance: float = 30.0) -> None:
-        """Configures the entity to automatically follow / pathfind towards the mouse cursor."""
+        """Configures the entity to automatically follow / pathfind towards the
+        mouse cursor.
+        """
         ...
 
     @property
@@ -54,6 +60,28 @@ class IEntity(IBaseEntity, Protocol):
         """Returns True if the entity is actively seeking a target."""
         ...
 
+    @property
+    def ai_override(self) -> bool:
+        """When True, suppresses default desktop wandering/idling, environment
+        dialogue, and socializing.
+        """
+        ...
+
+    @ai_override.setter
+    def ai_override(self, enabled: bool) -> None:
+        ...
+
+    @property
+    def ai_decision_interval_ms(self) -> int:
+        """Milliseconds between `on_decision_tick` and seeking evaluations
+        (default 2500, min 100).
+        """
+        ...
+
+    @ai_decision_interval_ms.setter
+    def ai_decision_interval_ms(self, interval_ms: int) -> None:
+        ...
+
     def seek(
         self,
         target: IBaseEntity | Pos2D,
@@ -61,9 +89,11 @@ class IEntity(IBaseEntity, Protocol):
         offset: Optional[Pos2D] = None,
         stop_distance: float = 0.0,
         follow: bool = True,
-        on_arrived: Optional[Callable[[], None]] = None,
+        on_arrived: OptionalActionCallback = None,
     ) -> None:
-        """Pathfinds toward an entity or world point, aligning effective body hitbox centers."""
+        """Pathfinds toward an entity or world point, aligning effective body hitbox
+        centers.
+        """
         ...
 
     def stop_seeking(self) -> None:
@@ -77,7 +107,9 @@ class IEntity(IBaseEntity, Protocol):
         include_items: bool = False,
         include_structures: bool = False,
     ) -> list[IBaseEntity]:
-        """Returns active objects within `radius` (defaults to `attack_range`), sorted nearest-first."""
+        """Returns active objects within `radius` (defaults to `attack_range`),
+        sorted nearest-first.
+        """
         ...
 
     def jump(self) -> None:
@@ -85,7 +117,9 @@ class IEntity(IBaseEntity, Protocol):
         ...
 
     def take_damage(self, amount: int) -> None:
-        """Inflicts damage on the entity, flashing tint effect and triggering death if depleted."""
+        """Inflicts damage on the entity, flashing tint effect and triggering death
+        if depleted.
+        """
         ...
 
     def heal(self, amount: int) -> None:
@@ -112,7 +146,7 @@ class IEntity(IBaseEntity, Protocol):
         is_death: bool = False,
         *,
         animation: Optional[AnimationName] = None,
-        on_finished: Optional[Callable[[], None]] = None
+        on_finished: OptionalActionCallback = None
     ) -> None:
         """Displays a speech bubble with the given text for `duration_ms` milliseconds."""
         ...

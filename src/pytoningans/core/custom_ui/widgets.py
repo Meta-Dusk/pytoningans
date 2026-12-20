@@ -1,7 +1,16 @@
 """Concrete Qt-backed handles and container builders for the Custom UI API."""
 from __future__ import annotations
 
-from typing import Any, Callable, Optional, Sequence
+from typing import TYPE_CHECKING, Any, Callable, Optional, Sequence
+
+if TYPE_CHECKING:
+    from pytoningans.core.api.ui import (
+        OptionalBoolCallback,
+        OptionalFloatCallback,
+        OptionalIntCallback,
+        OptionalStrCallback,
+        OptionalVoidCallback,
+    )
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -21,6 +30,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QLayoutItem
+
 
 _BUTTON_VARIANT_MAP: dict[str, str] = {
     "primary": "PrimaryBtn",
@@ -31,7 +43,9 @@ _BUTTON_VARIANT_MAP: dict[str, str] = {
 }
 
 
-def _safe_call(callback: Optional[Callable[..., Any]], *args: Any) -> None:
+def _safe_call(
+    callback: Optional[Callable[..., Any]], *args: Any
+) -> None:
     if callback is None:
         return
     try:
@@ -41,9 +55,14 @@ def _safe_call(callback: Optional[Callable[..., Any]], *args: Any) -> None:
 
 
 class CustomUIWidget:
-    """Base handle wrapping a QWidget created through the Custom UI API."""
+    """
+    Base handle wrapping a QWidget created through the Custom UI API.
+    """
 
-    def __init__(self, widget: QWidget, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, widget: QWidget,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         self._widget: QWidget = widget
         self._owner_layout: Optional[QBoxLayout] = owner_layout
 
@@ -67,12 +86,16 @@ class CustomUIWidget:
         if self._owner_layout is not None:
             self._owner_layout.removeWidget(self._widget)
             self._owner_layout = None
+        self._widget.hide()
         self._widget.setParent(None)
         self._widget.deleteLater()
 
 
 class CustomUILabel(CustomUIWidget):
-    def __init__(self, label: QLabel, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, label: QLabel,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         super().__init__(label, owner_layout)
         self._label: QLabel = label
 
@@ -84,7 +107,10 @@ class CustomUILabel(CustomUIWidget):
 
 
 class CustomUIButton(CustomUIWidget):
-    def __init__(self, button: QPushButton, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, button: QPushButton,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         super().__init__(button, owner_layout)
         self._button: QPushButton = button
 
@@ -96,7 +122,10 @@ class CustomUIButton(CustomUIWidget):
 
 
 class CustomUICheckbox(CustomUIWidget):
-    def __init__(self, checkbox: QCheckBox, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, checkbox: QCheckBox,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         super().__init__(checkbox, owner_layout)
         self._checkbox: QCheckBox = checkbox
 
@@ -129,7 +158,10 @@ class CustomUISlider(CustomUIWidget):
 
 
 class CustomUIProgressBar(CustomUIWidget):
-    def __init__(self, bar: QProgressBar, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, bar: QProgressBar,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         super().__init__(bar, owner_layout)
         self._bar: QProgressBar = bar
 
@@ -144,7 +176,10 @@ class CustomUIProgressBar(CustomUIWidget):
 
 
 class CustomUITextInput(CustomUIWidget):
-    def __init__(self, line_edit: QLineEdit, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, line_edit: QLineEdit,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         super().__init__(line_edit, owner_layout)
         self._line_edit: QLineEdit = line_edit
 
@@ -156,7 +191,10 @@ class CustomUITextInput(CustomUIWidget):
 
 
 class CustomUINumberInput(CustomUIWidget):
-    def __init__(self, spinbox: QDoubleSpinBox, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, spinbox: QDoubleSpinBox,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         super().__init__(spinbox, owner_layout)
         self._spinbox: QDoubleSpinBox = spinbox
 
@@ -168,7 +206,10 @@ class CustomUINumberInput(CustomUIWidget):
 
 
 class CustomUIDropdown(CustomUIWidget):
-    def __init__(self, combo: QComboBox, owner_layout: Optional[QBoxLayout] = None) -> None:
+    def __init__(
+        self, combo: QComboBox,
+        owner_layout: Optional[QBoxLayout] = None
+    ) -> None:
         super().__init__(combo, owner_layout)
         self._combo: QComboBox = combo
 
@@ -180,7 +221,9 @@ class CustomUIDropdown(CustomUIWidget):
         if idx >= 0:
             self._combo.setCurrentIndex(idx)
 
-    def set_options(self, options: Sequence[str], selected: Optional[str] = None) -> None:
+    def set_options(
+        self, options: Sequence[str], selected: Optional[str] = None
+    ) -> None:
         self._combo.blockSignals(True)
         self._combo.clear()
         for opt in options:
@@ -193,7 +236,10 @@ class CustomUIDropdown(CustomUIWidget):
 
 
 class CustomUIContainer:
-    """Composable Qt container implementing the `IUIContainer` builder protocol."""
+    """
+    Composable Qt container implementing the
+    `IUIContainer` builder protocol.
+    """
 
     def __init__(
         self,
@@ -202,10 +248,14 @@ class CustomUIContainer:
         orientation: str = "vertical",
         spacing: int = 6,
         margins: tuple[int, int, int, int] = (0, 0, 0, 0),
+        default_word_wrap: bool = True,
     ) -> None:
         self._root = QWidget(parent)
+        self._default_word_wrap: bool = bool(default_word_wrap)
         self._layout: QBoxLayout = (
-            QHBoxLayout(self._root) if orientation == "horizontal" else QVBoxLayout(self._root)
+            QHBoxLayout(self._root)
+            if orientation == "horizontal"
+            else QVBoxLayout(self._root)
         )
         self._layout.setContentsMargins(*margins)
         self._layout.setSpacing(spacing)
@@ -225,11 +275,25 @@ class CustomUIContainer:
         bold: bool = False,
         color: Optional[str] = None,
         font_size: Optional[int] = None,
+        wrap: Optional[bool] = None,
     ) -> CustomUILabel:
         lbl = QLabel(str(text), self._root)
-        lbl.setWordWrap(True)
-        lbl.setMinimumWidth(0)
-        lbl.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
+        should_wrap: bool = (
+            self._default_word_wrap
+            if wrap is None else bool(wrap)
+        )
+        lbl.setWordWrap(should_wrap)
+        if should_wrap:
+            lbl.setMinimumWidth(0)
+            lbl.setSizePolicy(
+                QSizePolicy.Policy.Preferred,
+                QSizePolicy.Policy.Minimum
+            )
+        else:
+            lbl.setSizePolicy(
+                QSizePolicy.Policy.Preferred,
+                QSizePolicy.Policy.Fixed
+            )
         styles: list[str] = []
         if bold:
             styles.append("font-weight: bold;")
@@ -245,19 +309,24 @@ class CustomUIContainer:
     def add_button(
         self,
         text: str,
-        on_click: Optional[Callable[[], Any]] = None,
+        on_click: OptionalVoidCallback = None,
         *,
         variant: str = "default",
         tooltip: str = "",
     ) -> CustomUIButton:
         btn = QPushButton(str(text), self._root)
-        obj_name: Optional[str] = _BUTTON_VARIANT_MAP.get(variant.strip().lower())
+        obj_name: Optional[str] = _BUTTON_VARIANT_MAP.get(
+            variant.strip().lower()
+        )
         if obj_name:
             btn.setObjectName(obj_name)
         if tooltip:
             btn.setToolTip(tooltip)
         if on_click is not None:
-            btn.clicked.connect(lambda _checked=False, cb=on_click: _safe_call(cb))
+            btn.clicked.connect(
+                lambda _checked=False,
+                cb=on_click: _safe_call(cb)
+            )
         self._layout.addWidget(btn)
         return CustomUIButton(btn, self._layout)
 
@@ -265,7 +334,7 @@ class CustomUIContainer:
         self,
         label: str,
         checked: bool = False,
-        on_change: Optional[Callable[[bool], Any]] = None,
+        on_change: OptionalBoolCallback = None,
         *,
         tooltip: str = "",
     ) -> CustomUICheckbox:
@@ -274,7 +343,10 @@ class CustomUIContainer:
         if tooltip:
             cb.setToolTip(tooltip)
         if on_change is not None:
-            cb.toggled.connect(lambda val, fn=on_change: _safe_call(fn, bool(val)))
+            cb.toggled.connect(
+                lambda val,
+                fn=on_change: _safe_call(fn, bool(val))
+            )
         self._layout.addWidget(cb)
         return CustomUICheckbox(cb, self._layout)
 
@@ -283,7 +355,7 @@ class CustomUIContainer:
         min_val: int = 0,
         max_val: int = 100,
         value: int = 0,
-        on_change: Optional[Callable[[int], Any]] = None,
+        on_change: OptionalIntCallback = None,
         *,
         label: str = "",
     ) -> CustomUISlider:
@@ -302,7 +374,9 @@ class CustomUIContainer:
 
         val_lbl = QLabel(str(slider.value()), wrapper)
         val_lbl.setMinimumWidth(28)
-        val_lbl.setAlignment(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter)
+        val_lbl.setAlignment(
+            Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
+        )
         row.addWidget(val_lbl)
 
         def _handle_change(v: int) -> None:
@@ -331,13 +405,15 @@ class CustomUIContainer:
         self,
         placeholder: str = "",
         value: str = "",
-        on_change: Optional[Callable[[str], Any]] = None,
+        on_change: OptionalStrCallback = None,
     ) -> CustomUITextInput:
         edit = QLineEdit(self._root)
         edit.setPlaceholderText(str(placeholder))
         edit.setText(str(value))
         if on_change is not None:
-            edit.textChanged.connect(lambda txt, fn=on_change: _safe_call(fn, str(txt)))
+            edit.textChanged.connect(
+                lambda txt, fn=on_change: _safe_call(fn, str(txt))
+            )
         self._layout.addWidget(edit)
         return CustomUITextInput(edit, self._layout)
 
@@ -349,7 +425,7 @@ class CustomUIContainer:
         *,
         step: float = 1.0,
         decimals: int = 0,
-        on_change: Optional[Callable[[float], Any]] = None,
+        on_change: OptionalFloatCallback = None,
     ) -> CustomUINumberInput:
         spin = QDoubleSpinBox(self._root)
         spin.setRange(float(min_val), float(max_val))
@@ -357,7 +433,9 @@ class CustomUIContainer:
         spin.setDecimals(max(0, int(decimals)))
         spin.setValue(float(value))
         if on_change is not None:
-            spin.valueChanged.connect(lambda val, fn=on_change: _safe_call(fn, float(val)))
+            spin.valueChanged.connect(
+                lambda val, fn=on_change: _safe_call(fn, float(val))
+            )
         self._layout.addWidget(spin)
         return CustomUINumberInput(spin, self._layout)
 
@@ -365,7 +443,7 @@ class CustomUIContainer:
         self,
         options: Sequence[str],
         selected: Optional[str] = None,
-        on_change: Optional[Callable[[str], Any]] = None,
+        on_change: OptionalStrCallback = None,
     ) -> CustomUIDropdown:
         combo = QComboBox(self._root)
         for opt in options:
@@ -375,7 +453,9 @@ class CustomUIContainer:
             if idx >= 0:
                 combo.setCurrentIndex(idx)
         if on_change is not None:
-            combo.currentTextChanged.connect(lambda txt, fn=on_change: _safe_call(fn, str(txt)))
+            combo.currentTextChanged.connect(
+                lambda txt, fn=on_change: _safe_call(fn, str(txt))
+            )
         self._layout.addWidget(combo)
         return CustomUIDropdown(combo, self._layout)
 
@@ -387,21 +467,32 @@ class CustomUIContainer:
         return CustomUIWidget(sep, self._layout)
 
     def add_row(self, *, spacing: int = 8) -> CustomUIContainer:
-        sub = CustomUIContainer(self._root, orientation="horizontal", spacing=spacing)
+        sub = CustomUIContainer(
+            self._root,
+            orientation="horizontal",
+            spacing=spacing,
+            default_word_wrap=self._default_word_wrap,
+        )
         self._layout.addWidget(sub.widget)
         return sub
 
     def add_column(self, *, spacing: int = 6) -> CustomUIContainer:
-        sub = CustomUIContainer(self._root, orientation="vertical", spacing=spacing)
+        sub = CustomUIContainer(
+            self._root,
+            orientation="vertical",
+            spacing=spacing,
+            default_word_wrap=self._default_word_wrap,
+        )
         self._layout.addWidget(sub.widget)
         return sub
 
     def clear(self) -> None:
         while self._layout.count() > 0:
-            item = self._layout.takeAt(0)
+            item: Optional[QLayoutItem] = self._layout.takeAt(0)
             if item is None:
                 continue
-            child_widget = item.widget()
+            child_widget: Optional[QWidget] = item.widget()
             if child_widget is not None:
+                child_widget.hide()
                 child_widget.setParent(None)
                 child_widget.deleteLater()

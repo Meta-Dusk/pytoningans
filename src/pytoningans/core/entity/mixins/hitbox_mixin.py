@@ -105,7 +105,13 @@ class EntityHitboxMixin(BaseEntityMixin):
         if not world:
             return (rect, poly, ellipse)
         translated_ellipse: Optional[EllipseParams] = (
-            (ellipse[0] + pos.x(), ellipse[1] + pos.y(), ellipse[2], ellipse[3], ellipse[4])
+            (
+                ellipse[0] + pos.x(),
+                ellipse[1] + pos.y(),
+                ellipse[2],
+                ellipse[3],
+                ellipse[4],
+            )
             if ellipse is not None
             else None
         )
@@ -227,7 +233,10 @@ class EntityHitboxMixin(BaseEntityMixin):
             rects: list[QRectF] = self.get_body_hitboxes(world=False)
             rects.extend(self.get_attack_hitboxes(world=False))
             for hb_tag, rect in self.current_extra_hitboxes:
-                if hb_tag not in (HitboxType.BODY, HitboxType.ATTACK) and _is_valid_rect(rect):
+                if (
+                    hb_tag not in (HitboxType.BODY, HitboxType.ATTACK)
+                    and _is_valid_rect(rect)
+                ):
                     rects.append(QRectF(rect))
             return [r.translated(pos) for r in rects] if world else rects
 
@@ -273,7 +282,9 @@ class EntityHitboxMixin(BaseEntityMixin):
         my_tag: Optional[str] = HitboxType.BODY,
         other_tag: Optional[str] = HitboxType.BODY,
     ) -> bool:
-        """Checks whether any hitbox of `my_tag` overlaps any hitbox of `other_tag` on `other`."""
+        """Checks whether any hitbox of `my_tag` overlaps any hitbox of `other_tag`
+        on `other`.
+        """
         my_shapes: list[HitboxShape] = self._get_hitbox_shapes(my_tag, world=True)
         other_shapes: list[HitboxShape] = other._get_hitbox_shapes(other_tag, world=True)
         if not my_shapes or not other_shapes:
@@ -290,7 +301,9 @@ class EntityHitboxMixin(BaseEntityMixin):
             if not my_shapes:
                 continue
             for other_t in sorted(other_tags):
-                other_shapes: list[HitboxShape] = other._get_hitbox_shapes(other_t, world=True)
+                other_shapes: list[HitboxShape] = other._get_hitbox_shapes(
+                    other_t, world=True
+                )
                 if other_shapes and hitbox_shapes_intersect(my_shapes, other_shapes):
                     pairs.append((my_t, other_t))
         return pairs
@@ -337,7 +350,8 @@ class EntityHitboxMixin(BaseEntityMixin):
         if self.world is None or not self._can_collide():
             return
         entity: BaseEntity = self._entity()
-        my_shapes: list[HitboxShape] = self.get_body_hitbox_shapes(world=True)
+        my_all_shapes: list[HitboxShape] = self._get_hitbox_shapes(None, world=True)
+        my_body_shapes: list[HitboxShape] = self.get_body_hitbox_shapes(world=True)
         candidates: list[BaseEntity] = [
             *self.world.active_entities,
             *self.world.active_items,
@@ -346,8 +360,10 @@ class EntityHitboxMixin(BaseEntityMixin):
         for other in candidates:
             if not self._should_collide_with(other):
                 continue
-            other_shapes: list[HitboxShape] = other.get_body_hitbox_shapes(world=True)
-            if not hitbox_shapes_intersect(my_shapes, other_shapes):
+            other_all_shapes: list[HitboxShape] = other._get_hitbox_shapes(
+                None, world=True
+            )
+            if not hitbox_shapes_intersect(my_all_shapes, other_all_shapes):
                 continue
             handled: bool = self._on_collision(other)
             if self.world is None:
@@ -357,5 +373,11 @@ class EntityHitboxMixin(BaseEntityMixin):
                 continue
             if id(entity) in other._suppressed_default_collisions:
                 continue
-            if self._handle_default_collision(other):
+            other_body_shapes: list[HitboxShape] = other.get_body_hitbox_shapes(
+                world=True
+            )
+            if (
+                hitbox_shapes_intersect(my_body_shapes, other_body_shapes)
+                and self._handle_default_collision(other)
+            ):
                 break
