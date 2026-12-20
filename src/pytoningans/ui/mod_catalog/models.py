@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import Qt
@@ -28,6 +29,7 @@ TYPE_COLORS: dict[str, QColor] = {
 PACK_BADGE_COLOR = QColor("#0891b2")
 COUNT_BADGE_COLOR = QColor("#475569")
 VERSION_BADGE_COLOR = QColor("#059669")
+OUTDATED_BADGE_COLOR = QColor("#d97706")
 
 
 @dataclass(slots=True)
@@ -38,8 +40,12 @@ class CatalogFolderInfo:
     name: str
     is_standalone: bool
     pack_id: Optional[str] = None
+    folder_path: Optional[Path] = None
     version: str = ""
+    app_version: str = ""
     author: str = ""
     description: str = ""
     tags: list[str] = field(default_factory=list)
     entries: list[ModEntryInfo] = field(default_factory=list)
+    is_outdated: bool = False
+    outdated_reason: str = ""

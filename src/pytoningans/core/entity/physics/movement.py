@@ -1,33 +1,39 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 
 from ...constants import EntityState
-from .helpers import get_effective_hitbox, get_world_horizontal_range
+from .helpers import get_compound_body_bounds, get_world_horizontal_range
 from .window_collision import resolve_window_side_collisions, resolve_window_vertical_collisions
 from .solid_collision import resolve_solid_side_collisions, resolve_solid_vertical_collisions
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QPointF, QRectF, QRect
-    from ...entity import BaseEntity
+    from PySide6.QtCore import QRectF, QRect
+    from ...api import Pos2D
+    from ...entity import BaseEntity, Entity
 
 
 def tick_movement(entity: BaseEntity, current_move_speed: float) -> None:
     """
     Computes translation towards target position with window and boundary collision handling.
     """
-    if entity.mod_manager is None or entity.anim_sys is None:
+    if (
+        not entity._is_living_entity or
+        entity.mod_manager is None or
+        entity.anim_sys is None
+    ):
         return
 
-    target_pos: Optional[QPointF] = entity.target_pos
+    living: Entity = cast("Entity", entity)
+    target_pos: Optional[Pos2D] = living.target_pos
     if entity.state != EntityState.MOVING or target_pos is None:
         return
 
     curr_x, curr_y = entity.x(), entity.y()
     target: tuple[float, float] = (
-        float(target_pos.x()),
-        float(target_pos.y()) if entity.mod_manager.can_fly else curr_y
+        float(target_pos.x),
+        float(target_pos.y) if entity.mod_manager.can_fly else curr_y
     )
 
     dx, dy = target[0] - curr_x, target[1] - curr_y
@@ -35,7 +41,7 @@ def tick_movement(entity: BaseEntity, current_move_speed: float) -> None:
 
     if dist < max(current_move_speed, 5.0):
         entity.setPos(*target)
-        entity.target_pos = None
+        entity._on_movement_arrived()
         entity.sprite_rotation = 0.0
         entity.anim_sys.set_state(EntityState.IDLE)
     else:
@@ -95,17 +101,17 @@ def _bound_vertically(entity: BaseEntity, step_y: float) -> float:
     if entity.world is None or entity.anim_sys is None:
         return step_y
     scene_rect: QRectF = entity.world.scene.sceneRect()
-    hitbox: QRect = get_effective_hitbox(entity)
+    hitbox: QRect = get_compound_body_bounds(entity)
     min_step_y = float(scene_rect.top() - hitbox.y())
     max_step_y = float(scene_rect.bottom() - hitbox.y() - hitbox.height())
     if step_y <= min_step_y:
         step_y = min_step_y
-        entity.target_pos = None
+        entity._clear_target_pos()
         entity.sprite_rotation = 0.0
         entity.anim_sys.set_state(EntityState.IDLE)
     elif step_y >= max_step_y:
         step_y = max_step_y
-        entity.target_pos = None
+        entity._clear_target_pos()
         entity.sprite_rotation = 0.0
         entity.anim_sys.set_state(EntityState.IDLE)
     return step_y
@@ -119,13 +125,13 @@ def _bound_horizontally(
     if step_x <= min_step_x:
         step_x = min_step_x
         entity.facing_left = False
-        entity.target_pos = None
+        entity._clear_target_pos()
         entity.sprite_rotation = 0.0
         entity.anim_sys.set_state(EntityState.IDLE)
     elif step_x >= max_step_x:
         step_x = max_step_x
         entity.facing_left = True
-        entity.target_pos = None
+        entity._clear_target_pos()
         entity.sprite_rotation = 0.0
         entity.anim_sys.set_state(EntityState.IDLE)
     return step_x

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable, Callabl
 from .base_entity import IBaseEntity
 
 if TYPE_CHECKING:
-    from ...types import AnimationName, BehaviorType
+    from ...types import AnimationName, BehaviorType, Pos2D
     from ..core import IEntityManager
     from .base_item import IItem
 
@@ -19,6 +19,66 @@ class IEntity(IBaseEntity, Protocol):
     behavior_type: BehaviorType
     entity_manager: Optional[IEntityManager]
     held_item: Optional[IItem]
+    is_cursor_grabbed: bool
+    is_following_cursor: bool
+
+    def grab_cursor(
+        self,
+        offset_x: Optional[int] = None,
+        offset_y: Optional[int] = None,
+        duration_ms: Optional[int] = None,
+    ) -> None:
+        """Grabs the OS mouse cursor, locking it to the entity's position (+ offset) as it moves."""
+        ...
+
+    def release_cursor(self) -> None:
+        """Releases the OS mouse cursor if currently grabbed by this entity."""
+        ...
+
+    def follow_cursor(self, enabled: bool = True, min_distance: float = 30.0) -> None:
+        """Configures the entity to automatically follow / pathfind towards the mouse cursor."""
+        ...
+
+    @property
+    def target_pos(self) -> Optional[Pos2D]:
+        """Destination point the entity is currently moving towards, or None."""
+        ...
+
+    @target_pos.setter
+    def target_pos(self, pos: Optional[Pos2D]) -> None:
+        """Sets the entity's target position."""
+        ...
+
+    @property
+    def is_seeking(self) -> bool:
+        """Returns True if the entity is actively seeking a target."""
+        ...
+
+    def seek(
+        self,
+        target: IBaseEntity | Pos2D,
+        *,
+        offset: Optional[Pos2D] = None,
+        stop_distance: float = 0.0,
+        follow: bool = True,
+        on_arrived: Optional[Callable[[], None]] = None,
+    ) -> None:
+        """Pathfinds toward an entity or world point, aligning effective body hitbox centers."""
+        ...
+
+    def stop_seeking(self) -> None:
+        """Cancels any active seek target and clears `target_pos`."""
+        ...
+
+    def get_nearby_entities(
+        self,
+        radius: Optional[float] = None,
+        *,
+        include_items: bool = False,
+        include_structures: bool = False,
+    ) -> list[IBaseEntity]:
+        """Returns active objects within `radius` (defaults to `attack_range`), sorted nearest-first."""
+        ...
 
     def jump(self) -> None:
         """Causes the entity to jump upwards if grounded."""

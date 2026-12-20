@@ -112,6 +112,11 @@ class PackController(BaseModPack):
         self.shared_state["duet_count"] += 1
 ```
 
+!!! tip "Spawning from `pack.py`"
+    `BaseModPack.entity_manager` is automatically bound when the app initializes or opens **Mod Settings**,
+    so your controller can inspect active monitors (`world.screen_name`, `world.bounds`, `world.screen_rect`,
+    `world.scene_to_global(...)`) and spawn entities or click-through HUDs (`world.ui.create_hud(..., click_through=True)`).
+
 ## Accessing `pack.py` from Submod Behaviors
 
 Submods inside a modpack (`entities/`, `items/`, or `structures/`) can access their parent pack's

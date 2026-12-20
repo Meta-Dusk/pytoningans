@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import importlib.util
 import inspect, json, sys
+from dataclasses import dataclass, field
 from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Optional, cast
@@ -17,7 +18,8 @@ from .behavior_loader import register_api_aliases
 
 if TYPE_CHECKING:
     from ..entity import BaseEntity
-    from ..api import BaseModPack, PackMenuAction, IBaseEntity
+    from ..entity_manager import EntityManager
+    from ..api import BaseModPack, PackMenuAction, IBaseEntity, IEntityManager
 
 
 class ModPack:
@@ -47,6 +49,10 @@ class ModPack:
         return self.manifest.version
 
     @property
+    def app_version(self) -> str:
+        return self.manifest.app_version
+
+    @property
     def author(self) -> str:
         return self.manifest.author
 
@@ -57,6 +63,8 @@ class ModPack:
     def on_entity_spawned(self, entity: BaseEntity) -> None:
         """Notifies the pack controller when one of its child entities is spawned."""
         if self.controller is None: return
+        if self.controller.entity_manager is None and entity.world is not None:
+            self.controller.entity_manager = cast("IEntityManager", entity.world.entity_manager)
         try:
             self.controller.on_entity_spawned(cast("IBaseEntity", entity))
         except Exception as e:
@@ -87,6 +95,7 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
         pack_id: str = data.get("id", pack_dir.name).strip() or pack_dir.name
         pack_name: str = data.get("name", pack_id).strip() or pack_id
         version: str = str(data.get("version", "1.0.0"))
+        app_version: str = str(data.get("app_version") or "").strip()
         author: str = data.get("author", "")
         description: str = data.get("description", "")
         shared_script: str = data.get("shared_script", "pack.py")
@@ -103,6 +112,7 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
             id=pack_id,
             name=pack_name,
             version=version,
+            app_version=app_version,
             author=author,
             description=description,
             shared_script=shared_script,
@@ -125,17 +135,31 @@ def sync_pack_manifest(pack_dir: Path) -> Optional[dict[str, Any]]:
         return None
 
     try:
-        from .discovery import scan_pack_sub_mods
+        from .discovery import _iter_pack_sub_mod_dirs, _parse_mod_meta
+        from .versioning import get_pack_compatibility
 
         data: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
-        sub_mods: list[str] = scan_pack_sub_mods(pack_dir)
+        discovered = _iter_pack_sub_mod_dirs(pack_dir)
+        sub_mods: list[str] = [rel_name for _, rel_name, _ in discovered]
         data["sub_mods"] = sub_mods
+
+        child_versions: list[tuple[Optional[str], Optional[int]]] = []
+        for sub_dir, _, default_type in discovered:
+            meta = _parse_mod_meta(sub_dir, default_type)
+            child_versions.append((meta.app_version, meta.config_version))
+
+        pack_compat = get_pack_compatibility(data.get("app_version"), child_versions)
+        if not pack_compat.is_outdated and pack_compat.effective_app_version:
+            data["app_version"] = pack_compat.effective_app_version
+
         manifest_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
 
         pack_id: str = str(data.get("id", pack_dir.name)).strip() or pack_dir.name
         cached: Optional[ModPack] = ModPackRegistry.get_pack(pack_id)
         if cached is not None:
             cached.manifest.sub_mods = sub_mods
+            if not pack_compat.is_outdated and pack_compat.effective_app_version:
+                cached.manifest.app_version = pack_compat.effective_app_version
 
         return data
     except Exception as e:
@@ -143,9 +167,143 @@ def sync_pack_manifest(pack_dir: Path) -> Optional[dict[str, Any]]:
         return None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class LoadedPackScript:
+    """Lightweight DTO returned when dynamically loading a modpack controller script."""
+
+    controller: Optional[BaseModPack] = None
+    module: Optional[ModuleType] = None
+    registered_names: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PackScriptResult:
+    """Lightweight DTO returned by modpack controller script creation/removal helpers."""
+
+    success: bool
+    message: str
+    script_path: Optional[Path] = None
+
+
+def build_pack_script_boilerplate(pack_name: str) -> str:
+    """Returns typed starter boilerplate for a modpack controller (`pack.py`)."""
+    safe_name: str = (pack_name or "Modpack").replace('"""', "'''")
+    return (
+        f'"""Shared runtime controller for modpack \'{safe_name}\'."""\n'
+        "from typing import TYPE_CHECKING\n"
+        "from api import BaseModPack, PackMenuAction\n\n"
+        "if TYPE_CHECKING:\n"
+        "    from api import IBaseEntity, IUIContainer\n\n\n"
+        "class PackController(BaseModPack):\n"
+        "    def on_pack_loaded(self) -> None:\n"
+        "        # Initialize shared variables across all pack entities\n"
+        "        self.shared_state['status'] = 'Active'\n\n"
+        "    def on_entity_spawned(self, entity: IBaseEntity) -> None:\n"
+        "        # Called when any entity belonging to this pack spawns\n"
+        "        pass\n\n"
+        "    def get_context_menu_actions(self, entity: IBaseEntity) -> list[PackMenuAction]:\n"
+        "        # Return custom desktop context menu actions for pack entities\n"
+        "        return []\n\n"
+        "    def build_settings_ui(self, ui: IUIContainer) -> None:\n"
+        "        # Populate this pack's section inside Mod Settings if needed\n"
+        "        pass\n"
+    )
+
+
+def get_pack_script_path(pack_dir: Path) -> Path:
+    """Returns the resolved path to a modpack's controller script (default `pack.py`)."""
+    manifest: Optional[ModPackConfig] = load_pack_manifest(pack_dir)
+    raw_name: str = (
+        manifest.shared_script if manifest is not None and manifest.shared_script else "pack.py"
+    )
+    safe_name: str = Path(raw_name).name or "pack.py"
+    return pack_dir / safe_name
+
+
+def has_pack_script(pack_dir: Path) -> bool:
+    """Returns True if the modpack's controller script file exists on disk."""
+    return get_pack_script_path(pack_dir).is_file()
+
+
+def create_pack_script(
+    pack_dir: Path,
+    *,
+    pack_name: Optional[str] = None,
+    overwrite: bool = False,
+) -> PackScriptResult:
+    """Creates a boilerplate modpack controller script (`pack.py`) in `pack_dir`."""
+    if not pack_dir.is_dir():
+        return PackScriptResult(
+            success=False, message=f"Modpack folder not found: {pack_dir}"
+        )
+
+    script_path: Path = get_pack_script_path(pack_dir)
+    if script_path.exists() and not overwrite:
+        return PackScriptResult(
+            success=False,
+            message=f"Controller script '{script_path.name}' already exists.",
+            script_path=script_path,
+        )
+
+    resolved_name: str = pack_name or ""
+    manifest_path: Path = pack_dir / "pack.json"
+    if not resolved_name and manifest_path.is_file():
+        manifest: Optional[ModPackConfig] = load_pack_manifest(pack_dir)
+        resolved_name = manifest.name if manifest is not None else pack_dir.name
+    if not resolved_name:
+        resolved_name = pack_dir.name
+
+    try:
+        script_path.write_text(
+            build_pack_script_boilerplate(resolved_name), encoding="utf-8"
+        )
+        if manifest_path.is_file():
+            data: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if not str(data.get("shared_script") or "").strip():
+                data["shared_script"] = script_path.name
+                manifest_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
+        ModPackRegistry.clear()
+        return PackScriptResult(
+            success=True,
+            message=f"Created controller script '{script_path.name}'.",
+            script_path=script_path,
+        )
+    except Exception as e:
+        return PackScriptResult(
+            success=False,
+            message=f"Failed to create controller script: {e}",
+            script_path=script_path,
+        )
+
+
+def remove_pack_script(pack_dir: Path) -> PackScriptResult:
+    """Removes the modpack controller script file from `pack_dir` if present."""
+    script_path: Path = get_pack_script_path(pack_dir)
+    if not script_path.is_file():
+        return PackScriptResult(
+            success=False,
+            message=f"Controller script '{script_path.name}' does not exist.",
+            script_path=script_path,
+        )
+    try:
+        script_path.unlink()
+        ModPackRegistry.clear()
+        return PackScriptResult(
+            success=True,
+            message=f"Removed controller script '{script_path.name}'.",
+            script_path=script_path,
+        )
+    except Exception as e:
+        return PackScriptResult(
+            success=False,
+            message=f"Failed to remove controller script: {e}",
+            script_path=script_path,
+        )
+
+
 def load_pack_script(
     manifest: ModPackConfig, pack_dir: Path
-) -> tuple[Optional[BaseModPack], Optional[ModuleType], list[str]]:
+) -> LoadedPackScript:
     """
     Dynamically loads `pack.py` (or `manifest.shared_script`), registers it in
     `sys.modules` so sub-mods share the same live module/globals, and instantiates
@@ -154,7 +312,7 @@ def load_pack_script(
     script_name: str = manifest.shared_script or "pack.py"
     script_path: Path = pack_dir / script_name
     if not script_path.exists():
-        return None, None, []
+        return LoadedPackScript()
 
     registered_names: list[str] = []
     try:
@@ -163,7 +321,7 @@ def load_pack_script(
         module_name: str = f"modpack_controller_{manifest.id}"
         spec = importlib.util.spec_from_file_location(module_name, str(script_path))
         if spec is None or spec.loader is None:
-            return None, None, []
+            return LoadedPackScript()
 
         module: ModuleType = importlib.util.module_from_spec(spec)
         sys.modules[module_name] = module
@@ -201,14 +359,18 @@ def load_pack_script(
                     instance = pack_cls()
                 instance.pack_info = manifest
                 instance.on_pack_loaded()
-                return instance, module, registered_names
+                return LoadedPackScript(
+                    controller=instance,
+                    module=module,
+                    registered_names=registered_names,
+                )
 
-        return None, module, registered_names
+        return LoadedPackScript(module=module, registered_names=registered_names)
 
     except Exception as e:
         print(f"Failed to load pack script {script_name} for pack '{manifest.id}': {e}")
 
-    return None, None, registered_names
+    return LoadedPackScript(registered_names=registered_names)
 
 
 def compile_pack_controller(
@@ -218,14 +380,25 @@ def compile_pack_controller(
     Dynamically loads and instantiates the BaseModPack
     subclass from the pack's shared script.
     """
-    controller, _, _ = load_pack_script(manifest, pack_dir)
-    return controller
+    return load_pack_script(manifest, pack_dir).controller
 
 
 class ModPackRegistry:
     """Global registry maintaining shared ModPack runtime instances in memory."""
 
     _active_packs: dict[str, ModPack] = {}
+    _entity_manager: Optional[EntityManager] = None
+
+    @classmethod
+    def set_entity_manager(cls, manager: Optional[EntityManager]) -> None:
+        """Binds the active EntityManager to all loaded and future pack controllers."""
+        cls._entity_manager = manager
+        api_manager: Optional[IEntityManager] = (
+            cast("IEntityManager", manager) if manager is not None else None
+        )
+        for pack in cls._active_packs.values():
+            if pack.controller is not None:
+                pack.controller.entity_manager = api_manager
 
     @classmethod
     def get_or_load(cls, pack_dir: Path) -> Optional[ModPack]:
@@ -236,17 +409,22 @@ class ModPackRegistry:
 
         if manifest.id in cls._active_packs:
             cached: ModPack = cls._active_packs[manifest.id]
-            if cached.manifest.version != manifest.version:
+            if (
+                cached.manifest.version != manifest.version or
+                cached.manifest.app_version != manifest.app_version
+            ):
                 cached.manifest = manifest
             return cached
 
         pack = ModPack(manifest=manifest, folder_path=pack_dir)
-        controller, script_module, registered_names = load_pack_script(manifest, pack_dir)
-        pack.script_module = script_module
-        pack._registered_module_names = registered_names
-        if controller is not None:
-            pack.controller = controller
-            pack.shared_state = controller.shared_state
+        loaded = load_pack_script(manifest, pack_dir)
+        pack.script_module = loaded.module
+        pack._registered_module_names = loaded.registered_names
+        if loaded.controller is not None:
+            pack.controller = loaded.controller
+            pack.shared_state = loaded.controller.shared_state
+            if cls._entity_manager is not None:
+                loaded.controller.entity_manager = cast("IEntityManager", cls._entity_manager)
 
         cls._active_packs[manifest.id] = pack
         return pack

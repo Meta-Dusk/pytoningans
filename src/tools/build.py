@@ -131,7 +131,7 @@ def run_deploy(mode: str) -> None:
         Log.error(f"\npyside6-deploy failed for {mode} mode.")
         sys.exit(1)
 
-    # Ensure cloud_config.json and clean modding API are present in the build distribution folder
+    # Ensure cloud_config.json is present in the build distribution folder
     src_config: Path = ROOT_DIR / "cloud_config.json"
     dist_dir: Path = ROOT_DIR / "build" / "PyToNingans.dist"
     if src_config.is_file() and dist_dir.is_dir():
@@ -139,19 +139,6 @@ def run_deploy(mode: str) -> None:
         shutil.copy2(src_config, dest_config)
         PrintBadge.info()
         print(f"Copied {src_config.name} to {dest_config}")
-
-    src_api: Path = ROOT_DIR / "src" / "pytoningans" / "core" / "api"
-    if src_api.is_dir() and dist_dir.is_dir():
-        dest_api: Path = dist_dir / "api"
-        if dest_api.exists():
-            shutil.rmtree(dest_api)
-        shutil.copytree(
-            src_api,
-            dest_api,
-            ignore=shutil.ignore_patterns("__pycache__", "*.pyc"),
-        )
-        PrintBadge.info()
-        print(f"Copied clean modding API to {dest_api}")
 
 
 def run_inno_setup(suffix: str) -> None:
@@ -231,7 +218,7 @@ def main() -> None:
 
     msg: str = "both versions" if target == "both" else f"{target} version"
     print("\n")
-    Log.success(f"{Style.BOLD}[OK] Successfully built and packaged {msg}!")
+    Log.success(f"{Style.BOLD}Successfully built and packaged {msg}!")
 
 
 if __name__ == "__main__":

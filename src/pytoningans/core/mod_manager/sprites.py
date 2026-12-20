@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 
@@ -15,8 +16,18 @@ if TYPE_CHECKING:
     from .cache import CacheKey
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BakeSheetResult:
+    """Lightweight DTO describing the outcome of baking a sprite sheet."""
+
+    success: bool
+    sheet: Optional[QPixmap] = None
+    columns: int = 0
+    rows: int = 0
+
+
 def _resolve_mod_dir(mods_dir: Path, current_mod_folder: str) -> Path:
-    resolved_path, _, _ = resolve_mod_path(mods_dir, current_mod_folder)
+    resolved_path = resolve_mod_path(mods_dir, current_mod_folder).mod_dir
     return (
         resolved_path if resolved_path is not None
         else (mods_dir / current_mod_folder)
@@ -118,10 +129,12 @@ def bake_sprite_sheet(
     global_rows: int,
     animations: dict[str, AnimationMeta],
     save_callback: Optional[Callable[[], None]] = None,
-) -> tuple[bool, Optional[QPixmap], int, int]:
+) -> BakeSheetResult:
     """Permanently bakes all crop/stride settings into a new uniform sprite sheet file."""
     if not global_sheet:
-        return False, None, global_columns, global_rows
+        return BakeSheetResult(
+            success=False, columns=global_columns, rows=global_rows
+        )
 
     cols: int = max(1, global_columns)
     rows: int = max(1, global_rows)
@@ -181,7 +194,9 @@ def bake_sprite_sheet(
     sprite_path: Path = mod_path / "sprite_sheet.png"
     success: bool = new_sheet.save(str(sprite_path), "PNG")
     if not success:
-        return False, None, global_columns, global_rows
+        return BakeSheetResult(
+            success=False, columns=global_columns, rows=global_rows
+        )
 
     clear_shared_cache()
 
@@ -195,7 +210,9 @@ def bake_sprite_sheet(
 
     if save_callback is not None:
         save_callback()
-    return True, new_sheet, out_cols, out_rows
+    return BakeSheetResult(
+        success=True, sheet=new_sheet, columns=out_cols, rows=out_rows
+    )
 
 
 def _scale_dim(value: int, factor: float) -> int:

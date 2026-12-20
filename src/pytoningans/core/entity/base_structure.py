@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional, cast
 
 from ..api import BaseStructureBehavior
 from ..components import TeleportationComponent
-from ..constants import StructureState
+from ..constants import EntityType, StructureState
 from ..entity import BaseEntity
 
 if TYPE_CHECKING:
@@ -26,6 +26,10 @@ class BaseStructure(BaseEntity):
         can_fly: bool = mod_manager.can_fly if mod_manager else False
         self.is_physics_enabled = not can_fly
         self.locks.physics = self.is_physics_enabled
+
+    @property
+    def entity_type(self) -> EntityType:
+        return EntityType.STRUCTURE
 
     def set_physics_enabled(self, enabled: bool) -> None:
         """Sets whether the structure is affected by gravity."""
@@ -87,23 +91,28 @@ class BaseStructure(BaseEntity):
         return comp
 
     def destroy(self) -> None:
-        self._on_destroy()
+        if self._is_destroyed or self._in_destroy:
+            return
+        self._in_destroy = True
+        try:
+            self._invoke_on_destroy_once()
+        finally:
+            # Clean up any other teleport components linking to this structure
+            if self.world is not None and self.world.entity_manager is not None:
+                for other in list(self.world.entity_manager.active_structures):
+                    if other is self: continue
+                    other_comp: Optional[BaseComponent] = other.get_component("teleportation")
+                    if isinstance(other_comp, TeleportationComponent) and other_comp.linked_portal is self:
+                        other_comp.linked_portal = None
+                self.world.entity_manager.remove_entity(self)
+            elif self.world is not None:
+                if self in self.world.active_structures:
+                    self.world.active_structures.remove(self)
+                item_scene = self.scene()
+                if item_scene is not None:
+                    item_scene.removeItem(self)
 
-        # Clean up any other teleport components linking to this structure
-        if self.world is not None and self.world.entity_manager is not None:
-            for other in list(self.world.entity_manager.active_structures):
-                if other is self: continue
-                other_comp: Optional[BaseComponent] = other.get_component("teleportation")
-                if isinstance(other_comp, TeleportationComponent) and other_comp.linked_portal is self:
-                    other_comp.linked_portal = None
-            self.world.entity_manager.remove_entity(self)
-        elif self.world is not None:
-            if self in self.world.active_structures:
-                self.world.active_structures.remove(self)
-            if self.scene():
-                self.scene().removeItem(self)
-
-        super().destroy()
+            super().destroy()
 
     def _on_destroy(self) -> None:
         if self.mod_manager is None or self.mod_manager.custom_behavior is None:

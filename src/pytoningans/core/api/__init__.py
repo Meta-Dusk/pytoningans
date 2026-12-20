@@ -15,7 +15,7 @@ Modular Package Structure:
 """
 from __future__ import annotations
 
-__version__: str = "0.9.0"
+__version__: str = "0.10.0"
 
 from .protocol.core import (
     IEntityManager,
@@ -36,12 +36,17 @@ from .protocol.entity import (
     IBaseEntity,
     IEntity,
     IItem,
-    IStructure
+    IStructure,
+    is_base_entity,
+    is_entity,
+    is_item,
+    is_structure,
 )
 
 from .types import (
     Pos2D,
     Rect2D,
+    SeekTarget,
     IRect,
     Colors,
     IColor,
@@ -55,7 +60,9 @@ from .types import (
     StructureState,
     ItemState,
     BehaviorType,
+    InteractionType,
     HitboxType,
+    HitboxShapeKind,
     AttackType,
     DeathAnimation,
     ModId,
@@ -109,6 +116,7 @@ __all__ = [
     # Core Types and Geometry
     "Pos2D",
     "Rect2D",
+    "SeekTarget",
     "IRect",
     
     # Color Types
@@ -128,7 +136,9 @@ __all__ = [
     "StructureState",
     "ItemState",
     "BehaviorType",
+    "InteractionType",
     "HitboxType",
+    "HitboxShapeKind",
     "AttackType",
     "DeathAnimation",
     "ModId",
@@ -159,11 +169,15 @@ __all__ = [
     "ParticleEmitterConfigDTO",
     "ParticlePresets",
     
-    # Entity Protocols
+    # Entity Protocols & Type Guards
     "IBaseEntity",
     "IEntity",
     "IStructure",
     "IItem",
+    "is_base_entity",
+    "is_entity",
+    "is_structure",
+    "is_item",
     
     # Behavior Base Classes
     "BaseEntityBehavior",

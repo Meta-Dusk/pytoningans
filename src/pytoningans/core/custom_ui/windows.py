@@ -200,6 +200,7 @@ class CustomModHUD(_ContainerDelegationMixin, QWidget):
         margin_x: int = 16,
         margin_y: int = 16,
         draggable: bool = True,
+        click_through: bool = False,
         on_destroy_notify: Optional[Callable[[CustomModHUD], None]] = None,
     ) -> None:
         super().__init__(None)
@@ -207,15 +208,19 @@ class CustomModHUD(_ContainerDelegationMixin, QWidget):
         self._margin_x: int = int(margin_x)
         self._margin_y: int = int(margin_y)
         self._draggable: bool = bool(draggable)
+        self._click_through: bool = bool(click_through)
         self._drag_offset: Optional[QPoint] = None
         self._on_destroy_notify: Optional[Callable[[CustomModHUD], None]] = on_destroy_notify
         self._closed: bool = False
 
-        self.setWindowFlags(
+        flags: Qt.WindowType = (
             Qt.WindowType.FramelessWindowHint
             | Qt.WindowType.WindowStaysOnTopHint
             | Qt.WindowType.Tool
         )
+        if self._click_through:
+            flags |= Qt.WindowType.WindowTransparentForInput
+        self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
 
@@ -247,6 +252,16 @@ class CustomModHUD(_ContainerDelegationMixin, QWidget):
 
     def set_draggable(self, draggable: bool) -> None:
         self._draggable = bool(draggable)
+
+    def set_click_through(self, enabled: bool) -> None:
+        self._click_through = bool(enabled)
+        was_visible: bool = self.isVisible()
+        self.setWindowFlag(Qt.WindowType.WindowTransparentForInput, self._click_through)
+        if was_visible:
+            self.show()
+
+    def adjust_size(self) -> None:
+        self.adjustSize()
 
     def _reposition(self) -> None:
         screen = QGuiApplication.primaryScreen()

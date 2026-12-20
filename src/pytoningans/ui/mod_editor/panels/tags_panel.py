@@ -100,12 +100,7 @@ class TagsPanel(BasePanel):
 
     def _update_section_title(self) -> None:
         count: int = self.tags_list.count()
-        base_title: str = f"Entity Tags ({count})"
-        self.section.title = base_title
-        if self.section.content.isVisible():
-            self.section.btn.setText(f"▼  {base_title}")
-        else:
-            self.section.btn.setText(f"▶  {base_title}")
+        self.section.set_title(f"Entity Tags ({count})")
 
     def load_data(self) -> None:
         self._is_updating_ui = True

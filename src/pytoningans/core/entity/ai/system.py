@@ -63,6 +63,7 @@ class AISystem:
             EntityState.DRAG,
             EntityState.FALLING,
             EntityState.JUMPING,
+            EntityState.ROLLING,
         ):
             return
 
@@ -78,6 +79,8 @@ class AISystem:
                 self.entity.anim_sys.set_state(EntityState.IDLE)
                 self._ensure_ground_snap()
             return
+
+        self.entity.update_seeking()
 
         if self.decision_accumulator >= 2500:
             self.decision_accumulator = 0

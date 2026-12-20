@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional, cast
 from PySide6.QtCore import Qt
 
 from ..api import BaseItemBehavior
-from ..constants import ItemState
+from ..constants import EntityType, ItemState
 from ..entity import BaseEntity
 
 if TYPE_CHECKING:
@@ -41,6 +41,10 @@ class BaseItem(BaseEntity):
         self._pending_static_use_reset: bool = False
         if self.anim_sys is not None:
             self.anim_sys.animation_finished.connect(self._on_animation_finished)
+    
+    @property
+    def entity_type(self) -> EntityType:
+        return EntityType.ITEM
 
     @property
     def is_interactable(self) -> bool:
@@ -128,6 +132,8 @@ class BaseItem(BaseEntity):
         # Disable physics simulation while held
         self.locks.physics = False
         self.velocity_y = 0.0
+        if self.physics_sys is not None:
+            self.physics_sys.rolling_timer_ms = 0.0
         self.state = ItemState.HELD
         self._update_held_position()
         return True
@@ -317,21 +323,28 @@ class BaseItem(BaseEntity):
             print(f"Custom Item on_destroy Error: {e}")
 
     def destroy(self) -> None:
-        self._on_destroy()
-        if self.anim_sys is not None:
-            try:
-                self.anim_sys.animation_finished.disconnect(self._on_animation_finished)
-            except (RuntimeError, TypeError):
-                pass
-        if self.is_held: self.drop()
+        if self._is_destroyed or self._in_destroy:
+            return
+        self._in_destroy = True
+        try:
+            self._invoke_on_destroy_once()
+        finally:
+            if self.anim_sys is not None:
+                try:
+                    self.anim_sys.animation_finished.disconnect(self._on_animation_finished)
+                except (RuntimeError, TypeError):
+                    pass
+            if self.is_held:
+                self.drop()
 
-        if self.world is not None and self.world.entity_manager is not None:
-            self.world.entity_manager.remove_entity(self)
-        elif self.world is not None:
-            if self in self.world.active_items:
-                self.world.active_items.remove(self)
-            if self.scene():
-                self.scene().removeItem(self)
+            if self.world is not None and self.world.entity_manager is not None:
+                self.world.entity_manager.remove_entity(self)
+            elif self.world is not None:
+                if self in self.world.active_items:
+                    self.world.active_items.remove(self)
+                item_scene = self.scene()
+                if item_scene is not None:
+                    item_scene.removeItem(self)
 
-        super().destroy()
+            super().destroy()
 

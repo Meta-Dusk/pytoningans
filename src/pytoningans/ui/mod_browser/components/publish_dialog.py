@@ -208,8 +208,11 @@ class PublishModDialog(QDialog):
         if not target_id:
             return
 
-        resolved, pack_id, _ = resolve_mod_path(self.mod_manager.mods_dir, target_id)
-        target_dir: Optional[Path] = (self.mod_manager.mods_dir / pack_id) if pack_id else resolved
+        resolved = resolve_mod_path(self.mod_manager.mods_dir, target_id)
+        target_dir: Optional[Path] = (
+            (self.mod_manager.mods_dir / resolved.pack_id)
+            if resolved.pack_id else resolved.mod_dir
+        )
 
         # Check if already published in catalog
         existing_item: Optional[CommunityModItem] = None
@@ -290,16 +293,17 @@ class PublishModDialog(QDialog):
         desc: str = self.desc_input.toPlainText().strip()
         changelog: str = self.changelog_input.toPlainText().strip()
 
-        resolved, pack_id, _ = resolve_mod_path(self.mod_manager.mods_dir, target_id)
+        resolved = resolve_mod_path(self.mod_manager.mods_dir, target_id)
         target_dir: Optional[Path] = (
-            (self.mod_manager.mods_dir / pack_id) if pack_id is not None else resolved
+            (self.mod_manager.mods_dir / resolved.pack_id)
+            if resolved.pack_id is not None else resolved.mod_dir
         )
         if target_dir is None or not target_dir.exists():
             QMessageBox.critical(
                 self, "Error",
                 f"Target directory '{str(target_dir)}' does not exist.\n"
-                f"resolved was: '{str(resolved)}'\n"
-                f"pack_id was: '{str(pack_id)}'"
+                f"resolved was: '{str(resolved.mod_dir)}'\n"
+                f"pack_id was: '{str(resolved.pack_id)}'"
             )
             return
 
@@ -392,16 +396,18 @@ class PublishModDialog(QDialog):
         zip_path: Path = staging_dir / f"{target_dir.name}_v{version_str}.zip"
 
         try:
-            success, msg, out_path = export_mod_or_pack_to_zip(target_dir, zip_path)
-            if not success or out_path is None:
-                QMessageBox.critical(self, "Export Failed", f"Failed to prepare package: {msg}")
+            export_res = export_mod_or_pack_to_zip(target_dir, zip_path)
+            if not export_res.success or export_res.path is None:
+                QMessageBox.critical(
+                    self, "Export Failed", f"Failed to prepare package: {export_res.message}"
+                )
                 return
 
-            self.published_package_path = out_path
-            size_bytes: int = out_path.stat().st_size
+            self.published_package_path = export_res.path
+            size_bytes: int = export_res.path.stat().st_size
 
             if self.client is not None:
-                pub_ok, pub_msg, _ = self.client.publish_or_update(
+                pub_res = self.client.publish_or_update(
                     mod_id=target_id,
                     name=entity_name,
                     author=author,
@@ -413,15 +419,15 @@ class PublishModDialog(QDialog):
                     changelog=changelog,
                     contained_entities=contained_entities,
                     size_bytes=size_bytes,
-                    zip_path=out_path,
+                    zip_path=export_res.path,
                 )
-                if not pub_ok:
-                    QMessageBox.warning(self, "Publication Conflict", pub_msg)
+                if not pub_res.success:
+                    QMessageBox.warning(self, "Publication Conflict", pub_res.message)
                     return
 
                 QMessageBox.information(
                     self, "Publication Success",
-                    f"{pub_msg}\n\nPackage archive prepared ({formatted_size(size_bytes)}).\n\n"
+                    f"{pub_res.message}\n\nPackage archive prepared ({formatted_size(size_bytes)}).\n\n"
                     f"Status: Pending admin verification."
                 )
             else:

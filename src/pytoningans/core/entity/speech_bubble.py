@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math, re
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, cast, Any, Callable
 
 from PySide6.QtWidgets import QGraphicsItem, QGraphicsTextItem
@@ -35,14 +36,21 @@ def protect_grouped_text(segment: str) -> str:
     return WORD_JOINER.join(protected)
 
 
-def parse_dialogue_tokens(text: str) -> tuple[str, list[str], list[str]]:
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ParsedDialogue:
+    """Lightweight DTO containing parsed dialogue text and grouped typewriter tokens."""
+
+    rendered_text: str
+    tokens: list[str]
+    raw_groups: list[str]
+
+
+def parse_dialogue_tokens(text: str) -> ParsedDialogue:
     """
     Parses `<g>...</g>` and `<nobr>...</nobr>` tags out of dialogue text.
 
-    Returns `(full_rendered_text, typewriter_tokens, raw_groups)`:
-    - Normal characters become 1-character tokens.
-    - Each grouped span becomes a single atomic token protected against line-wrapping
-      and typewriter mid-group slicing.
+    Normal characters become 1-character tokens; each grouped span becomes a single
+    atomic token protected against line-wrapping and typewriter mid-group slicing.
     """
     tokens: list[str] = []
     raw_groups: list[str] = []
@@ -58,7 +66,11 @@ def parse_dialogue_tokens(text: str) -> tuple[str, list[str], list[str]]:
         cursor = end
     if cursor < len(text):
         tokens.extend(text[cursor:])
-    return "".join(tokens), tokens, raw_groups
+    return ParsedDialogue(
+        rendered_text="".join(tokens),
+        tokens=tokens,
+        raw_groups=raw_groups,
+    )
 
 
 class SpeechBubble(QGraphicsItem):
@@ -160,18 +172,18 @@ class SpeechBubble(QGraphicsItem):
         if self.text_item is None: return
         self._interrupt_hold_left = 0
         self._pending_override_text = None
-        full_rendered, tokens, raw_groups = parse_dialogue_tokens(text)
-        self._full_text = full_rendered
-        self._tokens = tokens
+        parsed: ParsedDialogue = parse_dialogue_tokens(text)
+        self._full_text = parsed.rendered_text
+        self._tokens = parsed.tokens
         self._token_index = 0
         self._char_index = 0
         self._char_accumulator = 0
         self.time_left = duration_ms
 
-        self._layout_bubble_text(full_rendered, raw_groups)
+        self._layout_bubble_text(parsed.rendered_text, parsed.raw_groups)
 
         # Start typewriter animation
-        if tokens:
+        if parsed.tokens:
             self.is_typewriting = True
             self.text_item.setPlainText("")
         else:

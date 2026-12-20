@@ -3,6 +3,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QRect
 
+from ...constants import HitboxType
+
 if TYPE_CHECKING:
     from PySide6.QtCore import QRectF
     from ...entity import BaseEntity
@@ -10,7 +12,7 @@ if TYPE_CHECKING:
 
 def get_effective_hitbox(entity: BaseEntity) -> QRect:
     """
-    Returns the entity's hitbox, falling back to boundingRect or
+    Returns the entity's primary hitbox, falling back to boundingRect or
     a 50x50 box if uninitialized.
     """
     hitbox: QRect = entity.current_hitbox
@@ -22,6 +24,27 @@ def get_effective_hitbox(entity: BaseEntity) -> QRect:
         )
         hitbox = QRect(0, 0, *bounds)
     return hitbox
+
+
+def get_body_hitboxes_local(entity: BaseEntity) -> list[QRect]:
+    """
+    Returns the entity's primary hitbox followed by any extra 'body' hitboxes
+    in local entity coordinates.
+    """
+    rects: list[QRect] = [QRect(get_effective_hitbox(entity))]
+    for tag, rect in entity.current_extra_hitboxes:
+        if tag == HitboxType.BODY and rect.width() > 0 and rect.height() > 0:
+            rects.append(QRect(rect))
+    return rects
+
+
+def get_compound_body_bounds(entity: BaseEntity) -> QRect:
+    """Returns the union bounding QRect covering all local 'body' hitboxes."""
+    rects: list[QRect] = get_body_hitboxes_local(entity)
+    union_rect: QRect = QRect(rects[0])
+    for rect in rects[1:]:
+        union_rect = union_rect.united(rect)
+    return union_rect
 
 
 def get_world_bounds(entity: BaseEntity) -> Optional[QRectF]:
@@ -37,7 +60,7 @@ def get_world_horizontal_range(entity: BaseEntity) -> Optional[tuple[float, floa
     """
     bounds: Optional[QRectF] = get_world_bounds(entity)
     if bounds is None: return None
-    hitbox: QRect = get_effective_hitbox(entity)
+    hitbox: QRect = get_compound_body_bounds(entity)
     min_x = float(bounds.left() - hitbox.x())
     max_x = float(bounds.right() - hitbox.x() - hitbox.width())
     return min_x, max_x

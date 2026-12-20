@@ -9,6 +9,7 @@ from PySide6.QtCore import QPoint, QRect, QTimer, Signal
 from pytoningans.core.constants import (
     EntityState, AnimationMeta, EntityType, StructureState, ItemState
 )
+from pytoningans.ui.theme import UiIcon, apply_button_icon
 from ..base_panel import BasePanel
 from .preview_panel import AnimationPreviewPanel
 from .settings_panel import GridSettingsPanel, DebugSettingsPanel
@@ -157,7 +158,8 @@ class AnimationSubsystem(BasePanel):
 
     # --- Handlers ---
     def _refresh_dynamic_info(self) -> None:
-        sw, sh, base_w, base_h = self.controller.get_sheet_info()
+        info = self.controller.get_sheet_info()
+        sw, sh, base_w, base_h = info.width, info.height, info.tile_width, info.tile_height
         self.info_label.setText(f"Sheet: {sw} x {sh} px | Base Tile: {base_w} x {base_h} px")
         self._refresh_crop_special_texts(base_w, base_h)
         self._refresh_scale_readout(base_w, base_h)
@@ -166,7 +168,8 @@ class AnimationSubsystem(BasePanel):
         self, base_w: Optional[int] = None, base_h: Optional[int] = None
     ) -> None:
         if base_w is None or base_h is None:
-            _, _, base_w, base_h = self.controller.get_sheet_info()
+            info = self.controller.get_sheet_info()
+            base_w, base_h = info.tile_width, info.tile_height
         cell_w: int = self.cell_width_spin.value()
         cell_h: int = self.cell_height_spin.value()
         stride_w: int = cell_w if cell_w > 0 else base_w
@@ -180,7 +183,8 @@ class AnimationSubsystem(BasePanel):
         self, base_w: Optional[int] = None, base_h: Optional[int] = None
     ) -> None:
         if base_w is None or base_h is None:
-            _, _, base_w, base_h = self.controller.get_sheet_info()
+            info = self.controller.get_sheet_info()
+            base_w, base_h = info.tile_width, info.tile_height
         scale = self.controller.get_scale()
         out_w = int(round(base_w * scale))
         out_h = int(round(base_h * scale))
@@ -481,7 +485,10 @@ class AnimationSubsystem(BasePanel):
                     ov.get("attack_w", 0), ov.get("attack_h", 0),
                 )
 
-        extra_hbs = self.controller.manager.get_frame_extra_hitboxes(
+        hb_shape = self.controller.manager.get_frame_hitbox_shape(
+            state, frame_idx, anim_override=state
+        )
+        extra_specs = self.controller.manager.get_frame_extra_hitbox_specs(
             state, frame_idx, anim_override=state
         )
         self.preview_label.attack_range = self.controller.manager.attack_range
@@ -490,7 +497,9 @@ class AnimationSubsystem(BasePanel):
             hold_anchor=hold_pt,
             has_hold_point=hold_pt is not None,
             is_attack_frame=is_attack,
-            extra_hitboxes=extra_hbs,
+            extra_hitboxes=[(t, r) for t, r, _ in extra_specs],
+            hitbox_shape=hb_shape,
+            extra_hitbox_shapes=[s for _, _, s in extra_specs],
         )
         
         if self.preview_label.show_crop:
@@ -499,12 +508,13 @@ class AnimationSubsystem(BasePanel):
                 if self.preview_label.is_dragging_crop
                 else None
             )
-            frame, crop_rect, origin_offset, cell_rect = self.controller.get_raw_preview(
+            preview = self.controller.get_raw_preview(
                 state, frame_idx, fixed_padding=fixed_pad
             )
-            self.preview_label.crop_rect = crop_rect
-            self.preview_label.crop_origin_offset = origin_offset
-            self.preview_label.crop_cell_rect = cell_rect
+            frame = preview.canvas
+            self.preview_label.crop_rect = preview.crop_rect
+            self.preview_label.crop_origin_offset = preview.origin_offset
+            self.preview_label.crop_cell_rect = preview.cell_rect
         else:
             self.preview_label.crop_origin_offset = QPoint(0, 0)
             self.preview_label.crop_cell_rect = QRect()
@@ -520,7 +530,12 @@ class AnimationSubsystem(BasePanel):
         self._is_manual_mode = enabled
         self.manual_mode_btn.blockSignals(True)
         self.manual_mode_btn.setChecked(enabled)
-        self.manual_mode_btn.setText("▶ Live Mode" if enabled else "|| Manual Mode")
+        self.manual_mode_btn.setText("Live Mode" if enabled else "Manual Mode")
+        apply_button_icon(
+            self.manual_mode_btn,
+            UiIcon.PLAY if enabled else UiIcon.PAUSE,
+            size=12,
+        )
         self.manual_mode_btn.blockSignals(False)
 
         self.prev_frame_btn.setEnabled(enabled)

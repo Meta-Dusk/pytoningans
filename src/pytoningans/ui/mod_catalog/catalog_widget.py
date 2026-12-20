@@ -20,7 +20,9 @@ from PySide6.QtWidgets import (
 
 from ...core.constants import EntityType
 from ...core.mod_manager.modpack import ModPackRegistry
+from ...core.mod_manager.versioning import get_pack_compatibility
 from ...core.settings import SettingsManager
+from ..theme import UiIcon, apply_button_icon
 from .delegate import ModCatalogDelegate
 from .models import (
     ROLE_ENTRY,
@@ -85,7 +87,8 @@ class ModCatalogTableWidget(QWidget):
         self.view_mode_btn.clicked.connect(self._on_view_mode_toggled)
         self._update_view_mode_btn()
 
-        self.refresh_btn = QPushButton("↻ Refresh")
+        self.refresh_btn = QPushButton("Refresh")
+        apply_button_icon(self.refresh_btn, UiIcon.REFRESH, size=13)
         self.refresh_btn.setToolTip("Rescan mods folder from disk")
         self.refresh_btn.clicked.connect(self.refresh_requested.emit)
 
@@ -146,7 +149,8 @@ class ModCatalogTableWidget(QWidget):
 
         fb_top = QHBoxLayout()
         fb_top.setSpacing(8)
-        self.back_btn = QPushButton("← Back")
+        self.back_btn = QPushButton("Back")
+        apply_button_icon(self.back_btn, UiIcon.ARROW_LEFT, size=13)
         self.back_btn.setObjectName("RowBtn")
         self.back_btn.clicked.connect(self.exit_folder)
         fb_top.addWidget(self.back_btn)
@@ -194,12 +198,19 @@ class ModCatalogTableWidget(QWidget):
 
     def _update_view_mode_btn(self) -> None:
         if self._view_mode == "folders":
-            self.view_mode_btn.setText("☰ Flat")
+            self.view_mode_btn.setText("Flat")
+            apply_button_icon(self.view_mode_btn, UiIcon.FLAT_LIST, size=13)
         else:
-            self.view_mode_btn.setText("📁 Folders")
+            self.view_mode_btn.setText("Folders")
+            apply_button_icon(self.view_mode_btn, UiIcon.FOLDER, size=13)
 
     def _update_sort_order_btn(self) -> None:
-        self.sort_order_btn.setText("▲ A-Z" if self._sort_ascending else "▼ Z-A")
+        if self._sort_ascending:
+            self.sort_order_btn.setText("A-Z")
+            apply_button_icon(self.sort_order_btn, UiIcon.ARROW_UP, size=12)
+        else:
+            self.sort_order_btn.setText("Z-A")
+            apply_button_icon(self.sort_order_btn, UiIcon.ARROW_DOWN, size=12)
 
     def _save_sort_settings(self) -> None:
         SettingsManager.get().update_settings(
@@ -289,6 +300,17 @@ class ModCatalogTableWidget(QWidget):
         if item is None or item.data(ROLE_KIND) != "folder":
             return None
         return item.data(ROLE_FOLDER)
+
+    def get_current_pack_folder(self) -> Optional[CatalogFolderInfo]:
+        """Returns the active modpack folder info when navigated inside one, else None."""
+        if self._view_mode != "folders" or not self._current_folder:
+            return None
+        if self._current_folder == STANDALONE_FOLDER_KEY:
+            return None
+        for folder in self._build_folder_infos():
+            if folder.folder_key == self._current_folder and folder.pack_id is not None:
+                return folder
+        return None
 
     def select_mod_id(self, mod_id: str) -> None:
         """Selects the row matching `mod_id`, navigating into its folder if needed."""
@@ -386,15 +408,27 @@ class ModCatalogTableWidget(QWidget):
             if pack_obj is not None:
                 name = pack_obj.name
                 version = pack_obj.version
+                app_version = pack_obj.app_version
+                folder_path = pack_obj.folder_path
                 author = pack_obj.author
                 description = pack_obj.description
                 tags = list(pack_obj.manifest.tags)
             else:
                 name = (children[0].pack_name if children else None) or pack_id
                 version = ""
+                app_version = ""
+                folder_path = None
                 author = ""
                 description = ""
                 tags = []
+
+            pack_compat = get_pack_compatibility(
+                app_version,
+                [(c.app_version, c.config_version) for c in children],
+            )
+            app_version = pack_compat.effective_app_version
+            is_outdated = pack_compat.is_outdated
+            outdated_reason = pack_compat.reason
 
             folders.append(
                 CatalogFolderInfo(
@@ -402,11 +436,15 @@ class ModCatalogTableWidget(QWidget):
                     name=name,
                     is_standalone=False,
                     pack_id=pack_id,
+                    folder_path=folder_path,
                     version=version,
+                    app_version=app_version,
                     author=author,
                     description=description,
                     tags=tags,
                     entries=children,
+                    is_outdated=is_outdated,
+                    outdated_reason=outdated_reason,
                 )
             )
 
@@ -478,16 +516,23 @@ class ModCatalogTableWidget(QWidget):
                     name=folder.name,
                     is_standalone=folder.is_standalone,
                     pack_id=folder.pack_id,
+                    folder_path=folder.folder_path,
                     version=folder.version,
+                    app_version=folder.app_version,
                     author=folder.author,
                     description=folder.description,
                     tags=folder.tags,
                     entries=display_entries,
+                    is_outdated=folder.is_outdated,
+                    outdated_reason=folder.outdated_reason,
                 )
                 item = QListWidgetItem(display_folder.name)
                 item.setData(ROLE_KIND, "folder")
                 item.setData(ROLE_FOLDER, display_folder)
-                item.setToolTip(display_folder.description or display_folder.name)
+                tip: str = display_folder.description or display_folder.name
+                if display_folder.is_outdated and display_folder.outdated_reason:
+                    tip = f"{tip}\nWarning: {display_folder.outdated_reason}"
+                item.setToolTip(tip)
                 self.mod_list.addItem(item)
                 shown_folders += 1
 
@@ -537,7 +582,10 @@ class ModCatalogTableWidget(QWidget):
                 item.setData(ROLE_KIND, "mod")
                 item.setData(ROLE_ENTRY, entry)
                 item.setData(ROLE_MOD_ID, entry.mod_id)
-                item.setToolTip(f"{entry.display_name} ({entry.mod_id})")
+                mod_tip: str = f"{entry.display_name} ({entry.mod_id})"
+                if entry.is_outdated and entry.outdated_reason:
+                    mod_tip = f"{mod_tip}\nWarning: {entry.outdated_reason}"
+                item.setToolTip(mod_tip)
                 self.mod_list.addItem(item)
                 shown_count += 1
 

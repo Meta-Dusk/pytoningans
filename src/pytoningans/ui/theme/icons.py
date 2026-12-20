@@ -3,10 +3,18 @@ from __future__ import annotations
 
 import platform
 from pathlib import Path
-from typing import Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
-from PySide6.QtGui import QIcon
+from PySide6.QtCore import QSize, Qt
+from PySide6.QtGui import QIcon, QPixmap
+
 from ...utils.paths import get_asset_path
+from .glyphs import render_glyph_pixmap, render_star_bar_pixmap
+
+if TYPE_CHECKING:
+    from PySide6.QtCore import QRect
+    from PySide6.QtGui import QPainter
+    from PySide6.QtWidgets import QAbstractButton
 
 _IS_WINDOWS: bool = platform.system() == "Windows"
 
@@ -19,10 +27,17 @@ _DEFAULT_ICON_PATHS: dict[str, str] = {
     "tray_quit": "assets/ui/leaving_teto.png",
 }
 
-_OVERRIDE_EXTENSIONS: tuple[str, ...] = (".ico", ".png", ".svg") if _IS_WINDOWS else (".png", ".svg", ".ico")
+_OVERRIDE_EXTENSIONS: tuple[str, ...] = (
+    (".ico", ".png", ".svg")
+    if _IS_WINDOWS else
+    (".png", ".svg", ".ico")
+)
 
 _icon_override_dir: Optional[Path] = None
+_active_icon_color: str = "#f3f3f3"
 _icon_cache: dict[str, QIcon] = {}
+_themed_pixmap_cache: dict[tuple[str, int, str], QPixmap] = {}
+_themed_icon_cache: dict[tuple[str, int, str], QIcon] = {}
 _fallback_builders: dict[str, Callable[[], QIcon]] = {}
 
 
@@ -32,8 +47,24 @@ def register_icon_fallback(name: str, builder: Callable[[], QIcon]) -> None:
 
 
 def clear_icon_cache() -> None:
-    """Clears cached QIcon instances so overrides take effect immediately."""
+    """Clears cached QIcon and QPixmap instances so overrides take effect immediately."""
     _icon_cache.clear()
+    _themed_pixmap_cache.clear()
+    _themed_icon_cache.clear()
+
+
+def set_active_icon_color(color: str) -> None:
+    """Sets the default foreground tint used for programmatic theme glyphs."""
+    global _active_icon_color
+    if color and color != _active_icon_color:
+        _active_icon_color = color
+        _themed_pixmap_cache.clear()
+        _themed_icon_cache.clear()
+
+
+def get_active_icon_color() -> str:
+    """Returns the active default tint color for programmatic theme glyphs."""
+    return _active_icon_color
 
 
 def set_icon_override_dir(path: Optional[Path]) -> None:
@@ -83,6 +114,94 @@ def get_icon(name: str) -> QIcon:
     icon = QIcon()
     _icon_cache[name] = icon
     return icon
+
+
+def get_themed_pixmap(
+    name: str, *, size: int = 16, color: Optional[str] = None
+) -> QPixmap:
+    """Returns a cached `size x size` pixmap, checking theme overrides before glyphs."""
+    resolved_color: str = color or _active_icon_color
+    key: tuple[str, int, str] = (name, size, resolved_color)
+    cached: Optional[QPixmap] = _themed_pixmap_cache.get(key)
+    if cached is not None:
+        return cached
+
+    override: Optional[Path] = _find_override_file(name)
+    if override is not None:
+        raw = QPixmap(override.as_posix())
+        if not raw.isNull():
+            scaled = raw.scaled(
+                size,
+                size,
+                Qt.AspectRatioMode.KeepAspectRatio,
+                Qt.TransformationMode.SmoothTransformation,
+            )
+            _themed_pixmap_cache[key] = scaled
+            return scaled
+
+    pix: QPixmap = render_glyph_pixmap(name, size=size, color=resolved_color)
+    _themed_pixmap_cache[key] = pix
+    return pix
+
+
+def get_themed_icon(
+    name: str, *, size: int = 16, color: Optional[str] = None
+) -> QIcon:
+    """Returns a cached QIcon backed by `get_themed_pixmap`."""
+    resolved_color: str = color or _active_icon_color
+    key: tuple[str, int, str] = (name, size, resolved_color)
+    cached: Optional[QIcon] = _themed_icon_cache.get(key)
+    if cached is not None:
+        return cached
+    icon = QIcon(get_themed_pixmap(name, size=size, color=resolved_color))
+    _themed_icon_cache[key] = icon
+    return icon
+
+
+def get_star_bar_icon(
+    filled: int,
+    total: int = 5,
+    *,
+    size: int = 12,
+    color: str = "#f9e2af",
+) -> QIcon:
+    """Returns a cached QIcon displaying `filled` out of `total` crisp stars."""
+    cache_key: tuple[str, int, str] = (f"__star_bar_{filled}_{total}", size, color)
+    cached: Optional[QIcon] = _themed_icon_cache.get(cache_key)
+    if cached is not None:
+        return cached
+    icon = QIcon(render_star_bar_pixmap(filled, total, size=size, color=color))
+    _themed_icon_cache[cache_key] = icon
+    return icon
+
+
+def paint_themed_icon(
+    painter: QPainter,
+    rect: QRect,
+    name: str,
+    *,
+    size: int = 14,
+    color: Optional[str] = None,
+) -> None:
+    """Centers and paints a themed icon inside `rect`."""
+    pix: QPixmap = get_themed_pixmap(name, size=size, color=color)
+    if pix.isNull():
+        return
+    px: int = rect.left() + (rect.width() - pix.width()) // 2
+    py: int = rect.top() + (rect.height() - pix.height()) // 2
+    painter.drawPixmap(px, py, pix)
+
+
+def apply_button_icon(
+    btn: QAbstractButton,
+    name: str,
+    *,
+    size: int = 14,
+    color: Optional[str] = None,
+) -> None:
+    """Sets a button's icon and icon size from the themed icon registry."""
+    btn.setIcon(get_themed_icon(name, size=size, color=color))
+    btn.setIconSize(QSize(size, size))
 
 
 def get_main_icon() -> QIcon:

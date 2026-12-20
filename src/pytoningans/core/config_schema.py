@@ -5,13 +5,24 @@ from .constants import (
     EntityState, BehaviorType, AnimationMeta, AttackType, DeathAnimation, EntityType
 )
 
-CURRENT_CONFIG_VERSION = 11
+CURRENT_CONFIG_VERSION = 12
+
+
+def _default_app_version() -> str:
+    from ..utils.paths import get_app_version
+    return get_app_version()
 
 @dataclass(slots=True, kw_only=True)
 class BehaviorConfig:
     type: str = BehaviorType.NEUTRAL
     can_drag: bool = True
+    rotate_on_drag: bool = True
+    drag_rotation_angle: float = 22.0
+    rotate_hitboxes: bool = False
+    rotate_flying_hitboxes: bool = False
     bounciness: float = 0.0
+    can_roll: bool = False
+    slipperiness: float = 0.0
     solid_collision: bool = False
     allow_wall_climb: bool = True
     repeatable_use: bool = False
@@ -66,6 +77,7 @@ class ModConfig:
     is_static: bool = False
     tags: list[str] = field(default_factory=list)
     version: int = CURRENT_CONFIG_VERSION
+    app_version: str = field(default_factory=_default_app_version)
     columns: int = 4
     rows: int = len(EntityState)
     scale: float = 1.0

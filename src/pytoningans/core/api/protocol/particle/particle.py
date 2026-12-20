@@ -9,7 +9,6 @@ if TYPE_CHECKING:
 @runtime_checkable
 class IParticle(Protocol):
     """Interface representing a moving particle (can be a projectile as well)."""
-    pos: Pos2D
     velocity: Pos2D
     gravity: float
     lifetime: float
@@ -24,6 +23,10 @@ class IParticle(Protocol):
     orient_to_velocity: bool
     homing_target: Optional[IGraphicsItem]
     homing_speed: float
+
+    def position(self) -> Pos2D:
+        """Returns the particle's current position as a Pos2D."""
+        ...
 
     def has_tag(self, tag: str) -> bool:
         """Returns True if the particle possesses the specified tag."""

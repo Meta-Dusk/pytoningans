@@ -10,12 +10,15 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
+    QScrollArea,
     QVBoxLayout,
     QWidget,
 )
 
 from ..mod_editor.components import CustomSizeGrip
+from ..theme import IconLabel, UiIcon, get_themed_pixmap
 from ..title_bar import CustomTitleBar
 from .catalog_widget import ModCatalogTableWidget
 from .previews import (
@@ -48,6 +51,7 @@ class ModPickerPopup(QDialog):
         super().__init__(parent)
         self.mod_manager: ModManager = mod_manager
         self.selected_mod_id: Optional[str] = current_mod_id
+        self.outdated_confirmed: bool = False
 
         self.setWindowTitle("Select Mod to Spawn")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
@@ -99,6 +103,19 @@ class ModPickerPopup(QDialog):
         preview_hdr.setObjectName("SectionHeader")
         preview_layout.addWidget(preview_hdr)
 
+        preview_scroll = QScrollArea()
+        preview_scroll.setObjectName("TransparentScrollArea")
+        preview_scroll.setWidgetResizable(True)
+        preview_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        preview_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        preview_scroll.viewport().setObjectName("TransparentScrollContent")
+
+        preview_inner = QWidget()
+        preview_inner.setObjectName("TransparentScrollContent")
+        preview_inner_layout = QVBoxLayout(preview_inner)
+        preview_inner_layout.setContentsMargins(0, 0, 4, 0)
+        preview_inner_layout.setSpacing(8)
+
         self.preview_thumb = QLabel("No Preview")
         self.preview_thumb.setFixedSize(112, 112)
         self.preview_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -106,32 +123,51 @@ class ModPickerPopup(QDialog):
             "background-color: #181825; border: 1px solid #313244; "
             "border-radius: 6px; color: #6c7086;"
         )
-        preview_layout.addWidget(
+        preview_inner_layout.addWidget(
             self.preview_thumb, alignment=Qt.AlignmentFlag.AlignCenter
         )
 
         self.preview_name_lbl = QLabel("No mod selected")
+        self.preview_name_lbl.setMinimumWidth(0)
         self.preview_name_lbl.setWordWrap(True)
         self.preview_name_lbl.setStyleSheet("font-weight: bold; font-size: 13px;")
-        preview_layout.addWidget(self.preview_name_lbl)
+        preview_inner_layout.addWidget(self.preview_name_lbl)
 
         self.preview_meta_lbl = QLabel("")
+        self.preview_meta_lbl.setMinimumWidth(0)
         self.preview_meta_lbl.setObjectName("HelperText")
         self.preview_meta_lbl.setWordWrap(True)
-        preview_layout.addWidget(self.preview_meta_lbl)
+        preview_inner_layout.addWidget(self.preview_meta_lbl)
 
         self.preview_desc_lbl = QLabel("")
+        self.preview_desc_lbl.setMinimumWidth(0)
         self.preview_desc_lbl.setObjectName("HelperText")
         self.preview_desc_lbl.setWordWrap(True)
         self.preview_desc_lbl.hide()
-        preview_layout.addWidget(self.preview_desc_lbl)
+        preview_inner_layout.addWidget(self.preview_desc_lbl)
 
         self.preview_tags_lbl = QLabel("")
+        self.preview_tags_lbl.setMinimumWidth(0)
         self.preview_tags_lbl.setObjectName("HelperText")
         self.preview_tags_lbl.setWordWrap(True)
-        preview_layout.addWidget(self.preview_tags_lbl)
+        preview_inner_layout.addWidget(self.preview_tags_lbl)
 
-        preview_layout.addStretch()
+        self.preview_warning_lbl = IconLabel(
+            "", icon_name=UiIcon.WARNING, icon_size=14, icon_color="#fbbf24"
+        )
+        self.preview_warning_lbl.setMinimumWidth(0)
+        self.preview_warning_lbl.setWordWrap(True)
+        self.preview_warning_lbl.setStyleSheet(
+            "IconLabel { background-color: rgba(217, 119, 6, 36); "
+            "border: 1px solid #d97706; border-radius: 4px; padding: 4px 6px; }"
+        )
+        self.preview_warning_lbl.set_text_style("color: #fbbf24;")
+        self.preview_warning_lbl.hide()
+        preview_inner_layout.addWidget(self.preview_warning_lbl)
+
+        preview_inner_layout.addStretch()
+        preview_scroll.setWidget(preview_inner)
+        preview_layout.addWidget(preview_scroll, stretch=1)
 
         self.select_btn = QPushButton("Select Mod")
         self.select_btn.setObjectName("PrimaryBtn")
@@ -170,8 +206,13 @@ class ModPickerPopup(QDialog):
                 self.preview_thumb.setText("")
                 self.preview_thumb.setPixmap(pix)
             else:
-                self.preview_thumb.setPixmap(QPixmap())
-                self.preview_thumb.setText("📁" if folder.is_standalone else "📦")
+                self.preview_thumb.setText("")
+                self.preview_thumb.setPixmap(
+                    get_themed_pixmap(
+                        UiIcon.FOLDER if folder.is_standalone else UiIcon.PACK,
+                        size=48,
+                    )
+                )
 
             self.preview_name_lbl.setText(folder.name)
             meta_lines: list[str] = [
@@ -179,7 +220,13 @@ class ModPickerPopup(QDialog):
                 f"Items: {len(folder.entries)}",
             ]
             if folder.version:
-                meta_lines.append(f"Version: v{folder.version}")
+                meta_lines.append(f"Pack Version: v{folder.version}")
+            if not folder.is_standalone:
+                meta_lines.append(
+                    f"Built for: v{folder.app_version}"
+                    if folder.app_version
+                    else "Built for: Legacy / Unspecified"
+                )
             if folder.author:
                 meta_lines.append(f"Author: {folder.author}")
             self.preview_meta_lbl.setText("\n".join(meta_lines))
@@ -194,6 +241,13 @@ class ModPickerPopup(QDialog):
                 self.preview_tags_lbl.setText("Tags: " + ", ".join(folder.tags[:6]))
             else:
                 self.preview_tags_lbl.setText("")
+
+            if folder.is_outdated and folder.outdated_reason:
+                self.preview_warning_lbl.setText(f"Outdated: {folder.outdated_reason}")
+                self.preview_warning_lbl.show()
+            else:
+                self.preview_warning_lbl.hide()
+
             self.select_btn.setText("Open Folder")
             self.select_btn.setEnabled(True)
             return
@@ -206,6 +260,7 @@ class ModPickerPopup(QDialog):
             self.preview_meta_lbl.setText("")
             self.preview_desc_lbl.hide()
             self.preview_tags_lbl.setText("")
+            self.preview_warning_lbl.hide()
             self.select_btn.setText("Select Mod")
             self.select_btn.setEnabled(False)
             return
@@ -222,18 +277,49 @@ class ModPickerPopup(QDialog):
         pack_text: str = (
             f"Pack: {entry.pack_name}" if entry.pack_name else "Standalone"
         )
+        ver_text: str = (
+            f"Built for: v{entry.app_version}"
+            if entry.app_version
+            else f"Built for: Legacy (cfg v{entry.config_version})"
+        )
         self.preview_meta_lbl.setText(
-            f"Type: {entry.entity_type.capitalize()}\n{pack_text}"
+            f"Type: {entry.entity_type.capitalize()}\n{pack_text}\n{ver_text}"
         )
         self.preview_desc_lbl.hide()
         if entry.tags:
             self.preview_tags_lbl.setText("Tags: " + ", ".join(entry.tags[:6]))
         else:
             self.preview_tags_lbl.setText("")
+        if entry.is_outdated and entry.outdated_reason:
+            self.preview_warning_lbl.setText(f"Outdated: {entry.outdated_reason}")
+            self.preview_warning_lbl.show()
+        else:
+            self.preview_warning_lbl.hide()
         self.select_btn.setText("Select Mod")
         self.select_btn.setEnabled(True)
 
+    def _confirm_if_outdated(self, entry: Optional[ModEntryInfo]) -> bool:
+        if entry is None or not entry.is_outdated:
+            self.outdated_confirmed = False
+            return True
+        reply = QMessageBox.warning(
+            self,
+            "Outdated Mod Selected",
+            f"'{entry.display_name}' may not be fully compatible with this version of PyToNingans.\n\n"
+            f"{entry.outdated_reason}\n\n"
+            "Do you want to select it anyway?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply == QMessageBox.StandardButton.Yes:
+            self.outdated_confirmed = True
+            return True
+        return False
+
     def _on_mod_activated(self, mod_id: str) -> None:
+        entry: Optional[ModEntryInfo] = self.catalog_table._entries_by_id.get(mod_id)
+        if not self._confirm_if_outdated(entry):
+            return
         self.selected_mod_id = mod_id
         self.accept()
 
@@ -244,5 +330,8 @@ class ModPickerPopup(QDialog):
             return
         mod_id: Optional[str] = self.catalog_table.get_selected_mod_id()
         if mod_id is not None:
+            entry: Optional[ModEntryInfo] = self.catalog_table.get_selected_entry()
+            if not self._confirm_if_outdated(entry):
+                return
             self.selected_mod_id = mod_id
             self.accept()

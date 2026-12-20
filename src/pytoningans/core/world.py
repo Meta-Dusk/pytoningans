@@ -5,13 +5,13 @@ from ctypes import wintypes
 from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QRect
-from PySide6.QtGui import QColor, QBrush
+from PySide6.QtGui import QColor, QBrush, QGuiApplication
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
-from .api.types import Pos2D
+from .api.types import Pos2D, Rect2D
 from .constants import EntityState, RenderLayer
 from .entity.indicators import DamageNumberItem, FloatingTextItem
-from .entity.physics.helpers import get_effective_hitbox
+from .entity.physics.helpers import get_body_hitboxes_local
 from .settings import SettingsManager
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
@@ -162,6 +162,35 @@ class WorldOverlay(QMainWindow):
             lambda _r: self._apply_screen_geometry()
         )
 
+    @property
+    def screen_name(self) -> str:
+        """Human-readable label matching the Control Panel monitor selector."""
+        screens: list[QScreen] = QGuiApplication.screens()
+        idx: int = 1
+        for i, screen in enumerate(screens):
+            if screen == self.target_screen:
+                idx = i + 1
+                break
+        is_primary: bool = (self.target_screen == QGuiApplication.primaryScreen())
+        return f"Monitor {idx} ({'Primary' if is_primary else 'Secondary'})"
+
+    @property
+    def bounds(self) -> Rect2D:
+        """Local world scene rectangle."""
+        r: QRectF = self.scene.sceneRect()
+        return Rect2D(float(r.x()), float(r.y()), float(r.width()), float(r.height()))
+
+    @property
+    def screen_rect(self) -> Rect2D:
+        """Global desktop rectangle of this overlay window."""
+        g: QRect = self.geometry()
+        return Rect2D(float(g.x()), float(g.y()), float(g.width()), float(g.height()))
+
+    def scene_to_global(self, pos: Pos2D) -> Pos2D:
+        """Maps a local scene coordinate into global desktop coordinates."""
+        g: QRect = self.geometry()
+        return Pos2D(float(g.x()) + float(pos.x), float(g.y()) + float(pos.y))
+
     @staticmethod
     def _compute_overlay_geometry(screen: QScreen) -> QRect:
         """
@@ -222,26 +251,39 @@ class WorldOverlay(QMainWindow):
             ):
                 continue
 
-            hb: QRect = get_effective_hitbox(obj)
-            hb_left: float = obj.x() + hb.x()
-            hb_right: float = hb_left + hb.width()
-            hb_bottom: float = obj.y() + hb.y() + hb.height()
-
-            if horizontal_bounds is not None and (
-                hb_right <= horizontal_bounds[0] or hb_left >= horizontal_bounds[1]
-            ):
+            overlapping_hbs: list[QRect] = []
+            for hb in get_body_hitboxes_local(obj):
+                hb_left: float = obj.x() + hb.x()
+                hb_right: float = hb_left + hb.width()
+                hb_bottom: float = obj.y() + hb.y() + hb.height()
+                if horizontal_bounds is not None and (
+                    hb_right <= horizontal_bounds[0] or
+                    hb_left >= horizontal_bounds[1]
+                ):
+                    continue
+                overlapping_hbs.append(hb)
+            if not overlapping_hbs:
                 continue
 
-            can_fly: bool = obj.mod_manager.can_fly if obj.mod_manager is not None else False
-            if can_fly and hb_bottom <= new_floor_y:
-                continue
+            can_fly: bool = (
+                obj.mod_manager.can_fly if obj.mod_manager is not None else False
+            )
+            min_target_y: Optional[float] = None
+            for hb in overlapping_hbs:
+                hb_bottom = obj.y() + hb.y() + hb.height()
+                if can_fly and hb_bottom <= new_floor_y:
+                    continue
+                if hb_bottom >= new_floor_y - 4.0:
+                    cand_y: float = float(new_floor_y - hb.y() - hb.height())
+                    min_target_y = (
+                        cand_y if min_target_y is None else min(min_target_y, cand_y)
+                    )
 
-            if hb_bottom >= new_floor_y - 4.0:
-                target_y: float = float(new_floor_y - hb.y() - hb.height())
-                if obj.y() > target_y:
-                    obj.setPos(obj.x(), target_y)
+            if min_target_y is not None:
+                if obj.y() > min_target_y:
+                    obj.setPos(obj.x(), min_target_y)
                 obj.velocity_y = min(obj.velocity_y, -kick)
-                obj.target_pos = None
+                obj._clear_target_pos()
                 if obj.physics_sys is not None:
                     if obj.physics_sys.is_climbing:
                         obj.physics_sys.stop_climb()
@@ -399,10 +441,11 @@ class WorldOverlay(QMainWindow):
             return False
 
         tw, lr = target_entry
-        success, actual_dx, actual_dy = self.entity_manager.window_tracker.move_window(
+        move_res = self.entity_manager.window_tracker.move_window(
             tw.hwnd, dx, dy
         )
-        if success and (actual_dx != 0 or actual_dy != 0):
+        if move_res.success and (move_res.dx != 0 or move_res.dy != 0):
+            actual_dx, actual_dy = move_res.dx, move_res.dy
             win_rect_updated: bool = False
             for entry_tw, entry_lr in self.active_windows:
                 if entry_tw.hwnd == tw.hwnd:

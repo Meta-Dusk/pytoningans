@@ -199,10 +199,10 @@ class CommunityModItem:
 
     @property
     def formatted_rating(self) -> str:
-        """Returns a formatted rating string (e.g. '★ 9.5/10.0 (42)')."""
+        """Returns a formatted rating string (e.g. '9.5/10.0 (42)')."""
         if self.rating_count == 0:
-            return "★ New (No ratings)"
-        return f"★ {self.rating:.1f}/10.0 ({self.rating_count})"
+            return "New (No ratings)"
+        return f"{self.rating:.1f}/10.0 ({self.rating_count})"
     
     def to_dict_cloud(self) -> dict[str, Any]:
         """Serialize for JSON cloud payload."""

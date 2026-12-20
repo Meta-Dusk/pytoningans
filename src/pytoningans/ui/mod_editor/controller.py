@@ -1,4 +1,5 @@
 import shutil
+from dataclasses import dataclass
 from pathlib import Path
 
 from typing import Any, Optional
@@ -7,6 +8,26 @@ from PySide6.QtGui import QPainter, QPixmap
 
 from ...core.mod_manager import ModManager, resolve_mod_path
 from ...core.constants import AnimationMeta
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SheetInfo:
+    """Lightweight DTO containing sprite sheet and base tile dimensions."""
+
+    width: int
+    height: int
+    tile_width: int
+    tile_height: int
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class RawPreviewFrame:
+    """Lightweight DTO returned for interactive sprite-sheet crop previews."""
+
+    canvas: Optional[QPixmap]
+    crop_rect: QRect
+    origin_offset: QPoint
+    cell_rect: QRect
+
 
 class ModEditorController:
     """Handles data bridging between the UI and the ModManager."""
@@ -123,21 +144,33 @@ class ModEditorController:
     def set_smooth_scaling(self, enabled: bool) -> None:
         self.manager.smooth_scaling = bool(enabled)
 
-    def get_sheet_info(self) -> tuple[int, int, int, int]:
-        """Returns (sheet_width, sheet_height, base_tile_width, base_tile_height)."""
+    def get_sheet_info(self) -> SheetInfo:
+        """Returns sprite sheet and base tile dimensions."""
         sheet: Optional[QPixmap] = self.manager._global_sheet
-        if sheet is None: return 0, 0, 0, 0
-            
+        if sheet is None:
+            return SheetInfo(width=0, height=0, tile_width=0, tile_height=0)
+
         sw, sh = sheet.width(), sheet.height()
         cols: int = max(1, self.manager.global_columns)
         rows: int = max(1, self.manager.global_rows)
-        return sw, sh, sw // cols, sh // rows
+        return SheetInfo(
+            width=sw,
+            height=sh,
+            tile_width=sw // cols,
+            tile_height=sh // rows,
+        )
     
     def get_behavior_stats(self) -> dict[str, Any]:
         return {
             "type": self.manager.behavior_type,
             "can_drag": self.manager.can_drag,
+            "rotate_on_drag": self.manager.rotate_on_drag,
+            "drag_rotation_angle": self.manager.drag_rotation_angle,
+            "rotate_hitboxes": self.manager.rotate_hitboxes,
+            "rotate_flying_hitboxes": self.manager.rotate_flying_hitboxes,
             "bounciness": self.manager.bounciness,
+            "can_roll": self.manager.can_roll,
+            "slipperiness": self.manager.slipperiness,
             "solid_collision": self.manager.solid_collision,
             "allow_wall_climb": self.manager.allow_wall_climb,
             "can_fly": self.manager.can_fly,
@@ -159,10 +192,26 @@ class ModEditorController:
     def update_behavior_stats(self, stats: dict[str, Any]) -> None:
         self.manager.behavior_type = stats.get("type", self.manager.behavior_type)
         self.manager.can_drag = bool(stats.get("can_drag", self.manager.can_drag))
+        self.manager.rotate_on_drag = bool(
+            stats.get("rotate_on_drag", self.manager.rotate_on_drag)
+        )
+        if "drag_rotation_angle" in stats:
+            self.manager.drag_rotation_angle = max(
+                0.0, min(90.0, float(stats["drag_rotation_angle"]))
+            )
+        self.manager.rotate_hitboxes = bool(
+            stats.get("rotate_hitboxes", self.manager.rotate_hitboxes)
+        )
+        self.manager.rotate_flying_hitboxes = bool(
+            stats.get("rotate_flying_hitboxes", self.manager.rotate_flying_hitboxes)
+        )
         if "bounciness" in stats:
             self.manager.bounciness = max(0.0, min(1.0, float(stats["bounciness"])))
         elif "is_bouncy" in stats:
             self.manager.bounciness = 0.55 if stats["is_bouncy"] else 0.0
+        self.manager.can_roll = bool(stats.get("can_roll", self.manager.can_roll))
+        if "slipperiness" in stats:
+            self.manager.slipperiness = max(0.0, min(1.0, float(stats["slipperiness"])))
         self.manager.solid_collision = bool(stats.get("solid_collision", self.manager.solid_collision))
         self.manager.allow_wall_climb = bool(stats.get("allow_wall_climb", self.manager.allow_wall_climb))
         self.manager.can_fly = stats.get("can_fly", self.manager.can_fly)
@@ -185,19 +234,29 @@ class ModEditorController:
         state: str,
         frame_index: int,
         fixed_padding: Optional[QPoint] = None,
-    ) -> tuple[Optional[QPixmap], QRect, QPoint, QRect]:
+    ) -> RawPreviewFrame:
         """
-        Returns (padded_canvas, crop_rect, origin_offset, cell_rect) for interactive cropping.
-        `origin_offset` is the top-left of the unshifted cell inside `padded_canvas`, so
+        Returns a RawPreviewFrame for interactive cropping.
+        `origin_offset` is the top-left of the unshifted cell inside `canvas`, so
         negative `offset_x`/`offset_y` values stay visible on-canvas without clipping.
         """
         sheet: Optional[QPixmap] = self.manager._global_sheet
         if not sheet:
-            return None, QRect(), QPoint(0, 0), QRect()
+            return RawPreviewFrame(
+                canvas=None,
+                crop_rect=QRect(),
+                origin_offset=QPoint(0, 0),
+                cell_rect=QRect(),
+            )
         
         meta: Optional[AnimationMeta] = self.manager.animations.get(state)
         if meta is None:
-            return None, QRect(), QPoint(0, 0), QRect()
+            return RawPreviewFrame(
+                canvas=None,
+                crop_rect=QRect(),
+                origin_offset=QPoint(0, 0),
+                cell_rect=QRect(),
+            )
         
         total_frames: int = max(1, (meta.end_frame - meta.start_frame) + 1)
         mapped: int = frame_index % total_frames if meta.loop else min(frame_index, total_frames - 1)
@@ -248,7 +307,12 @@ class ModEditorController:
         crop_rect = QRect(meta.offset_x, meta.offset_y, final_w, final_h)
         origin_offset = QPoint(pad_left, pad_top)
         cell_rect = QRect(0, 0, stride_x, stride_y)
-        return canvas, crop_rect, origin_offset, cell_rect
+        return RawPreviewFrame(
+            canvas=canvas,
+            crop_rect=crop_rect,
+            origin_offset=origin_offset,
+            cell_rect=cell_rect,
+        )
     
     def bake_sprite_sheet(self) -> bool:
         return self.manager.bake_sprite_sheet()
@@ -320,7 +384,7 @@ class ModEditorController:
         Returns:
             tuple[bool, Optional[str]]: (success, error_msg or path)
         """
-        resolved_path, _, _ = resolve_mod_path(self.manager.mods_dir, mod_folder)
+        resolved_path = resolve_mod_path(self.manager.mods_dir, mod_folder).mod_dir
         target_path: Path = (
             resolved_path / "sprite_sheet.png" if resolved_path is not None else
             (self.manager.mods_dir / mod_folder / "sprite_sheet.png")

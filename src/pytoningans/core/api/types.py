@@ -11,7 +11,7 @@ from typing import (
     overload, Union, Self
 )
 from enum import StrEnum, unique, IntEnum
-from dataclasses import dataclass, fields
+from dataclasses import dataclass, field, fields
 
 if TYPE_CHECKING:
     from .protocol import IParticle, IBaseEntity, IParticleEmitter
@@ -50,6 +50,15 @@ class Rect2D:
     y: float
     width: float
     height: float
+
+
+@dataclass(slots=True)
+class SeekTarget:
+    """Target specification for generalized seeking with optional offset and stop distance."""
+    target: Union[IBaseEntity, Pos2D]
+    offset: Pos2D = field(default_factory=Pos2D)
+    stop_distance: float = 0.0
+    follow: bool = True
 
 
 @runtime_checkable
@@ -207,6 +216,7 @@ class ItemState(StrEnum):
     HELD = "held"
     DROPPED = "dropped"
     USED = "used"
+    ROLLING = "rolling"
 
 
 @unique
@@ -220,6 +230,7 @@ class EntityState(StrEnum):
     JUMPING = "jumping"
     FALLING = "falling"
     CLIMBING = "climbing"
+    ROLLING = "rolling"
     DYING = "dying"
     REVIVING = "reviving"
     ATTACK = "attack"
@@ -231,6 +242,7 @@ class StructureState(StrEnum):
     IDLE = "idle"
     ACTIVE = "active"
     OPEN = "open"
+    ROLLING = "rolling"
 
 
 @unique
@@ -243,10 +255,25 @@ class BehaviorType(StrEnum):
 
 
 @unique
+class InteractionType(StrEnum):
+    """AI interaction intent triggered when another entity is within attack_range."""
+    SOCIALIZING = "socializing"
+    ATTACKING = "attacking"
+    RETALIATING = "retaliating"
+
+
+@unique
 class HitboxType(StrEnum):
     """Built-in hitbox type tags (custom string tags are also supported)."""
     BODY = "body"
     ATTACK = "attack"
+
+
+@unique
+class HitboxShapeKind(StrEnum):
+    """Geometric shape kind for collision hitboxes."""
+    RECT = "rect"
+    ELLIPSE = "ellipse"
 
 
 @unique

@@ -25,6 +25,8 @@ from .event_filters import (
     StrictClickWheelFilter
 )
 
+from .script_launcher import open_script_in_editor
+
 __all__ = [
     # Assets
     "get_discord_icon",
@@ -49,4 +51,7 @@ __all__ = [
     
     # Event Filters
     "StrictClickWheelFilter",
+
+    # Script Launching
+    "open_script_in_editor",
 ]

@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QUrl
-from PySide6.QtGui import QDesktopServices
+from PySide6.QtGui import QDesktopServices, QIcon
 from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ...mod_browser.auth import AuthManager
 from ...mod_browser.components.auth_dialog import AuthDialog
+from ...theme import IconLabel, UiIcon, apply_button_icon
 from pytoningans.utils import (
     AvatarLabel,
     get_avatar_cache_dir,
@@ -130,7 +131,7 @@ class ProfileTab(BaseSettingsTab):
         profile_layout.addWidget(self.profile_status_card)
 
         # Connected Services & Verification Card
-        conn_header = QLabel("Connected Accounts & Verification:")
+        conn_header = QLabel("Connected Accounts and Verification:")
         conn_header.setObjectName("SectionHeader")
         profile_layout.addWidget(conn_header)
 
@@ -203,7 +204,7 @@ class ProfileTab(BaseSettingsTab):
         name_form.addRow("Creator Handle:", self.creator_name_input)
 
         self.creator_bio_input = QLineEdit()
-        self.creator_bio_input.setPlaceholderText("e.g. Pixel artist & idler sandbox modder")
+        self.creator_bio_input.setPlaceholderText("e.g. Pixel artist and idler sandbox modder")
         name_form.addRow("Bio / Tagline:", self.creator_bio_input)
 
         profile_layout.addLayout(name_form)
@@ -270,43 +271,58 @@ class ProfileTab(BaseSettingsTab):
 
         if is_dev:
             self.avatar_lbl.set_border_color("#cba6f7")
-            dev_badge = QLabel("★ Developer")
-            dev_badge.setToolTip("Recognized PyToNingans Core Developer & Maintainer")
+            dev_badge = IconLabel(
+                "Developer", icon_name=UiIcon.STAR, icon_size=10, icon_color="#cba6f7", spacing=4
+            )
+            dev_badge.setToolTip("Recognized PyToNingans Core Developer and Maintainer")
             dev_badge.setStyleSheet("""
-                background-color: rgba(203, 166, 247, 0.25);
-                color: #cba6f7;
-                border: 1px solid #cba6f7;
-                border-radius: 4px;
-                padding: 2px 6px;
-                font-size: 10px;
-                font-weight: bold;
+                IconLabel {
+                    background-color: rgba(203, 166, 247, 0.25);
+                    border: 1px solid #cba6f7;
+                    border-radius: 4px;
+                    padding: 2px 6px;
+                }
             """)
+            dev_badge.set_text_style("color: #cba6f7; font-size: 10px; font-weight: bold;")
             self.badges_layout.addWidget(dev_badge)
 
         if "Verified Creator" in badges:
-            verified_badge = QLabel("✓ Verified Creator")
+            verified_badge = IconLabel(
+                "Verified Creator",
+                icon_name=UiIcon.CHECK,
+                icon_size=10,
+                icon_color="#89dceb",
+                spacing=4,
+            )
             verified_badge.setToolTip("Authenticated community mod creator via OAuth")
             verified_badge.setStyleSheet("""
-                background-color: rgba(137, 220, 235, 0.2);
-                color: #89dceb;
-                border: 1px solid #89dceb;
-                border-radius: 4px;
-                padding: 2px 6px;
-                font-size: 10px;
-                font-weight: bold;
+                IconLabel {
+                    background-color: rgba(137, 220, 235, 0.2);
+                    border: 1px solid #89dceb;
+                    border-radius: 4px;
+                    padding: 2px 6px;
+                }
             """)
+            verified_badge.set_text_style("color: #89dceb; font-size: 10px; font-weight: bold;")
             self.badges_layout.addWidget(verified_badge)
         elif "Offline Creator" in badges or not auth.is_authenticated:
             self.avatar_lbl.set_border_color("#89b4fa")
-            off_badge = QLabel("● Offline Creator")
+            off_badge = IconLabel(
+                "Offline Creator",
+                icon_name=UiIcon.DOT,
+                icon_size=9,
+                icon_color="#a6adc8",
+                spacing=4,
+            )
             off_badge.setStyleSheet("""
-                background-color: rgba(108, 112, 134, 0.2);
-                color: #a6adc8;
-                border: 1px solid #6c7086;
-                border-radius: 4px;
-                padding: 2px 6px;
-                font-size: 10px;
+                IconLabel {
+                    background-color: rgba(108, 112, 134, 0.2);
+                    border: 1px solid #6c7086;
+                    border-radius: 4px;
+                    padding: 2px 6px;
+                }
             """)
+            off_badge.set_text_style("color: #a6adc8; font-size: 10px;")
             self.badges_layout.addWidget(off_badge)
         self.badges_layout.addStretch()
 
@@ -345,16 +361,18 @@ class ProfileTab(BaseSettingsTab):
         if has_github:
             gh_display: str = gh_user if gh_user is not None else "Linked"
             self.gh_status_lbl.setText(
-                f"Connected as <b>{gh_display}</b> <span style='color: #a6e3a1;'>[Verified ✓]</span>"
+                f"Connected as <b>{gh_display}</b> <span style='color: #a6e3a1;'>[Verified]</span>"
             )
             self.gh_status_lbl.setStyleSheet("font-size: 11px; color: #cdd6f4;")
-            self.gh_action_btn.setText("View GitHub Profile ↗")
+            self.gh_action_btn.setText("View GitHub Profile")
+            apply_button_icon(self.gh_action_btn, UiIcon.EXTERNAL_LINK, size=12)
             self.gh_action_btn.setToolTip(f"Open https://github.com/{gh_user or ''} in default browser")
             self.gh_action_btn.setEnabled(bool(gh_user))
         else:
             self.gh_status_lbl.setText("Not connected")
             self.gh_status_lbl.setStyleSheet("font-size: 11px; color: #6c7086;")
             self.gh_action_btn.setText("Connect GitHub")
+            self.gh_action_btn.setIcon(QIcon())
             self.gh_action_btn.setToolTip("Sign in / link your GitHub account")
             self.gh_action_btn.setEnabled(True)
 
@@ -366,15 +384,17 @@ class ProfileTab(BaseSettingsTab):
         if has_google:
             g_disp: str = goog_email or (user.email if user is not None else "Linked")
             self.google_status_lbl.setText(
-                f"Connected ({g_disp}) <span style='color: #a6e3a1;'>[Google Verified ✓]</span>"
+                f"Connected ({g_disp}) <span style='color: #a6e3a1;'>[Google Verified]</span>"
             )
             self.google_status_lbl.setStyleSheet("font-size: 11px; color: #cdd6f4;")
-            self.google_action_btn.setText("Connected ✓")
+            self.google_action_btn.setText("Connected")
+            apply_button_icon(self.google_action_btn, UiIcon.CHECK, size=12, color="#10b981")
             self.google_action_btn.setEnabled(False)
         else:
             self.google_status_lbl.setText("Not connected")
             self.google_status_lbl.setStyleSheet("font-size: 11px; color: #6c7086;")
             self.google_action_btn.setText("Connect Google")
+            self.google_action_btn.setIcon(QIcon())
             self.google_action_btn.setToolTip("Sign in / link your Google account")
             self.google_action_btn.setEnabled(True)
 

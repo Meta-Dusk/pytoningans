@@ -7,6 +7,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt
 
 from ...components import PreviewLabel, VerticalResizeHandle
+from pytoningans.ui.theme import UiIcon, apply_button_icon
 
 
 class AnimationPreviewPanel(QWidget):
@@ -38,8 +39,10 @@ class AnimationPreviewPanel(QWidget):
         self.preview_zoom_spin.setRange(1, 20)
         self.preview_zoom_spin.setValue(self.preview_label.zoom)
 
-        self.preview_reset_btn = QPushButton("⛶ Reset View")
-        self.restart_btn = QPushButton("⭮ Restart Animation")
+        self.preview_reset_btn = QPushButton("Reset View")
+        apply_button_icon(self.preview_reset_btn, UiIcon.RESET_VIEW, size=13)
+        self.restart_btn = QPushButton("Restart Animation")
+        apply_button_icon(self.restart_btn, UiIcon.REFRESH, size=13)
         self.expand_btn = QPushButton("[+] Expand")
         self.expand_btn.setToolTip(
             "Quickly toggle between standard (220px) and tall (420px) preview height"
@@ -54,13 +57,15 @@ class AnimationPreviewPanel(QWidget):
         # Manual / Frame-by-Frame Mode Controls
         manual_ctrls = QHBoxLayout()
         manual_ctrls.setContentsMargins(0, 4, 0, 0)
-        self.manual_mode_btn = QPushButton("|| Manual Mode")
+        self.manual_mode_btn = QPushButton("Manual Mode")
+        apply_button_icon(self.manual_mode_btn, UiIcon.PAUSE, size=12)
         self.manual_mode_btn.setCheckable(True)
         self.manual_mode_btn.setToolTip(
             "Toggle between live animation playback and manual frame-by-frame inspection."
         )
 
-        self.prev_frame_btn = QPushButton("◀")
+        self.prev_frame_btn = QPushButton("")
+        apply_button_icon(self.prev_frame_btn, UiIcon.ARROW_LEFT, size=13)
         self.prev_frame_btn.setFixedWidth(64)
         self.prev_frame_btn.setEnabled(False)
 
@@ -69,7 +74,8 @@ class AnimationPreviewPanel(QWidget):
         self.frame_spin.setMinimum(0)
         self.frame_spin.setEnabled(False)
 
-        self.next_frame_btn = QPushButton("▶")
+        self.next_frame_btn = QPushButton("")
+        apply_button_icon(self.next_frame_btn, UiIcon.ARROW_RIGHT, size=13)
         self.next_frame_btn.setFixedWidth(64)
         self.next_frame_btn.setEnabled(False)
 

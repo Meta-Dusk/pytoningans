@@ -22,6 +22,8 @@ but around medium effort required.
 ## Planned Features
 
 - [P4] Optional Audio Systems.
+- [P6] Add the ability to control time (like slowing down the tick speed).
+- [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Make some unit tests if possible.
@@ -52,7 +54,7 @@ None for now.
 
 ## Main Features
 
-None for now.
+- [P4] Update the Mod Release Card widget in the Mod Browser window to be better UI/UX-wise. Make it better to view its contents, and have thumbnails for the pack, and its submods and such.
 
 ## Mod Editor Improvements
 

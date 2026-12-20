@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtGui import QGuiApplication, QIcon
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QWidget, QMessageBox, QFrame, QMenu, QProgressBar
@@ -25,7 +25,7 @@ from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.settings import SettingsManager
 from ...utils import get_main_icon
 
-from ...ui.theme import repolish
+from ...ui.theme import IconLabel, UiIcon, apply_button_icon, get_themed_icon, repolish
 from ...ui.title_bar import CustomTitleBar
 from ...ui.mod_editor.components import CustomSizeGrip
 from ...ui.mod_inspector import ModInspectorDialog
@@ -126,7 +126,9 @@ class ModBrowserDialog(QDialog):
         primary_layout = QHBoxLayout(); primary_layout.setSpacing(10)
 
         # Online Status Indicator and Cloud Connect Toggle
-        self.status_badge = QLabel("● Offline Catalog")
+        self.status_badge = IconLabel(
+            "Offline Catalog", icon_name=UiIcon.DOT, icon_size=10, icon_color="#38bdf8", spacing=5
+        )
         self.status_badge.setObjectName("StatusBadgeOffline")
         primary_layout.addWidget(self.status_badge)
 
@@ -164,14 +166,16 @@ class ModBrowserDialog(QDialog):
         secondary_layout.setSpacing(10)
         
         # Debug Tools Menu Button (Visible only when Developer Mode is enabled in Settings)
-        self.debug_btn = QPushButton("Debug ▾")
+        self.debug_btn = QPushButton("Debug")
+        apply_button_icon(self.debug_btn, UiIcon.ARROW_DOWN, size=11)
         self.debug_btn.setObjectName("SecondaryBtn")
         self.debug_btn.setToolTip("Developer and Testing Tools")
         self.debug_btn.clicked.connect(self._on_debug_btn_clicked)
         secondary_layout.addWidget(self.debug_btn)
         
         # Admin Verification button (visible only to admins)
-        self.admin_verify_btn = QPushButton("(Admin) Verify Mods ▾")
+        self.admin_verify_btn = QPushButton("(Admin) Verify Mods")
+        apply_button_icon(self.admin_verify_btn, UiIcon.ARROW_DOWN, size=11)
         self.admin_verify_btn.setObjectName("SecondaryBtn")
         self.admin_verify_btn.setToolTip("Review and approve/reject pending mod submissions")
         self.admin_verify_btn.clicked.connect(self._open_verification_panel)
@@ -254,14 +258,19 @@ class ModBrowserDialog(QDialog):
         creator: str = self.auth.get_creator_name()
         if user is not None and not user.id.startswith("local_"):
             if user.is_developer:
-                self.auth_btn.setText(f"★ {user.username} (Dev)")
+                self.auth_btn.setText(f"{user.username} (Dev)")
+                apply_button_icon(self.auth_btn, UiIcon.STAR, size=12, color="#cba6f7")
                 self.auth_btn.setObjectName("AuthBtnDev")
             else:
-                prov_icon = "✓ " if ("github" in user.providers or "google" in user.providers) else ""
-                self.auth_btn.setText(f"{prov_icon}{user.username}")
+                self.auth_btn.setText(user.username)
+                if "github" in user.providers or "google" in user.providers:
+                    apply_button_icon(self.auth_btn, UiIcon.CHECK, size=12, color="#10b981")
+                else:
+                    self.auth_btn.setIcon(QIcon())
                 self.auth_btn.setObjectName("AuthBtnUser")
         else:
             self.auth_btn.setText(f"{creator} (Profile)")
+            self.auth_btn.setIcon(QIcon())
             self.auth_btn.setObjectName("AuthBtnProfile")
         repolish(self.auth_btn)
 
@@ -285,13 +294,22 @@ class ModBrowserDialog(QDialog):
                 gh_action: QAction = menu.addAction(f"GitHub: {user.github_username}")
                 gh_action.setEnabled(False)
             if user.is_developer:
-                dev_action: QAction = menu.addAction("Role: Core Developer ★")
+                dev_action: QAction = menu.addAction(
+                    get_themed_icon(UiIcon.STAR, size=13, color="#cba6f7"),
+                    "Role: Core Developer",
+                )
                 dev_action.setEnabled(False)
             menu.addSeparator()
-            settings_action: QAction = menu.addAction("☁ Cloud Connection Settings")
+            settings_action: QAction = menu.addAction(
+                get_themed_icon(UiIcon.CLOUD, size=13),
+                "Cloud Connection Settings",
+            )
             sign_out_action = menu.addAction("Sign Out")
         else:
-            settings_action = menu.addAction("☁ Cloud Connection Settings")
+            settings_action = menu.addAction(
+                get_themed_icon(UiIcon.CLOUD, size=13),
+                "Cloud Connection Settings",
+            )
             sign_in_action = menu.addAction("Sign In / Register (Cloud)")
 
         action: QAction = menu.exec(self.auth_btn.mapToGlobal(self.auth_btn.rect().bottomLeft()))
@@ -364,12 +382,14 @@ class ModBrowserDialog(QDialog):
     def _update_status_indicator(self) -> None:
         """Updates the status badge and cloud toggle button to reflect online/offline mode."""
         if self.client.is_online and self.client.cloud.is_configured:
-            self.status_badge.setText("● Cloud Sync Active")
+            self.status_badge.setText("Cloud Sync Active")
+            self.status_badge.set_icon(UiIcon.DOT, size=10, color="#10b981")
             self.status_badge.setObjectName("StatusBadgeOnline")
             self.cloud_btn.setText("Work Offline"); self.cloud_btn.setObjectName("SecondaryBtn")
             self.cloud_btn.setToolTip("Disconnect from cloud and switch to local offline catalog")
         else:
-            self.status_badge.setText("● Offline Catalog")
+            self.status_badge.setText("Offline Catalog")
+            self.status_badge.set_icon(UiIcon.DOT, size=10, color="#38bdf8")
             self.status_badge.setObjectName("StatusBadgeOffline")
             self.cloud_btn.setText("Connect to Cloud"); self.cloud_btn.setObjectName("PrimaryBtn")
             self.cloud_btn.setToolTip("Connect to Supabase Cloud to view live community catalog")
@@ -447,7 +467,7 @@ class ModBrowserDialog(QDialog):
             if self._settings.enable_debug_mode:
                 self.empty_label.setText(
                     "No mods found matching your search criteria.\n"
-                    "(Developer Mode Active: Use 'Debug ▾' above to load sample mods)"
+                    "(Developer Mode Active: Use 'Debug' above to load sample mods)"
                 )
             else:
                 self.empty_label.setText("No mods found matching your search criteria.")

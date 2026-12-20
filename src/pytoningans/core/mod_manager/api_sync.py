@@ -29,17 +29,20 @@ _VERSION_LINE_RE = re.compile(
 def get_bundled_api_dir() -> Path:
     """
     Returns the path to the bundled `core/api` package.
-    - Packaged (Nuitka / PyInstaller): `<app_base_path>/api`
+    - Packaged (Nuitka / Inno Setup): `<app_base_path>/assets/api` (fallback `<app_base_path>/api`)
     - Source checkout: `<repo>/src/pytoningans/core/api`
     """
     if is_compiled():
+        assets_bundled: Path = get_base_path() / "assets" / "api"
+        if assets_bundled.is_dir():
+            return assets_bundled
         bundled: Path = get_base_path() / "api"
         if bundled.is_dir():
             return bundled
         sibling: Path = Path(__file__).resolve().parents[1] / "api"
         if sibling.is_dir():
             return sibling
-        return bundled
+        return assets_bundled
     return Path(__file__).resolve().parents[1] / "api"
 
 

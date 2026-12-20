@@ -11,7 +11,7 @@ import urllib.request
 import urllib.error
 
 from keyring.errors import PasswordDeleteError
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
@@ -32,6 +32,14 @@ logger: logging.Logger = logging.getLogger(__name__)
 
 KEYRING_SERVICE_NAME = "PyToNingans"
 KEYRING_ACCOUNT_NAME = "supabase_tokens"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ResolvedProviders:
+    providers: list[str]
+    primary: str
+    github_username: Optional[str] = None
+    google_email: Optional[str] = None
 
 
 def is_local_session(session: Optional[AuthSession]) -> bool:
@@ -377,9 +385,13 @@ class AuthSessionStore:
         user_goog = user_data.get("google_email")
         user_prov = user_data.get("primary_provider", "email")
         user_provs: list[str] = list(user_data.get("providers", []))
-        user_provs, user_prov, user_gh, user_goog = self._resolve_providers(
+        resolved_provs = self._resolve_providers(
             user_data, user_provs, user_prov, user_gh, user_goog, user_name
         )
+        user_provs = resolved_provs.providers
+        user_prov = resolved_provs.primary
+        user_gh = resolved_provs.github_username
+        user_goog = resolved_provs.google_email
         user_cust = self._resolve_custom_avatar(user_data)
         is_dev, badges = self._resolve_developer_and_badges(user_data, user_name, user_gh, user_provs)
 
@@ -408,7 +420,7 @@ class AuthSessionStore:
         user_gh: Optional[str],
         user_goog: Optional[str],
         user_name: str,
-    ) -> tuple[list[str], str, Optional[str], Optional[str]]:
+    ) -> _ResolvedProviders:
         """
         Applies backward-compatible provider list deduction and fills in
         github_username / google_email from context where missing.
@@ -437,7 +449,12 @@ class AuthSessionStore:
         if "google" not in user_provs and user_prov != "google":
             user_goog = None
 
-        return user_provs, user_prov, user_gh, user_goog
+        return _ResolvedProviders(
+            providers=user_provs,
+            primary=user_prov,
+            github_username=user_gh,
+            google_email=user_goog,
+        )
 
     @staticmethod
     def _resolve_custom_avatar(user_data: dict[str, Any]) -> Optional[str]:

@@ -138,17 +138,19 @@ class AuthWorker(QThread):
         try:
             match self.action:
                 case "signin":
-                    success, msg, user = self.auth.sign_in_with_password(
+                    res = self.auth.sign_in_with_password(
                         self.email, self.password, remember_me=self.remember_me
                     )
+                    self.auth_completed.emit(res.success, res.message, res.profile)
                 case "signup":
-                    success, msg, user = self.auth.sign_up(
+                    res = self.auth.sign_up(
                         self.email, self.password, self.username, remember_me=self.remember_me
                     )
+                    self.auth_completed.emit(res.success, res.message, res.profile)
                 case _:
-                    success, msg, user = False, f"Unknown auth action '{self.action}'", None
-
-            self.auth_completed.emit(success, msg, user)
+                    self.auth_completed.emit(
+                        False, f"Unknown auth action '{self.action}'", None
+                    )
         except Exception as e:
             self.auth_completed.emit(False, f"Authentication error: {e}", None)
 
@@ -180,7 +182,7 @@ class StoragePurgeWorker(QThread):
 
     def run(self) -> None:
         try:
-            ok, msg, stats = self.cloud.purge_all_old_packages()
-            self.purge_completed.emit(ok, msg, stats)
+            res = self.cloud.purge_all_old_packages()
+            self.purge_completed.emit(res.success, res.message, res.data)
         except Exception as e:
             self.purge_completed.emit(False, f"Storage purge failed: {e}", {})

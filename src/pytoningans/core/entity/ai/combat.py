@@ -4,10 +4,12 @@ import math
 from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QPointF, QRectF, QRect
-
-from ...api import BaseEntityBehavior
+from ...api import BaseEntityBehavior, InteractionType, Pos2D
 from ...constants import AttackType, BehaviorType, EntityState
-from ..physics.helpers import get_effective_hitbox
+from ..physics.helpers import get_compound_body_bounds, get_effective_hitbox
+from ..physics.hitbox_geometry import (
+    HitboxShape, hitbox_shape_intersects, hitbox_shape_intersects_rect
+)
 
 if TYPE_CHECKING:
     from ...entity import Entity
@@ -46,7 +48,11 @@ def check_combat(ai: AISystem) -> None:
     if ai.attack_cooldown > 0 or not ai.entity.is_interactable:
         return
 
-    my_center: QPointF = ai.entity.pos() + QPointF(get_effective_hitbox(ai.entity).center())
+    my_bounds: QRect = get_compound_body_bounds(ai.entity)
+    my_center: QPointF = QPointF(
+        ai.entity.x() + my_bounds.x() + my_bounds.width() / 2.0,
+        ai.entity.y() + my_bounds.y() + my_bounds.height() / 2.0,
+    )
 
     for other_entity in ai.entity.entity_manager.active_entities:
         if (
@@ -64,12 +70,20 @@ def check_combat(ai: AISystem) -> None:
         ):
             continue
         
-        other_center: QPointF = other_entity.pos() + QPointF(get_effective_hitbox(other_entity).center())
+        other_bounds: QRect = get_compound_body_bounds(other_entity)
+        other_center: QPointF = QPointF(
+            other_entity.x() + other_bounds.x() + other_bounds.width() / 2.0,
+            other_entity.y() + other_bounds.y() + other_bounds.height() / 2.0,
+        )
         dist: float = get_distance(my_center, other_center)
 
         if dist > ai.entity.mod_manager.attack_range:
             continue
-        
+
+        if on_interact_check(ai, other_entity, InteractionType.ATTACKING):
+            ai.attack_cooldown = max(ai.attack_cooldown, 500)
+            break
+
         override_default: bool = on_combat_check(ai, other_entity)
 
         if not override_default:
@@ -101,18 +115,29 @@ def _check_neutral_retaliation(ai: AISystem) -> None:
     if not ai.entity.is_interactable or not target.is_interactable:
         return
 
-    my_center: QPointF = ai.entity.pos() + QPointF(get_effective_hitbox(ai.entity).center())
-    other_center: QPointF = target.pos() + QPointF(get_effective_hitbox(target).center())
+    my_bounds: QRect = get_compound_body_bounds(ai.entity)
+    my_center: QPointF = QPointF(
+        ai.entity.x() + my_bounds.x() + my_bounds.width() / 2.0,
+        ai.entity.y() + my_bounds.y() + my_bounds.height() / 2.0,
+    )
+    target_bounds: QRect = get_compound_body_bounds(target)
+    other_center: QPointF = QPointF(
+        target.x() + target_bounds.x() + target_bounds.width() / 2.0,
+        target.y() + target_bounds.y() + target_bounds.height() / 2.0,
+    )
     dist: float = get_distance(my_center, other_center)
 
     if dist <= ai.entity.mod_manager.attack_range:
         if ai.attack_cooldown <= 0:
+            if on_interact_check(ai, target, InteractionType.RETALIATING):
+                ai.attack_cooldown = max(ai.attack_cooldown, 500)
+                return
             override_default: bool = on_combat_check(ai, target)
             if not override_default:
                 default_combat_logic(ai, my_center, other_center)
     elif ai.entity.anim_sys is not None:
         dest_y: float = target.y() if ai.entity.mod_manager.can_fly else ai.entity.y()
-        ai.entity.target_pos = QPointF(target.x(), dest_y)
+        ai.entity.target_pos = Pos2D(target.x(), dest_y)
         if ai.entity.state != EntityState.MOVING:
             ai.entity.anim_sys.set_state(EntityState.MOVING)
 
@@ -141,6 +166,28 @@ def default_combat_logic(ai: AISystem, my_center: QPointF, other_center: QPointF
     ai.entity.anim_sys.set_state(EntityState.ATTACK)
 
 
+def on_interact_check(
+    ai: AISystem, other_entity: Entity, interaction_type: InteractionType
+) -> bool:
+    """Invokes custom modder `on_interact` hook for combat/retaliation intents."""
+    if ai.entity is None:
+        return False
+    behavior: Optional[BaseBehavior] = ai.entity.behavior
+    if not isinstance(behavior, BaseEntityBehavior):
+        return False
+    try:
+        return bool(
+            behavior.on_interact(
+                cast("IEntity", ai.entity),
+                cast("IEntity", other_entity),
+                interaction_type,
+            )
+        )
+    except Exception as e:
+        print(f"Custom AI Error (Interact): {e}")
+    return False
+
+
 def on_combat_check(ai: AISystem, other_entity: Entity) -> bool:
     """Invokes custom modder on_attack hook if defined."""
     if ai.entity is None:
@@ -167,8 +214,8 @@ def process_combat(ai: AISystem) -> None:
     ):
         return
 
-    attack_rects: list[QRectF] = ai.entity.get_attack_hitboxes(world=True)
-    if not attack_rects:
+    attack_shapes: list[HitboxShape] = ai.entity.get_attack_hitbox_shapes(world=True)
+    if not attack_shapes:
         base_hitbox: QRect = get_effective_hitbox(ai.entity)
         if not base_hitbox.isEmpty():
             range_px: int = ai.entity.mod_manager.attack_range
@@ -182,7 +229,7 @@ def process_combat(ai: AISystem) -> None:
                     base_hitbox.x() + base_hitbox.width(),
                     base_hitbox.y(), range_px, base_hitbox.height()
                 )
-            attack_rects = [QRectF(atk_hitbox).translated(ai.entity.pos())]
+            attack_shapes = [(QRectF(atk_hitbox).translated(ai.entity.pos()), None, None)]
         else:
             return
 
@@ -197,14 +244,15 @@ def process_combat(ai: AISystem) -> None:
 
         for win in list(ai.entity.world.active_window_rects):
             win_rect = QRectF(win)
-            hit_rect: Optional[QRectF] = next(
-                (r for r in attack_rects if r.intersects(win_rect)), None
+            hit_shape: Optional[HitboxShape] = next(
+                (s for s in attack_shapes if hitbox_shape_intersects_rect(s, win_rect)), None
             )
-            if hit_rect is None:
+            if hit_shape is None:
                 continue
             if not ai.entity.world.move_window(win, knock_dir, 0):
                 continue
             
+            hit_rect: QRectF = hit_shape[0]
             damage: int = ai.entity.mod_manager.attack_damage or 10
             hit_x: float = hit_rect.center().x()
             hit_y: float = max(float(win.top()), min(hit_rect.center().y(), float(win.bottom())))
@@ -216,13 +264,13 @@ def process_combat(ai: AISystem) -> None:
         if other_entity is ai.entity or other_entity.is_dead:
             continue
             
-        other_rects: list[QRectF] = other_entity.get_body_hitboxes(world=True)
+        other_shapes: list[HitboxShape] = other_entity.get_body_hitbox_shapes(world=True)
         min_dist: Optional[float] = None
-        for a_rect in attack_rects:
-            a_center: QPointF = a_rect.center()
-            for o_rect in other_rects:
-                if not a_rect.intersects(o_rect): continue
-                o_center: QPointF = o_rect.center()
+        for a_shape in attack_shapes:
+            a_center: QPointF = a_shape[0].center()
+            for o_shape in other_shapes:
+                if not hitbox_shape_intersects(a_shape, o_shape): continue
+                o_center: QPointF = o_shape[0].center()
                 dist: float = math.hypot(
                     a_center.x() - o_center.x(), a_center.y() - o_center.y()
                 )

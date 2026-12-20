@@ -264,6 +264,18 @@ class ICustomHUD(IUIContainer, Protocol):
     def set_draggable(self, draggable: bool) -> None:
         ...
 
+    def set_click_through(self, enabled: bool) -> None:
+        ...
+
+    def adjust_size(self) -> None:
+        ...
+
+    def width(self) -> int:
+        ...
+
+    def height(self) -> int:
+        ...
+
 
 @runtime_checkable
 class IUIManager(Protocol):
@@ -288,6 +300,7 @@ class IUIManager(Protocol):
         margin_x: int = 16,
         margin_y: int = 16,
         draggable: bool = True,
+        click_through: bool = False,
         owner: Optional[Any] = None,
     ) -> ICustomHUD:
         ...

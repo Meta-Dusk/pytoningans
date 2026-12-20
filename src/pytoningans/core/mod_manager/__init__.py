@@ -9,6 +9,7 @@ from .cache import CacheKey
 from .config_io import (
     generate_mods_enum,
     normalize_frame_triggers,
+    normalize_hitbox_shape,
     resolve_animation_name,
 )
 from .discovery import (
@@ -19,14 +20,22 @@ from .discovery import (
     get_available_packs,
     invalidate_mod_list_cache,
     resolve_mod_path,
+    ResolvedModPath,
     scan_pack_sub_mods,
     ModEntryInfo,
 )
 
 from .modpack import (
+    LoadedPackScript,
     ModPack,
     ModPackRegistry,
+    PackScriptResult,
+    build_pack_script_boilerplate,
+    create_pack_script,
+    get_pack_script_path,
+    has_pack_script,
     load_pack_manifest,
+    remove_pack_script,
     sync_pack_manifest,
 )
 
@@ -36,6 +45,7 @@ from .api_sync import (
 )
 
 from .archive import (
+    ArchiveResult,
     export_mod_or_pack_to_zip,
     extract_mod_or_pack_from_zip,
 )
@@ -46,6 +56,22 @@ from .security import (
     SecurityReport,
     scan_python_file,
     scan_mod_or_pack,
+)
+
+from .transfer import (
+    ModOperationResult,
+    ModTransferResult,
+    add_mod_to_pack,
+    remove_mod_from_pack,
+    delete_mod_or_pack,
+)
+
+from .versioning import (
+    ModCompatibility,
+    PackCompatibility,
+    get_mod_compatibility,
+    get_pack_compatibility,
+    parse_semver,
 )
 
 __all__ = [
@@ -62,21 +88,31 @@ __all__ = [
     "get_available_packs",
     "invalidate_mod_list_cache",
     "resolve_mod_path",
+    "ResolvedModPath",
     "scan_pack_sub_mods",
     "ModEntryInfo",
     "generate_mods_enum",
     "normalize_frame_triggers",
+    "normalize_hitbox_shape",
     "resolve_animation_name",
     
     # Modpacks
+    "LoadedPackScript",
     "ModPack",
     "ModPackRegistry",
+    "PackScriptResult",
+    "build_pack_script_boilerplate",
+    "create_pack_script",
+    "get_pack_script_path",
+    "has_pack_script",
     "load_pack_manifest",
+    "remove_pack_script",
     "sync_pack_manifest",
     "sync_mods_api",
     "get_local_api_version",
     
     # Archive
+    "ArchiveResult",
     "export_mod_or_pack_to_zip",
     "extract_mod_or_pack_from_zip",
     
@@ -86,4 +122,18 @@ __all__ = [
     "SecurityReport",
     "scan_python_file",
     "scan_mod_or_pack",
+
+    # Transfer & Deletion
+    "ModOperationResult",
+    "ModTransferResult",
+    "add_mod_to_pack",
+    "remove_mod_from_pack",
+    "delete_mod_or_pack",
+
+    # Versioning
+    "ModCompatibility",
+    "PackCompatibility",
+    "get_mod_compatibility",
+    "get_pack_compatibility",
+    "parse_semver",
 ]

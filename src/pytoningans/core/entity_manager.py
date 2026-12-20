@@ -17,11 +17,13 @@ from .custom_ui import CustomUIManager
 
 from .world import WorldOverlay
 from .mod_manager import ModManager
+from .mod_manager.modpack import ModPackRegistry
 from .spawning import SpawningSystem
 from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
 from .constants import EntityType
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QGraphicsScene
     from PySide6.QtCore import QPoint, QRect, QRectF
     from PySide6.QtGui import QScreen
     from .api import BaseBehavior, IEntity, IItem, IStructure
@@ -48,6 +50,7 @@ class EntityManager:
         
         self.spawning_system: SpawningSystem = SpawningSystem(self)
         self.ui_manager: CustomUIManager = CustomUIManager()
+        ModPackRegistry.set_entity_manager(self)
         
         self._stats_overlay: Optional[StatsOverlayWindow] = None
         self._last_stats_pos: Optional[QPoint] = None
@@ -283,29 +286,35 @@ class EntityManager:
         # Remove from global tracking safely
         if isinstance(entity, Entity) and entity in self.active_entities:
             self.active_entities.remove(entity)
-        elif isinstance(entity, BaseStructure) and entity in self.active_structures:
+        if isinstance(entity, BaseStructure) and entity in self.active_structures:
             self.active_structures.remove(entity)
-        elif isinstance(entity, BaseItem) and entity in self.active_items:
+        if isinstance(entity, BaseItem) and entity in self.active_items:
             self.active_items.remove(entity)
-            
-        # Remove from the specific world it inhabits
+
+        # Remove from every world tracking list it might inhabit
         for world in self.active_worlds:
             if entity in world.active_entities:
                 world.active_entities.remove(cast("Entity", entity))
-                if entity.scene():
-                    world.scene.removeItem(entity)
-                break
-            elif entity in world.active_structures:
+            if entity in world.active_structures:
                 world.active_structures.remove(cast("BaseStructure", entity))
-                if entity.scene():
-                    world.scene.removeItem(entity)
-                break
-            elif entity in world.active_items:
+            if entity in world.active_items:
                 world.active_items.remove(cast("BaseItem", entity))
-                if entity.scene():
-                    world.scene.removeItem(entity)
-                break
-        
+
+        # Always detach directly from its current scene and repaint
+        item_scene: Optional[QGraphicsScene] = entity.scene()
+        if item_scene is not None:
+            if item_scene.mouseGrabberItem() is entity:
+                try:
+                    entity.ungrabMouse()
+                except RuntimeError:
+                    pass
+            item_scene.removeItem(entity)
+            item_scene.update()
+
+        # If called directly by mod code before destroy(), complete teardown cleanly
+        if not entity._is_destroyed and not entity._in_destroy:
+            entity.destroy()
+
         # If no other remaining active entity or structure uses this mod,
         # prune its sprite sheets and frame cache
         if mod_folder is not None and mod_folder:
@@ -315,9 +324,9 @@ class EntityManager:
                 cast(list["BaseEntity"], self.active_items)
             )
             has_other: bool = any(
-                entity.mod_manager and
-                entity.mod_manager.current_mod_folder == mod_folder
-                for entity in all_remaining
+                other.mod_manager and
+                other.mod_manager.current_mod_folder == mod_folder
+                for other in all_remaining
             )
             if not has_other:
                 ModManager.clear_mod_cache(mod_folder)

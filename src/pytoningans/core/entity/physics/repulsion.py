@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QPointF
 
 from ...constants import EntityState
-from .helpers import get_effective_hitbox
+from .helpers import get_compound_body_bounds
 from .solid_collision import resolve_solid_depenetration
 
 if TYPE_CHECKING:
@@ -30,7 +30,7 @@ def apply_soft_repulsion(
 
     resolve_solid_depenetration(entity)
 
-    hitbox: QRect = get_effective_hitbox(entity)
+    hitbox: QRect = get_compound_body_bounds(entity)
 
     fallback_center = QPointF(
         entity.x() + hitbox.center().x(),
@@ -57,9 +57,10 @@ def apply_soft_repulsion(
         ):
             continue
 
+        other_hb: QRect = get_compound_body_bounds(other)
         other_fallback = QPointF(
-            other.x() + other.current_hitbox.center().x(),
-            other.y() + other.current_hitbox.center().y(),
+            other.x() + other_hb.center().x(),
+            other.y() + other_hb.center().y(),
         )
         other_center: Optional[QPointF] = (
             centers.get(other) if centers is not None else other_fallback

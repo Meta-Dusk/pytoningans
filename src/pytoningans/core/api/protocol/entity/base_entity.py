@@ -7,7 +7,7 @@ if TYPE_CHECKING:
     from ...components import IComponent
     from ...modpack import BaseModPack
     from ..core import IWorld, IModInfo
-    from ...types import AnimationName, ColorType, IRect, Pos2D, Rect2D, StateName
+    from ...types import AnimationName, ColorType, EntityType, IRect, Pos2D, Rect2D, StateName
 
 
 @runtime_checkable
@@ -17,8 +17,10 @@ class IBaseEntity(IGraphicsItem, Protocol):
     world: Optional[IWorld]
     pack: Optional[BaseModPack]
     pack_id: Optional[str]
+    entity_type: EntityType
     facing_left: bool
     sprite_rotation: float
+    velocity_x: float
     velocity_y: float
     move_speed: float
     fade_in_on_spawn: bool
@@ -27,8 +29,6 @@ class IBaseEntity(IGraphicsItem, Protocol):
     ignore_window_physics: bool
     should_use_window_physics: bool
     is_climbing: bool
-    is_cursor_grabbed: bool
-    is_following_cursor: bool
     components: dict[str, IComponent]
     custom_data: dict[str, Any]
 
@@ -83,16 +83,6 @@ class IBaseEntity(IGraphicsItem, Protocol):
         self, trigger: str, callback: Optional[Callable[..., Any]] = None
     ) -> None:
         """Removes a bound callback (or all callbacks) for the named animation trigger."""
-        ...
-    
-    @property
-    def target_pos(self) -> Optional[Pos2D]:
-        """Destination point the entity is currently moving towards, or None."""
-        ...
-
-    @target_pos.setter
-    def target_pos(self, pos: Optional[Pos2D]) -> None:
-        """Sets the entity's target position."""
         ...
 
     def position(self) -> Pos2D:
@@ -216,23 +206,6 @@ class IBaseEntity(IGraphicsItem, Protocol):
 
     def set_cursor_pos(self, scene_x: float, scene_y: float) -> None:
         """Moves the OS mouse cursor to the given position in world scene coordinates."""
-        ...
-
-    def grab_cursor(
-        self,
-        offset_x: Optional[int] = None,
-        offset_y: Optional[int] = None,
-        duration_ms: Optional[int] = None,
-    ) -> None:
-        """Grabs the OS mouse cursor, locking it to the entity's position (+ offset) as it moves."""
-        ...
-
-    def release_cursor(self) -> None:
-        """Releases the OS mouse cursor if currently grabbed by this entity."""
-        ...
-
-    def follow_cursor(self, enabled: bool = True, min_distance: float = 30.0) -> None:
-        """Configures the entity to automatically follow / pathfind towards the mouse cursor."""
         ...
 
     #? Component Management

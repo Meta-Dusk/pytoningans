@@ -7,8 +7,10 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QStyledItemDelegate
 
+from ..theme import UiIcon, paint_themed_icon
 from .models import (
     COUNT_BADGE_COLOR,
+    OUTDATED_BADGE_COLOR,
     PACK_BADGE_COLOR,
     ROLE_ENTRY,
     ROLE_FOLDER,
@@ -130,10 +132,19 @@ class ModCatalogDelegate(QStyledItemDelegate):
         type_label: str = entry.entity_type.capitalize()
         type_w: int = badge_fm.horizontalAdvance(type_label) + 12
 
+        if entry.is_outdated and entry.app_version:
+            ver_label: str = f"v{entry.app_version}"
+        elif entry.app_version:
+            ver_label = f"v{entry.app_version}"
+        else:
+            ver_label = f"cfg v{entry.config_version}"
+        ver_icon_pad: int = 14 if entry.is_outdated else 0
+        ver_w: int = badge_fm.horizontalAdvance(ver_label) + 12 + ver_icon_pad
+
         pack_label: str = entry.pack_name or ""
         pack_w: int = (badge_fm.horizontalAdvance(pack_label) + 12) if pack_label else 0
 
-        pills_total_w: int = type_w + (pack_w + 6 if pack_label else 0) + 8
+        pills_total_w: int = type_w + ver_w + 6 + (pack_w + 6 if pack_label else 0) + 8
         name_max_w: int = max(60, avail_w - pills_total_w)
         elided_name: str = title_fm.elidedText(
             entry.display_name, Qt.TextElideMode.ElideRight, name_max_w
@@ -148,7 +159,7 @@ class ModCatalogDelegate(QStyledItemDelegate):
             elided_name,
         )
 
-        # Draw right-aligned pills (Pack first on right, then Type)
+        # Draw right-aligned pills (Pack first on right, then Type, then Version)
         pill_x: int = text_right
         pill_h: int = 18
         pill_y: int = top_y + (top_h - pill_h) // 2
@@ -172,6 +183,23 @@ class ModCatalogDelegate(QStyledItemDelegate):
         painter.drawRoundedRect(type_rect, 4, 4)
         painter.setPen(QColor("#ffffff"))
         painter.drawText(type_rect, Qt.AlignmentFlag.AlignCenter, type_label)
+
+        pill_x -= 6 + ver_w
+        ver_rect = QRect(pill_x, pill_y, ver_w, pill_h)
+        ver_color: QColor = OUTDATED_BADGE_COLOR if entry.is_outdated else VERSION_BADGE_COLOR
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(QBrush(ver_color))
+        painter.drawRoundedRect(ver_rect, 4, 4)
+        painter.setPen(QColor("#ffffff"))
+        if entry.is_outdated:
+            warn_rect = QRect(ver_rect.left() + 4, ver_rect.top(), 12, ver_rect.height())
+            paint_themed_icon(painter, warn_rect, UiIcon.WARNING, size=10, color="#ffffff")
+            text_rect = QRect(
+                ver_rect.left() + 14, ver_rect.top(), ver_rect.width() - 16, ver_rect.height()
+            )
+            painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, ver_label)
+        else:
+            painter.drawText(ver_rect, Qt.AlignmentFlag.AlignCenter, ver_label)
 
         # Bottom row: mod_id only (tags are displayed in the right-side preview)
         sub_font = QFont(option.font)
@@ -210,17 +238,15 @@ class ModCatalogDelegate(QStyledItemDelegate):
         painter.setBrush(QBrush(thumb_bg))
         painter.drawRoundedRect(thumb_rect, 6, 6)
 
+        folder_icon = UiIcon.FOLDER if folder.is_standalone else UiIcon.PACK
         pix: QPixmap = load_folder_preview_pixmap(folder, size=34)
         if not pix.isNull():
             px: int = thumb_rect.left() + (thumb_rect.width() - pix.width()) // 2
             py: int = thumb_rect.top() + (thumb_rect.height() - pix.height()) // 2
             painter.drawPixmap(px, py, pix)
         else:
-            painter.setPen(title_color)
-            painter.drawText(
-                thumb_rect,
-                Qt.AlignmentFlag.AlignCenter,
-                "📁" if folder.is_standalone else "📦",
+            paint_themed_icon(
+                painter, thumb_rect, folder_icon, size=22, color=title_color.name()
             )
 
         text_left: int = thumb_rect.right() + 10
@@ -243,21 +269,47 @@ class ModCatalogDelegate(QStyledItemDelegate):
         )
         count_w: int = badge_fm.horizontalAdvance(count_label) + 12
 
+        if not folder.is_standalone:
+            if folder.app_version:
+                app_ver_label: str = f"App v{folder.app_version}"
+            else:
+                app_ver_label = "Legacy"
+        else:
+            app_ver_label = ""
+        app_ver_icon_pad: int = 14 if (app_ver_label and folder.is_outdated) else 0
+        app_ver_w: int = (
+            badge_fm.horizontalAdvance(app_ver_label) + 12 + app_ver_icon_pad
+            if app_ver_label
+            else 0
+        )
+
         ver_label: str = f"v{folder.version}" if folder.version else ""
         ver_w: int = (badge_fm.horizontalAdvance(ver_label) + 12) if ver_label else 0
 
-        pills_total_w: int = count_w + (ver_w + 6 if ver_label else 0) + 8
-        name_max_w: int = max(60, avail_w - pills_total_w)
-        folder_prefix: str = "📁 " if folder.is_standalone else "📦 "
+        pills_total_w: int = (
+            count_w
+            + (app_ver_w + 6 if app_ver_label else 0)
+            + (ver_w + 6 if ver_label else 0)
+            + 8
+        )
+        folder_icon_gap: int = 18
+        name_max_w: int = max(48, avail_w - pills_total_w - folder_icon_gap)
         elided_name: str = title_fm.elidedText(
-            f"{folder_prefix}{folder.name}", Qt.TextElideMode.ElideRight, name_max_w
+            folder.name, Qt.TextElideMode.ElideRight, name_max_w
         )
 
         top_y: int = rect.top() + 7
         top_h: int = 20
+        paint_themed_icon(
+            painter,
+            QRect(text_left, top_y, 14, top_h),
+            folder_icon,
+            size=14,
+            color=title_color.name(),
+        )
         painter.setPen(title_color)
         painter.drawText(
-            QRect(text_left, top_y, name_max_w, top_h),
+            QRect(text_left + folder_icon_gap, top_y, name_max_w, top_h),
             Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft,
             elided_name,
         )
@@ -275,10 +327,33 @@ class ModCatalogDelegate(QStyledItemDelegate):
         painter.setPen(QColor("#ffffff"))
         painter.drawText(count_rect, Qt.AlignmentFlag.AlignCenter, count_label)
 
+        if app_ver_label:
+            pill_x -= 6 + app_ver_w
+            app_ver_rect = QRect(pill_x, pill_y, app_ver_w, pill_h)
+            app_ver_color: QColor = (
+                OUTDATED_BADGE_COLOR if folder.is_outdated else VERSION_BADGE_COLOR
+            )
+            painter.setBrush(QBrush(app_ver_color))
+            painter.drawRoundedRect(app_ver_rect, 4, 4)
+            if folder.is_outdated:
+                warn_rect = QRect(
+                    app_ver_rect.left() + 4, app_ver_rect.top(), 12, app_ver_rect.height()
+                )
+                paint_themed_icon(painter, warn_rect, UiIcon.WARNING, size=10, color="#ffffff")
+                text_rect = QRect(
+                    app_ver_rect.left() + 14,
+                    app_ver_rect.top(),
+                    app_ver_rect.width() - 16,
+                    app_ver_rect.height(),
+                )
+                painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, app_ver_label)
+            else:
+                painter.drawText(app_ver_rect, Qt.AlignmentFlag.AlignCenter, app_ver_label)
+
         if ver_label:
             pill_x -= 6 + ver_w
             ver_rect = QRect(pill_x, pill_y, ver_w, pill_h)
-            painter.setBrush(QBrush(VERSION_BADGE_COLOR))
+            painter.setBrush(QBrush(PACK_BADGE_COLOR))
             painter.drawRoundedRect(ver_rect, 4, 4)
             painter.drawText(ver_rect, Qt.AlignmentFlag.AlignCenter, ver_label)
 

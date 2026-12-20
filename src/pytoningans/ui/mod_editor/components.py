@@ -7,13 +7,16 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Qt, QRect, Signal, QPoint, QPointF
 from PySide6.QtGui import QPainter, QPen, QColor
 
+from ..theme import UiIcon, apply_button_icon
 from ..tool_tip import ToolTipLabel
+from ...core.constants import HitboxShapeKind
 
 if TYPE_CHECKING:
     from PySide6.QtGui import (
         QWheelEvent, QImage, QPaintEvent, QMouseEvent, QPixmap, QResizeEvent
     )
 
+# TODO: Refactor Components by moving large components into their own script
 
 def create_info_widget(widget: QWidget, tooltip_text: str) -> QWidget:
     combined_widget = QWidget()
@@ -99,11 +102,13 @@ class PreviewLabel(QLabel):
         self.current_anchor: QPoint = QPoint(0, 0)
         self.attack_range: int = 0
         self.current_hitbox: QRect = QRect()
+        self.current_hitbox_shape: HitboxShapeKind = HitboxShapeKind.RECT
         self.atk_hitbox: QRect = QRect(0, 0, 0, 0)
         self.is_attack_frame: bool = False
         self.hold_anchor: QPoint = QPoint(0, 0)
         self.has_hold_point: bool = False
         self.extra_hitboxes: list[tuple[str, QRect]] = []
+        self.extra_hitbox_shapes: list[HitboxShapeKind] = []
         self.selected_extra_hitbox_index: int = -1
 
         self._dragging_anchor: bool = False
@@ -127,15 +132,22 @@ class PreviewLabel(QLabel):
         is_attack_frame: bool = False,
         extra_hitboxes: Optional[list[tuple[str, QRect]]] = None,
         selected_extra_index: Optional[int] = None,
+        *,
+        hitbox_shape: Optional[HitboxShapeKind] = None,
+        extra_hitbox_shapes: Optional[list[HitboxShapeKind]] = None,
     ) -> None:
         self.current_anchor = anchor
         self.current_hitbox = hitbox
+        if hitbox_shape is not None:
+            self.current_hitbox_shape = hitbox_shape
         self.atk_hitbox = atk_hitbox if atk_hitbox is not None else QRect(0, 0, 0, 0)
         self.hold_anchor = hold_anchor if hold_anchor is not None else QPoint(0, 0)
         self.has_hold_point = has_hold_point
         self.is_attack_frame = is_attack_frame
         if extra_hitboxes is not None:
             self.extra_hitboxes = list(extra_hitboxes)
+        if extra_hitbox_shapes is not None:
+            self.extra_hitbox_shapes = list(extra_hitbox_shapes)
         if selected_extra_index is not None:
             self.selected_extra_hitbox_index = selected_extra_index
         self.update()
@@ -283,11 +295,18 @@ class PreviewLabel(QLabel):
                 scaled_hb = self._to_screen_rect(self.current_hitbox)
                 painter.setPen(Qt.GlobalColor.red)
                 painter.setBrush(QColor(255, 0, 0, 60))
-                painter.drawRect(scaled_hb)
+                if self.current_hitbox_shape == HitboxShapeKind.ELLIPSE:
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                    painter.drawEllipse(scaled_hb)
+                    painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+                else:
+                    painter.drawRect(scaled_hb)
 
             # Additional / Tagged Hitboxes
             if self.show_extra_hitboxes_overlay and self.extra_hitboxes:
-                palette: tuple[str, ...] = ("#38bdf8", "#c084fc", "#f59e0b", "#ec4899", "#14b8a6")
+                palette: tuple[str, ...] = (
+                    "#38bdf8", "#c084fc", "#f59e0b", "#ec4899", "#14b8a6"
+                )
                 for idx, (ex_tag, ex_rect) in enumerate(self.extra_hitboxes):
                     if ex_rect.width() <= 0 or ex_rect.height() <= 0:
                         continue
@@ -304,8 +323,23 @@ class PreviewLabel(QLabel):
                     pen_w: int = 2 if is_selected else 1
                     scaled_ex: QRect = self._to_screen_rect(ex_rect)
                     painter.setPen(QPen(base_col, pen_w, pen_style))
-                    painter.setBrush(QColor(base_col.red(), base_col.green(), base_col.blue(), 60 if is_selected else 38))
-                    painter.drawRect(scaled_ex)
+                    painter.setBrush(
+                        QColor(
+                            base_col.red(), base_col.green(), base_col.blue(),
+                            60 if is_selected else 38
+                        )
+                    )
+                    ex_shape: HitboxShapeKind = (
+                        self.extra_hitbox_shapes[idx]
+                        if idx < len(self.extra_hitbox_shapes)
+                        else HitboxShapeKind.RECT
+                    )
+                    if ex_shape == HitboxShapeKind.ELLIPSE:
+                        painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+                        painter.drawEllipse(scaled_ex)
+                        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+                    else:
+                        painter.drawRect(scaled_ex)
                     painter.setPen(base_col)
                     painter.setFont(self.font())
                     painter.drawText(scaled_ex.x() + 2, scaled_ex.y() - 3, ex_tag)
@@ -580,7 +614,7 @@ class CollapsibleSection(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(0)
         
-        self.btn = QPushButton(f"▼  {title}")
+        self.btn = QPushButton(f" {title}")
         self.btn.setCheckable(True)
         self.btn.setChecked(checked)
         self.btn.toggled.connect(self._on_toggle)
@@ -603,10 +637,24 @@ class CollapsibleSection(QWidget):
         layout.addWidget(self.btn)
         layout.addWidget(self.content)
         self._on_toggle(checked)
+
+    def set_title(self, title: str) -> None:
+        self.title = title
+        self.btn.setText(f" {title}")
+        apply_button_icon(
+            self.btn,
+            UiIcon.CHEVRON_DOWN if self.content.isVisible() else UiIcon.CHEVRON_RIGHT,
+            size=12,
+        )
         
     def _on_toggle(self, checked: bool) -> None:
         self.content.setVisible(checked)
-        self.btn.setText(f"▼  {self.title}" if checked else f"▶  {self.title}")
+        self.btn.setText(f" {self.title}")
+        apply_button_icon(
+            self.btn,
+            UiIcon.CHEVRON_DOWN if checked else UiIcon.CHEVRON_RIGHT,
+            size=12,
+        )
 
 class CustomSizeGrip(QSizeGrip):
     """A foolproof size grip that manually paints its own diagonal lines."""

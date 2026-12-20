@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import math, time
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Optional, cast
 from PySide6.QtCore import Qt
 
 from .base_mixin import BaseEntityMixin
@@ -16,10 +16,13 @@ if TYPE_CHECKING:
     from ...constants import SystemLocks
     from ...mod_manager import ModManager
     from ...world import WorldOverlay
-    from ...entity import AnimationSystem, PhysicsSystem, BaseEntity
+    from ...entity import AnimationSystem, PhysicsSystem, BaseEntity, Entity
 
 
 _MAX_DRAG_TILT_DEG: float = 22.0
+_DRAG_TILT_SETTLE_DELAY_SEC: float = 0.05
+_DRAG_TILT_DECAY_PER_TICK: float = 0.78
+_DRAG_TILT_SNAP_EPS: float = 0.4
 _FLING_THRESHOLD: float = 3.5
 _MAX_FLING_SPEED: float = 72.0
 _DRAG_WINDOW_SEC: float = 0.10
@@ -42,11 +45,13 @@ class EntityDragMixin(BaseEntityMixin):
     anim_sys: Optional[AnimationSystem]
     physics_sys: Optional[PhysicsSystem]
     _drag_samples: list[tuple[float, float, float]]
+    _last_drag_move_time: float
     _setup_drag_done: bool = False
 
     def _setup_drag(self) -> None:
         self.is_dragged = False
         self._drag_samples = []
+        self._last_drag_move_time = 0.0
         self._setup_drag_done = True
 
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -65,12 +70,16 @@ class EntityDragMixin(BaseEntityMixin):
                     entity.state = EntityState.CLICKED
                 event.accept()
                 return
-
-            entity.release_cursor()
+            
+            if entity._is_living_entity:
+                living_entity: Entity = cast("Entity", entity)
+                living_entity.release_cursor()
             self.is_dragged = True
             entity.bring_to_front()
-            if self.physics_sys is not None and self.physics_sys.is_climbing:
-                self.physics_sys.stop_climb()
+            if self.physics_sys is not None:
+                self.physics_sys.rolling_timer_ms = 0.0
+                if self.physics_sys.is_climbing:
+                    self.physics_sys.stop_climb()
             self.sprite_rotation = 0.0
             if (
                 self.anim_sys is not None and
@@ -82,9 +91,11 @@ class EntityDragMixin(BaseEntityMixin):
             self.velocity_x = 0.0
             self.velocity_y = 0.0
             self._drag_samples.clear()
+            now: float = time.perf_counter()
+            self._last_drag_move_time = now
             screen_pos = event.screenPos()
             self._drag_samples.append(
-                (time.perf_counter(), float(screen_pos.x()), float(screen_pos.y()))
+                (now, float(screen_pos.x()), float(screen_pos.y()))
             )
             event.accept()
 
@@ -186,19 +197,39 @@ class EntityDragMixin(BaseEntityMixin):
 
         if self.world is not None:
             bounds: QRectF = self.world.scene.sceneRect()
-            new_x = max(bounds.left(), min(new_x, bounds.right() - entity.width()))
-            new_y = max(bounds.top(), min(new_y, bounds.bottom() - entity.height()))
+            new_x = max(
+                bounds.left(),
+                min(new_x, bounds.right() - entity.width())
+            )
+            new_y = max(
+                bounds.top(),
+                min(new_y, bounds.bottom() - entity.height())
+            )
 
         screen_pos: QPoint = event.screenPos()
+        now: float = time.perf_counter()
+        self._last_drag_move_time = now
         self._drag_samples.append(
-            (time.perf_counter(), float(screen_pos.x()), float(screen_pos.y()))
+            (now, float(screen_pos.x()), float(screen_pos.y()))
         )
-        vx_tick, _ = self._compute_drag_velocity(for_release=False)
-        target_tilt: float = max(
-            -_MAX_DRAG_TILT_DEG,
-            min(_MAX_DRAG_TILT_DEG, vx_tick * 1.15),
+        rotate_on_drag: bool = (
+            self.mod_manager.rotate_on_drag
+            if self.mod_manager is not None else True
         )
-        self.sprite_rotation = (self.sprite_rotation * 0.6) + (target_tilt * 0.4)
+        max_tilt: float = (
+            self.mod_manager.drag_rotation_angle
+            if self.mod_manager is not None
+            else _MAX_DRAG_TILT_DEG
+        )
+        if rotate_on_drag and max_tilt > 0.0:
+            vx_tick, _ = self._compute_drag_velocity(for_release=False)
+            target_tilt: float = max(
+                -max_tilt,
+                min(max_tilt, vx_tick * 1.15),
+            )
+            self.sprite_rotation = (self.sprite_rotation * 0.6) + (target_tilt * 0.4)
+        else:
+            self.sprite_rotation = 0.0
 
         entity.setPos(new_x, new_y)
         if self.physics_sys is not None:
@@ -248,6 +279,8 @@ class EntityDragMixin(BaseEntityMixin):
                 self.velocity_x = 0.0
                 self.velocity_y = 0.0
                 self.sprite_rotation = 0.0
+                if self.anim_sys is not None:
+                    self.anim_sys.refresh_frame()
                 if is_living:
                     entity.state = EntityState.IDLE
             elif fling_speed >= _FLING_THRESHOLD and not is_dead:
@@ -259,6 +292,9 @@ class EntityDragMixin(BaseEntityMixin):
             else:
                 self.velocity_x = 0.0
                 self.velocity_y = 0.0
+                self.sprite_rotation = 0.0
+                if self.anim_sys is not None:
+                    self.anim_sys.refresh_frame()
                 if is_living:
                     entity.state = EntityState.IDLE if can_fly else EntityState.FALLING
                 if not can_fly:
@@ -268,11 +304,43 @@ class EntityDragMixin(BaseEntityMixin):
         if entity.is_hovered:
             entity._show_hover_tooltip(event.screenPos())
 
+    def _update_drag_rotation(self, dt: int) -> None:
+        """Smoothly decays drag tilt back to upright once the cursor stops moving."""
+        if not self.is_dragged:
+            return
+        if abs(self.sprite_rotation) <= 1e-4:
+            self.sprite_rotation = 0.0
+            return
+        rotate_on_drag: bool = (
+            self.mod_manager.rotate_on_drag
+            if self.mod_manager is not None else True
+        )
+        max_tilt: float = (
+            self.mod_manager.drag_rotation_angle
+            if self.mod_manager is not None
+            else _MAX_DRAG_TILT_DEG
+        )
+        if not rotate_on_drag or max_tilt <= 0.0:
+            self.sprite_rotation = 0.0
+            if self.anim_sys is not None:
+                self.anim_sys.refresh_frame()
+            return
+        if (time.perf_counter() - self._last_drag_move_time) < _DRAG_TILT_SETTLE_DELAY_SEC:
+            return
+        self.sprite_rotation *= _DRAG_TILT_DECAY_PER_TICK ** max(0.0, dt / 16.0)
+        if abs(self.sprite_rotation) < _DRAG_TILT_SNAP_EPS:
+            self.sprite_rotation = 0.0
+        if self.anim_sys is not None:
+            self.anim_sys.refresh_frame()
+
     def on_moved(self) -> None:
         """Hook for subclasses to update attached items (like speech bubbles) when dragged."""
         entity: BaseEntity = self._entity()
-        if entity.is_cursor_grabbed:
-            entity._sync_grabbed_cursor()
+        if not entity._is_living_entity: return
+        
+        living_entity: Entity = cast("Entity", entity)
+        if living_entity.is_cursor_grabbed:
+            living_entity._sync_grabbed_cursor()
 
     def contextMenuEvent(self, event: QGraphicsSceneContextMenuEvent) -> None:
         from pytoningans.ui.context_menu import EntityContextMenu

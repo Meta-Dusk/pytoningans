@@ -9,7 +9,7 @@ from PySide6.QtWidgets import QApplication
 
 from ...utils.paths import get_settings_path
 from .builder import build_theme
-from .icons import set_icon_override_dir
+from .icons import set_active_icon_color, set_icon_override_dir
 from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
 
 if TYPE_CHECKING:
@@ -105,17 +105,26 @@ def list_available_themes(themes_dir: Optional[Path] = None) -> list[str]:
     return names
 
 
+@dataclasses.dataclass(frozen=True, slots=True, kw_only=True)
+class ResolvedTheme:
+    """Lightweight DTO containing a resolved theme's palette, stylesheet, and icon path."""
+
+    palette: ThemePalette
+    qss: str
+    icons_dir: Optional[Path] = None
+
+
 def resolve_theme(
     name: str = "dark",
     themes_dir: Optional[Path] = None,
-) -> tuple[ThemePalette, str, Optional[Path]]:
-    """Resolves a built-in or JSON theme into `(palette, qss, icons_dir)`."""
+) -> ResolvedTheme:
+    """Resolves a built-in or JSON theme into a ResolvedTheme DTO."""
     clean: str = name.strip() or "dark"
     lower: str = clean.lower()
     if lower == "light":
-        return LIGHT_PALETTE, build_theme(LIGHT_PALETTE), None
+        return ResolvedTheme(palette=LIGHT_PALETTE, qss=build_theme(LIGHT_PALETTE))
     if lower == "dark":
-        return DARK_PALETTE, build_theme(DARK_PALETTE), None
+        return ResolvedTheme(palette=DARK_PALETTE, qss=build_theme(DARK_PALETTE))
 
     target_dir: Path = themes_dir if themes_dir is not None else get_themes_dir()
     candidates: tuple[Path, Path] = (
@@ -126,23 +135,26 @@ def resolve_theme(
         if not candidate.is_file(): continue
         try:
             palette, icons_dir = load_palette_from_json(candidate)
-            return palette, build_theme(palette), icons_dir
+            return ResolvedTheme(
+                palette=palette, qss=build_theme(palette), icons_dir=icons_dir
+            )
         except Exception as e:
             print(f"Warning: Failed to load theme '{clean}' from {candidate}: {e}")
             break
 
-    return DARK_PALETTE, build_theme(DARK_PALETTE), None
+    return ResolvedTheme(palette=DARK_PALETTE, qss=build_theme(DARK_PALETTE))
 
 
 def apply_theme(name: str = "dark", themes_dir: Optional[Path] = None) -> str:
     """Applies a built-in or JSON theme to the active QApplication and icon registry."""
     global _active_theme_name, _active_palette
-    palette, qss, icons_dir = resolve_theme(name, themes_dir=themes_dir)
+    resolved = resolve_theme(name, themes_dir=themes_dir)
     _active_theme_name = name
-    _active_palette = palette
-    set_icon_override_dir(icons_dir)
+    _active_palette = resolved.palette
+    set_icon_override_dir(resolved.icons_dir)
+    set_active_icon_color(resolved.palette.text_base)
 
     app = QApplication.instance()
     if isinstance(app, QApplication):
-        app.setStyleSheet(qss)
-    return qss
+        app.setStyleSheet(resolved.qss)
+    return resolved.qss
