@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from ...core.config_schema import CURRENT_CONFIG_VERSION
-from ...core.constants import EntityType
+from ...core.constants import EntityType, VerificationStatus
 from ...core.mod_manager import (
     get_available_mods_with_type, get_available_packs, get_pack_compatibility,
 )
@@ -180,7 +180,9 @@ class ModBrowserClient:
         local_items: list[CommunityModItem] = []
 
         # Local Modpacks
-        installed_packs: dict[str, ModPack] = get_available_packs(self.mods_dir)
+        installed_packs: dict[str, ModPack] = get_available_packs(
+            self.mods_dir, include_disabled=True
+        )
         for pack_id, pack in installed_packs.items():
             if pack_id in catalog_ids:
                 continue
@@ -274,7 +276,9 @@ class ModBrowserClient:
             )
 
         # Local Standalone Mods
-        installed_standalone: dict[str, tuple[str, str]] = get_available_mods_with_type(self.mods_dir)
+        installed_standalone: dict[str, tuple[str, str]] = (
+            get_available_mods_with_type(self.mods_dir, include_disabled=True)
+        )
         for mod_id, (name, entity_type) in installed_standalone.items():
             if ":" in mod_id or mod_id in catalog_ids:
                 continue
@@ -420,8 +424,12 @@ class ModBrowserClient:
                 item.has_update = False
             return
 
-        installed_standalone: dict[str, tuple[str, str]] = get_available_mods_with_type(self.mods_dir)
-        installed_packs: dict[str, Any] = get_available_packs(self.mods_dir)
+        installed_standalone: dict[str, tuple[str, str]] = (
+            get_available_mods_with_type(self.mods_dir, include_disabled=True)
+        )
+        installed_packs: dict[str, Any] = get_available_packs(
+            self.mods_dir, include_disabled=True
+        )
 
         for item in items:
             folder: Path = self.mods_dir / item.id
@@ -536,6 +544,7 @@ class ModBrowserClient:
         contained_entities: Optional[list[str]] = None,
         size_bytes: int = 0,
         zip_path: Optional[Path] = None,
+        icon_url: Optional[str] = None,
     ) -> PublishResult:
         """
         Publishes a new mod or updates an existing publication.
@@ -581,6 +590,9 @@ class ModBrowserClient:
             existing_item.size_bytes = size_bytes or existing_item.size_bytes
             existing_item.config_version = CURRENT_CONFIG_VERSION
             existing_item.target_app_version = get_app_version()
+            existing_item.verification_status = VerificationStatus.PENDING
+            existing_item.verified_by = None
+            existing_item.verified_at = None
             if existing_item.is_installed:
                 existing_item.installed_version = version
                 existing_item.has_update = False
@@ -590,6 +602,8 @@ class ModBrowserClient:
                 existing_item.tags = list(set(existing_item.tags + tags))
             if contained_entities:
                 existing_item.contained_entities = contained_entities
+            if icon_url is not None:
+                existing_item.icon_url = icon_url or None
 
             if self.cloud.is_configured:
                 mod_update: dict[str, Any] = {
@@ -598,8 +612,12 @@ class ModBrowserClient:
                     "size_bytes": existing_item.size_bytes,
                     "updated_at": "now()",
                     "package_url": existing_item.package_url,
+                    "icon_url": existing_item.icon_url,
                     "config_version": CURRENT_CONFIG_VERSION,
                     "target_app_version": get_app_version(),
+                    "verification_status": VerificationStatus.PENDING,
+                    "verified_by": None,
+                    "verified_at": None,
                 }
                 release_data: dict[str, Any] = {
                     "mod_id": mod_id,
@@ -624,7 +642,10 @@ class ModBrowserClient:
             self._save_cache()
             return PublishResult(
                 success=True,
-                message=f"Successfully published release v{version} for '{existing_item.name}'!",
+                message=(
+                    f"Successfully published release v{version} for "
+                    f"'{existing_item.name}' (pending admin review)!"
+                ),
                 item=existing_item,
             )
 
@@ -668,6 +689,7 @@ class ModBrowserClient:
             size_bytes=size_bytes,
             is_pack=is_pack,
             contained_entities=contained_entities,
+            icon_url=icon_url or None,
             package_url=package_url,
             created_at=today,
             updated_at=today,

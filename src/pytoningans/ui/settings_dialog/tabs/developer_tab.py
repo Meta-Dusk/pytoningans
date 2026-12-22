@@ -5,26 +5,31 @@ import os, shutil, subprocess, sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QThread, QUrl
+from PySide6.QtCore import QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QCheckBox,
     QHBoxLayout,
     QLabel,
     QMessageBox,
     QPushButton,
+    QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
+from pytoningans.core.logging import LogManager
 from pytoningans.core.mod_manager import get_local_api_version, sync_mods_api
 from pytoningans.core.settings import SettingsManager
 from ...mod_browser.async_workers import AdminCheckWorker, StoragePurgeWorker
 from ...mod_browser.client import ModBrowserClient
 from ...mod_browser.supabase_client import SupabaseClient
 from pytoningans.utils import (
+    formatted_size,
     get_app_version,
     get_base_path,
+    get_logs_directory,
     get_mods_directory,
     get_settings_path,
 )
@@ -39,13 +44,17 @@ _ACTIVE_WORKERS: set[QThread] = set()
 
 
 class DeveloperTab(BaseSettingsTab):
-    """Tab exposing Developer Mode, FPS overlay, catalog test tools, folders, and API sync."""
+    """Tab exposing Developer Mode, console/logging, catalog tools, and API sync."""
+
+    open_console_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._alive: bool = True
         self._admin_check_in_flight: bool = False
         self._purge_in_flight: bool = False
+        self._active_check_worker: Optional[AdminCheckWorker] = None
+        self._active_purge_worker: Optional[StoragePurgeWorker] = None
         self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
         SettingsManager.get().settings_changed.connect(self._on_external_settings_changed)
@@ -55,6 +64,7 @@ class DeveloperTab(BaseSettingsTab):
         self.cleanup()
 
     def cleanup(self) -> None:
+        self._alive = False
         try:
             SettingsManager.get().settings_changed.disconnect(
                 self._on_external_settings_changed
@@ -62,8 +72,24 @@ class DeveloperTab(BaseSettingsTab):
         except (RuntimeError, TypeError):
             pass
 
+        if self._active_check_worker is not None:
+            try:
+                self._active_check_worker.check_completed.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            self._active_check_worker = None
+            self._admin_check_in_flight = False
+
+        if self._active_purge_worker is not None:
+            try:
+                self._active_purge_worker.purge_completed.disconnect()
+            except (RuntimeError, TypeError):
+                pass
+            self._active_purge_worker = None
+            self._purge_in_flight = False
+
     def _on_external_settings_changed(self) -> None:
-        if not self._alive:
+        if not self._alive or not isValid(self) or not isValid(self.show_fps_cb):
             return
         show_fps: bool = SettingsManager.get().settings.show_fps
         if self.show_fps_cb.isChecked() != show_fps:
@@ -100,6 +126,58 @@ class DeveloperTab(BaseSettingsTab):
         )
         self.show_fps_cb.toggled.connect(self._notify_values_changed)
         dev_layout.addWidget(self.show_fps_cb)
+
+        self.file_logging_cb = QCheckBox("Save Console Logs to File")
+        self.file_logging_cb.setToolTip(
+            "Saves timestamped session logs to Documents/PyToNingans/logs."
+        )
+        self.file_logging_cb.toggled.connect(self._notify_values_changed)
+        dev_layout.addWidget(self.file_logging_cb)
+
+        log_limit_row = QHBoxLayout()
+        log_limit_row.setSpacing(8)
+        log_limit_lbl = QLabel("Max Kept Session Logs:")
+        log_limit_row.addWidget(log_limit_lbl)
+
+        self.max_log_files_spin = QSpinBox()
+        self.max_log_files_spin.setRange(1, 100)
+        self.max_log_files_spin.setSuffix(" files")
+        self.max_log_files_spin.setToolTip(
+            "Maximum number of archived session log files kept on disk."
+        )
+        self.max_log_files_spin.valueChanged.connect(self._on_max_log_files_changed)
+        log_limit_row.addWidget(self.max_log_files_spin)
+        log_limit_row.addStretch()
+        dev_layout.addLayout(log_limit_row)
+
+        self.logs_storage_lbl = QLabel("Logs: 0 files (0 B)")
+        self.logs_storage_lbl.setObjectName("HelperText")
+        self.logs_storage_lbl.setWordWrap(True)
+        dev_layout.addWidget(self.logs_storage_lbl)
+
+        log_clear_row = QHBoxLayout()
+        log_clear_row.setSpacing(8)
+        self.clear_session_logs_btn = QPushButton("Clear Session Logs")
+        self.clear_session_logs_btn.setToolTip(
+            "Deletes archived session logs and resets latest.log (keeps crash logs)."
+        )
+        self.clear_session_logs_btn.clicked.connect(self._on_clear_session_logs)
+        log_clear_row.addWidget(self.clear_session_logs_btn)
+
+        self.clear_crash_logs_btn = QPushButton("Clear Crash Logs")
+        self.clear_crash_logs_btn.setToolTip(
+            "Deletes saved crash_*.log files (keeps session logs)."
+        )
+        self.clear_crash_logs_btn.clicked.connect(self._on_clear_crash_logs)
+        log_clear_row.addWidget(self.clear_crash_logs_btn)
+        dev_layout.addLayout(log_clear_row)
+
+        self.open_console_btn = QPushButton("Open Developer Console")
+        self.open_console_btn.setToolTip(
+            "Open the in-app timestamped log viewer and command console."
+        )
+        self.open_console_btn.clicked.connect(self.open_console_requested.emit)
+        dev_layout.addWidget(self.open_console_btn)
 
         # Developer Quick Actions Box
         self.dev_actions_box = QWidget()
@@ -149,6 +227,11 @@ class DeveloperTab(BaseSettingsTab):
         )
         self.open_mods_vscode_btn.clicked.connect(self._open_mods_in_vscode)
         btn_row_3.addWidget(self.open_mods_vscode_btn)
+
+        self.open_logs_btn = QPushButton("Open Logs Folder")
+        self.open_logs_btn.setToolTip("Opens Documents/PyToNingans/logs")
+        self.open_logs_btn.clicked.connect(self._open_logs_dir)
+        btn_row_3.addWidget(self.open_logs_btn)
         actions_layout.addLayout(btn_row_3)
 
         actions_layout.addWidget(create_separator())
@@ -208,6 +291,9 @@ class DeveloperTab(BaseSettingsTab):
         self.debug_mode_cb.setChecked(settings.enable_debug_mode)
         self.dev_actions_box.setEnabled(settings.enable_debug_mode)
         self.show_fps_cb.setChecked(settings.show_fps)
+        self.file_logging_cb.setChecked(settings.enable_file_logging)
+        self.max_log_files_spin.setValue(settings.max_log_files)
+        self._refresh_logs_storage_label()
         self._refresh_api_version_label()
         self._check_admin_access()
         self._is_loading = False
@@ -215,8 +301,63 @@ class DeveloperTab(BaseSettingsTab):
     def collect_values(self) -> dict[str, Any]:
         return {
             "enable_debug_mode": self.debug_mode_cb.isChecked(),
+            "enable_file_logging": self.file_logging_cb.isChecked(),
+            "max_log_files": self.max_log_files_spin.value(),
             "show_fps": self.show_fps_cb.isChecked(),
         }
+
+    def _on_max_log_files_changed(self, _value: int) -> None:
+        self._notify_values_changed()
+        self._refresh_logs_storage_label()
+
+    def _refresh_logs_storage_label(self) -> None:
+        stats = LogManager.get().get_logs_storage_stats()
+        sess_size: str = formatted_size(stats.session_bytes)
+        crash_size: str = formatted_size(stats.crash_bytes)
+        self.logs_storage_lbl.setText(
+            f"Logs: {stats.session_count} session ({sess_size}) "
+            f"| {stats.crash_count} crash ({crash_size})"
+        )
+        self.clear_session_logs_btn.setEnabled(stats.session_count > 0)
+        self.clear_crash_logs_btn.setEnabled(stats.crash_count > 0)
+
+    def _on_clear_session_logs(self) -> None:
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Clear Session Logs",
+            "Delete all archived session logs and reset latest.log?\n"
+            "Crash logs will be kept.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        removed: int = LogManager.get().clear_session_logs()
+        self._refresh_logs_storage_label()
+        QMessageBox.information(
+            self,
+            "Session Logs Cleared",
+            f"Deleted {removed} session log {'file' if removed == 1 else 'files'}.",
+        )
+
+    def _on_clear_crash_logs(self) -> None:
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Clear Crash Logs",
+            "Delete all saved crash_*.log files?\n"
+            "Session logs will be kept.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        removed: int = LogManager.get().clear_crash_logs()
+        self._refresh_logs_storage_label()
+        QMessageBox.information(
+            self,
+            "Crash Logs Cleared",
+            f"Deleted {removed} crash log {'file' if removed == 1 else 'files'}.",
+        )
 
     def _on_debug_mode_toggled(self, checked: bool) -> None:
         self.dev_actions_box.setEnabled(checked)
@@ -246,6 +387,11 @@ class DeveloperTab(BaseSettingsTab):
         mods_dir: Path = get_base_path() / "assets"
         mods_dir.mkdir(parents=True, exist_ok=True)
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(mods_dir)))
+
+    def _open_logs_dir(self) -> None:
+        logs_dir: Path = get_logs_directory()
+        logs_dir.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(logs_dir)))
 
     @staticmethod
     def _resolve_vscode_executable() -> Optional[str]:
@@ -336,12 +482,19 @@ class DeveloperTab(BaseSettingsTab):
             return
         self._admin_check_in_flight = True
         worker = AdminCheckWorker(cloud, parent=None)
+        self._active_check_worker = worker
         _ACTIVE_WORKERS.add(worker)
 
         def _on_checked(is_admin: bool) -> None:
-            if self._alive:
-                self._admin_check_in_flight = False
-                self.admin_cloud_box.setVisible(is_admin)
+            if (
+                not self._alive or
+                not isValid(self) or
+                not isValid(self.admin_cloud_box)
+            ):
+                return
+            self._admin_check_in_flight = False
+            self._active_check_worker = None
+            self.admin_cloud_box.setVisible(is_admin)
 
         def _on_finished() -> None:
             _ACTIVE_WORKERS.discard(worker)
@@ -371,17 +524,24 @@ class DeveloperTab(BaseSettingsTab):
         self.purge_storage_btn.setText("Purging Old Versions...")
 
         worker = StoragePurgeWorker(SupabaseClient(), parent=None)
+        self._active_purge_worker = worker
         _ACTIVE_WORKERS.add(worker)
 
         def _on_purged(ok: bool, msg: str, _stats: dict[str, Any]) -> None:
-            if self._alive:
-                self._purge_in_flight = False
-                self.purge_storage_btn.setEnabled(True)
-                self.purge_storage_btn.setText("Purge Old Cloud Mod Versions")
-                if ok:
-                    QMessageBox.information(self, "Supabase Storage Purge", msg)
-                else:
-                    QMessageBox.warning(self, "Supabase Storage Purge", msg)
+            if (
+                not self._alive or
+                not isValid(self) or
+                not isValid(self.purge_storage_btn)
+            ):
+                return
+            self._purge_in_flight = False
+            self._active_purge_worker = None
+            self.purge_storage_btn.setEnabled(True)
+            self.purge_storage_btn.setText("Purge Old Cloud Mod Versions")
+            if ok:
+                QMessageBox.information(self, "Supabase Storage Purge", msg)
+            else:
+                QMessageBox.warning(self, "Supabase Storage Purge", msg)
 
         def _on_finished() -> None:
             _ACTIVE_WORKERS.discard(worker)

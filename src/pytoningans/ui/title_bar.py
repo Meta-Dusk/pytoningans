@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING
+import weakref
 
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLabel, QPushButton, QStyle, QStyleOption
@@ -23,19 +24,25 @@ class CustomTitleBar(QWidget):
         can_maximize: bool = True
     ) -> None:
         super().__init__(parent)
-        self.parent_window: QWidget = parent
+        self._parent_ref: weakref.ref[QWidget] = weakref.ref(parent)
         self._show_version: bool = show_version
         self._can_minimize: bool = can_minimize
         self._can_maximize: bool = can_maximize
         self._drag_offset: Optional[QPoint] = None
-        self._setup_ui(title)
-        self.parent_window.installEventFilter(self)
+        self._setup_ui(title, parent)
+        parent.installEventFilter(self)
 
-    def _setup_ui(self, title: str) -> None:
+    @property
+    def parent_window(self) -> Optional[QWidget]:
+        ref = self.__dict__.get("_parent_ref")
+        return ref() if ref is not None else None
+
+    def _setup_ui(self, title: str, parent: QWidget) -> None:
         self.setFixedHeight(32); self.setObjectName("CustomTitleBar")
         
         layout: QHBoxLayout = QHBoxLayout(self)
         layout.setContentsMargins(12, 0, 0, 0); layout.setSpacing(6)
+        self._layout: QHBoxLayout = layout
         
         self.title_label: QLabel = QLabel(title)
         self.title_label.setObjectName("TitleBarText")
@@ -47,6 +54,7 @@ class CustomTitleBar(QWidget):
             layout.addWidget(self.version_label)
         
         layout.addStretch()
+        self._action_insert_idx: int = layout.count()
         
         icon_color: str = get_active_palette().titlebar_btn_color
         self.minimize_btn: Optional[QPushButton] = None
@@ -54,8 +62,13 @@ class CustomTitleBar(QWidget):
             self.minimize_btn = QPushButton("")
             self.minimize_btn.setFixedSize(32, 32)
             self.minimize_btn.setObjectName("TitleBarBtn")
-            apply_button_icon(self.minimize_btn, UiIcon.WIN_MINIMIZE, size=12, color=icon_color)
-            self.minimize_btn.clicked.connect(self.parent_window.showMinimized)
+            apply_button_icon(
+                self.minimize_btn,
+                UiIcon.WIN_MINIMIZE,
+                size=12,
+                color=icon_color,
+            )
+            self.minimize_btn.clicked.connect(parent.showMinimized)
             layout.addWidget(self.minimize_btn)
         
         self.maximize_btn: Optional[QPushButton] = None
@@ -63,7 +76,12 @@ class CustomTitleBar(QWidget):
             self.maximize_btn = QPushButton("")
             self.maximize_btn.setFixedSize(32, 32)
             self.maximize_btn.setObjectName("TitleBarBtn")
-            apply_button_icon(self.maximize_btn, UiIcon.WIN_MAXIMIZE, size=12, color=icon_color)
+            apply_button_icon(
+                self.maximize_btn,
+                UiIcon.WIN_MAXIMIZE,
+                size=12,
+                color=icon_color,
+            )
             self.maximize_btn.clicked.connect(self._toggle_maximize)
             layout.addWidget(self.maximize_btn)
         
@@ -71,8 +89,13 @@ class CustomTitleBar(QWidget):
         self.close_btn.setFixedSize(32, 32)
         self.close_btn.setObjectName("TitleBarCloseBtn")
         apply_button_icon(self.close_btn, UiIcon.WIN_CLOSE, size=12, color=icon_color)
-        self.close_btn.clicked.connect(self.parent_window.close)
+        self.close_btn.clicked.connect(parent.close)
         layout.addWidget(self.close_btn)
+
+    def add_action_widget(self, widget: QWidget) -> None:
+        """Inserts a custom widget immediately before the window control buttons."""
+        self._layout.insertWidget(self._action_insert_idx, widget)
+        self._action_insert_idx += 1
 
     def paintEvent(self, _: QPaintEvent) -> None:
         """Forces the QSS engine to render backgrounds and borders on custom QWidgets."""
@@ -84,21 +107,27 @@ class CustomTitleBar(QWidget):
     # --- Window Dragging Logic ---
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            topLeft: QPoint = self.parent_window.frameGeometry().topLeft()
+            parent = self.parent_window
+            if parent is None:
+                return
+            topLeft: QPoint = parent.frameGeometry().topLeft()
             self._drag_offset = event.globalPosition().toPoint() - topLeft
             event.accept()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         if event.buttons() == Qt.MouseButton.LeftButton and self._drag_offset is not None:
-            if self.parent_window.isMaximized():
+            parent = self.parent_window
+            if parent is None:
+                return
+            if parent.isMaximized():
                 # Fetch the exact width the window WILL be when it restores
-                normal_width = self.parent_window.normalGeometry().width()
+                normal_width = parent.normalGeometry().width()
                 
                 # Fallback just in case the OS hasn't cached a normal geometry yet
                 if normal_width == 0: normal_width = 880
                 
                 # Calculate the proportional offset using the active maximized width
-                max_width = self.parent_window.width()
+                max_width = parent.width()
                 ratio = self._drag_offset.x() / max_width
                 new_offset_x = int(normal_width * ratio)
                 
@@ -106,7 +135,7 @@ class CustomTitleBar(QWidget):
                 self._drag_offset = QPoint(new_offset_x, self._drag_offset.y())
                 
                 # Restore the window
-                self.parent_window.showNormal()
+                parent.showNormal()
                 if self.maximize_btn is not None:
                     apply_button_icon(
                         self.maximize_btn,
@@ -116,7 +145,7 @@ class CustomTitleBar(QWidget):
                     )
 
             # Move the window
-            self.parent_window.move(event.globalPosition().toPoint() - self._drag_offset)
+            parent.move(event.globalPosition().toPoint() - self._drag_offset)
             event.accept()
 
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
@@ -131,23 +160,27 @@ class CustomTitleBar(QWidget):
             event.accept()
     
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if watched is self.parent_window and event.type() == QEvent.Type.WindowStateChange:
-            self.sync_maximize_icon()
+        if event.type() == QEvent.Type.WindowStateChange:
+            parent = self.parent_window
+            if parent is not None and watched is parent:
+                self.sync_maximize_icon()
         return super().eventFilter(watched, event)
 
     def sync_maximize_icon(self) -> None:
-        if self.maximize_btn is not None:
-            icon_name = (
-                UiIcon.WIN_RESTORE
-                if self.parent_window.isMaximized()
-                else UiIcon.WIN_MAXIMIZE
-            )
-            apply_button_icon(
-                self.maximize_btn,
-                icon_name,
-                size=12,
-                color=get_active_palette().titlebar_btn_color,
-            )
+        parent = self.parent_window
+        if parent is None or self.maximize_btn is None:
+            return
+        icon_name = (
+            UiIcon.WIN_RESTORE
+            if parent.isMaximized()
+            else UiIcon.WIN_MAXIMIZE
+        )
+        apply_button_icon(
+            self.maximize_btn,
+            icon_name,
+            size=12,
+            color=get_active_palette().titlebar_btn_color,
+        )
 
     def _toggle_maximize(self) -> None:
         # Get the top-level parent widget

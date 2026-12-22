@@ -11,7 +11,9 @@ from .helpers import (
     get_world_horizontal_range,
 )
 from .window_collision import (
-    resolve_window_depenetration, find_candidate_platforms, check_window_ceiling_collision,
+    resolve_window_depenetration,
+    find_candidate_platforms,
+    check_window_ceiling_collision,
     resolve_window_side_collisions, resolve_window_vertical_collisions,
 )
 from .solid_collision import (
@@ -131,7 +133,12 @@ def _tick_horizontal_momentum(
     )
     if not collided_side:
         step_x, collided_side = resolve_solid_side_collisions(
-            entity, curr_x, step_x, entity.velocity_x, allow_climb=False, turn_on_block=False
+            entity,
+            curr_x,
+            step_x,
+            entity.velocity_x,
+            allow_climb=False,
+            turn_on_block=False,
         )
     if collided_side:
         if is_bouncy and abs(entity.velocity_x) >= _MIN_BOUNCE_SPEED:
@@ -163,7 +170,9 @@ def _tick_horizontal_momentum(
 
     if is_airborne:
         entity.velocity_x *= air_damping ** time_scale
-        stop_threshold: float = 0.20 if (is_rolling_capable or slipperiness > 0.0) else 0.35
+        stop_threshold: float = (
+            0.20 if (is_rolling_capable or slipperiness > 0.0) else 0.35
+        )
         if abs(entity.velocity_x) < stop_threshold:
             entity.velocity_x = 0.0
     elif is_rolling_capable:
@@ -276,9 +285,14 @@ def _update_grounded_state(
 
 
 def tick_gravity_and_collisions(
-    system: PhysicsSystem, ground_y: float, current_gravity: float, time_scale: float = 1.0
+    system: PhysicsSystem,
+    ground_y: float,
+    current_gravity: float,
+    time_scale: float = 1.0,
 ) -> None:
-    """Performs vertical gravity accumulation, fling momentum, falling transitions, and landing."""
+    """Performs vertical gravity accumulation, fling momentum, falling transitions,
+    and landing.
+    """
     entity: Optional[BaseEntity] = system.entity
     if (
         entity is None or
@@ -299,7 +313,11 @@ def tick_gravity_and_collisions(
                 system.current_platform_rect = platform_rect
                 if not entity.mod_manager.can_fly:
                     _update_grounded_state(
-                        system, entity, now_grounded=True, is_bouncy=is_bouncy, is_dead=is_dead
+                        system,
+                        entity,
+                        now_grounded=True,
+                        is_bouncy=is_bouncy,
+                        is_dead=is_dead,
                     )
             return
 
@@ -320,8 +338,13 @@ def tick_gravity_and_collisions(
             entity._on_bounce()
 
         if abs(entity.velocity_x) > 1.5:
-            target_tilt: float = max(-20.0, min(20.0, entity.velocity_x * 0.85))
-            entity.sprite_rotation = (entity.sprite_rotation * 0.82) + (target_tilt * 0.18)
+            facing_sign: float = -1.0 if entity.facing_left else 1.0
+            target_tilt: float = max(
+                -20.0, min(20.0, entity.velocity_x * 0.85 * facing_sign)
+            )
+            entity.sprite_rotation = (
+                entity.sprite_rotation * 0.82
+            ) + (target_tilt * 0.18)
         elif abs(entity.sprite_rotation) > 0.01:
             entity.sprite_rotation *= 0.88 ** time_scale
             if abs(entity.sprite_rotation) < 0.5:
@@ -350,12 +373,18 @@ def tick_gravity_and_collisions(
                 hb_right: float = hb_left + hb.width()
                 if hb_right > bar.left() and hb_left < bar.right():
                     hb_bottom_offset: int = hb.y() + hb.height()
-                    bar_floor: float = float(bar.top()) + (hitbox_bottom_offset - hb_bottom_offset)
+                    bar_floor: float = float(bar.top()) + (
+                        hitbox_bottom_offset - hb_bottom_offset
+                    )
                     ground_y = min(ground_y, bar_floor)
 
     # Platform floor calculation (OS windows + solid-collision entities/structures)
-    win_ground_y, matched_win = find_candidate_platforms(entity, ground_y, current_gravity)
-    solid_ground_y, matched_solid = find_solid_platforms(entity, ground_y, current_gravity)
+    win_ground_y, matched_win = find_candidate_platforms(
+        entity, ground_y, current_gravity
+    )
+    solid_ground_y, matched_solid = find_solid_platforms(
+        entity, ground_y, current_gravity
+    )
     if matched_solid is not None and solid_ground_y < win_ground_y:
         effective_ground_y = solid_ground_y
         system.current_platform_rect = None
@@ -400,8 +429,13 @@ def tick_gravity_and_collisions(
                 abs(entity.sprite_rotation) > 0.01
             ):
                 if abs(entity.velocity_x) > 1.5:
-                    target_tilt: float = max(-20.0, min(20.0, entity.velocity_x * 0.85))
-                    entity.sprite_rotation = (entity.sprite_rotation * 0.82) + (target_tilt * 0.18)
+                    facing_sign: float = -1.0 if entity.facing_left else 1.0
+                    target_tilt: float = max(
+                        -20.0, min(20.0, entity.velocity_x * 0.85 * facing_sign)
+                    )
+                    entity.sprite_rotation = (
+                        entity.sprite_rotation * 0.82
+                    ) + (target_tilt * 0.18)
                 else:
                     entity.sprite_rotation *= 0.88 ** time_scale
                     if abs(entity.sprite_rotation) < 0.5:
@@ -419,7 +453,11 @@ def tick_gravity_and_collisions(
         if (bounced_h or bounced_c or bounced_f) and not is_dead:
             entity._on_bounce()
         _update_grounded_state(
-            system, entity, now_grounded=landed_grounded, is_bouncy=is_bouncy, is_dead=is_dead
+            system,
+            entity,
+            now_grounded=landed_grounded,
+            is_bouncy=is_bouncy,
+            is_dead=is_dead,
         )
     else:
         entity.velocity_y = 0.0
@@ -453,7 +491,9 @@ def _update_rolling_timer_and_state(
             entity.sprite_rotation = 0.0
             if had_rotation and entity.is_static and entity.anim_sys is not None:
                 entity.anim_sys.refresh_frame()
-            if entity.state in (EntityState.JUMPING, EntityState.FALLING, EntityState.ROLLING):
+            if entity.state in (
+                EntityState.JUMPING, EntityState.FALLING, EntityState.ROLLING
+            ):
                 _set_entity_state_safe(entity, EntityState.IDLE)
         return
 
@@ -471,7 +511,9 @@ def _update_rolling_timer_and_state(
         else:
             system.rolling_timer_ms = max(0.0, system.rolling_timer_ms - dt_ms)
     else:
-        if speed >= _ROLL_START_SPEED and (system.rolling_timer_ms > 0.0 or has_multiframe):
+        if speed >= _ROLL_START_SPEED and (
+            system.rolling_timer_ms > 0.0 or has_multiframe
+        ):
             system.rolling_timer_ms = max(system.rolling_timer_ms, _ROLL_TIMER_HOLD_MS)
         else:
             system.rolling_timer_ms = max(0.0, system.rolling_timer_ms - dt_ms)
@@ -496,7 +538,9 @@ def _update_rolling_timer_and_state(
         entity.sprite_rotation = 0.0
         if had_rotation and entity.is_static and entity.anim_sys is not None:
             entity.anim_sys.refresh_frame()
-        if entity.state in (EntityState.JUMPING, EntityState.FALLING, EntityState.ROLLING):
+        if entity.state in (
+            EntityState.JUMPING, EntityState.FALLING, EntityState.ROLLING
+        ):
             _set_entity_state_safe(entity, EntityState.IDLE)
 
 
@@ -508,7 +552,11 @@ def _landing_collision_check(
 ) -> tuple[float, bool, bool]:
     if new_y + hitbox_bottom_offset >= effective_ground_y:
         new_y = effective_ground_y - hitbox_bottom_offset
-        if bounciness > 0.0 and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED and not is_dead:
+        if (
+            bounciness > 0.0
+            and abs(entity.velocity_y) >= _MIN_BOUNCE_SPEED
+            and not is_dead
+        ):
             entity.velocity_y = -abs(entity.velocity_y) * bounciness
             entity.velocity_x *= (0.86 + 0.12 * slipperiness)
             return new_y, False, True
@@ -524,7 +572,9 @@ def _landing_collision_check(
                     _set_entity_state_safe(entity, EntityState.ROLLING)
             else:
                 entity.sprite_rotation = 0.0
-                if entity.state in (EntityState.JUMPING, EntityState.FALLING, EntityState.ROLLING):
+                if entity.state in (
+                    EntityState.JUMPING, EntityState.FALLING, EntityState.ROLLING
+                ):
                     _set_entity_state_safe(entity, EntityState.IDLE)
         return new_y, True, False
 

@@ -158,42 +158,14 @@ class IGraphicsItem(Protocol):
     def y(self) -> float: ...
 
 
-type TupleTextureDescriptor = tuple[str, *tuple[Any, ...]]
+from .protocol.particle.shapes import ProceduralShape
 
-type ResolvableTexture = Union[ITexture, str, TupleTextureDescriptor]
+type ResolvableTexture = Union[ITexture, str, ProceduralShape]
 """
-You can procedurally create textures by passing in either a tuple or a string.
-Refer to the explanations below:
-
-### Syntax
-
-**shape** : _str_\n
-    Choose between: "dot, square, ring, glow_circle, or glow."
-**radius** : _int_
-**size** : _int_
-**color** : _ColorType_\n
-    Can be of type `IColor`, `str`, or `Colors`.
-**core_color** : _ColorType_
-**outer_color** : _ColorType_
-
-### Formatting
-
-Passing a `tuple` will need the first member as the **shape**.
-You can omit the rest, which will have defaults.\n
-The following possible formats are (with **shape** filled in):\n
-**("dot", radius, color)**; defaults to `radius=6, color="white"`\n
-**("square", size, color)**; defaults to `size=10, color="white"`\n
-**("ring", radius, color)**; defaults to `radius=10, color="white"`\n
-**("glow_circle" or "glow", size, core_color, outer_color)**; defaults to\n
-`size=15, core_color="white", outer_color="transparent"`\n\n
-
-An alternative is a oneline string, that is colon-separated. Except, it must start
-with 'procedural:'.\n
-`"procedural:dot:radius:color"`\n
-`"procedural:square:shape:color"`\n
-`"procedural:ring:radius:color"`\n
-`"procedural:glow_circle:radius:core_color:outer_color"`\n
-`"procedural:glow:radius:core_color:outer_color"`\n
+Accepted texture types for particles and emitters:
+- `ITexture` (e.g. a prebuilt pixmap at runtime)
+- `str` (path to an existing image file on disk)
+- `ProceduralShape`: `DotShape`, `SquareShape`, `RingShape`, or `GlowCircleShape`
 """
 
 

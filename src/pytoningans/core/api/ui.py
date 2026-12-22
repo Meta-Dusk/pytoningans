@@ -9,6 +9,13 @@ from __future__ import annotations
 from enum import StrEnum, unique
 from typing import Any, Callable, Optional, Protocol, Sequence, runtime_checkable
 
+type OptionalVoidCallback = Optional[Callable[[], Any]]
+type OptionalBoolCallback = Optional[Callable[[bool], Any]]
+type OptionalIntCallback = Optional[Callable[[int], Any]]
+type OptionalStrCallback = Optional[Callable[[str], Any]]
+type OptionalFloatCallback = Optional[Callable[[float], Any]]
+type UIPanelBuilder = Callable[[IUIContainer], Any]
+
 
 @unique
 class HUDAnchor(StrEnum):
@@ -130,13 +137,14 @@ class IUIContainer(Protocol):
         bold: bool = False,
         color: Optional[str] = None,
         font_size: Optional[int] = None,
+        wrap: Optional[bool] = None,
     ) -> IUILabel:
         ...
 
     def add_button(
         self,
         text: str,
-        on_click: Optional[Callable[[], Any]] = None,
+        on_click: OptionalVoidCallback = None,
         *,
         variant: str = "default",
         tooltip: str = "",
@@ -147,7 +155,7 @@ class IUIContainer(Protocol):
         self,
         label: str,
         checked: bool = False,
-        on_change: Optional[Callable[[bool], Any]] = None,
+        on_change: OptionalBoolCallback = None,
         *,
         tooltip: str = "",
     ) -> IUICheckbox:
@@ -158,7 +166,7 @@ class IUIContainer(Protocol):
         min_val: int = 0,
         max_val: int = 100,
         value: int = 0,
-        on_change: Optional[Callable[[int], Any]] = None,
+        on_change: OptionalIntCallback = None,
         *,
         label: str = "",
     ) -> IUISlider:
@@ -177,7 +185,7 @@ class IUIContainer(Protocol):
         self,
         placeholder: str = "",
         value: str = "",
-        on_change: Optional[Callable[[str], Any]] = None,
+        on_change: OptionalStrCallback = None,
     ) -> IUITextInput:
         ...
 
@@ -189,7 +197,7 @@ class IUIContainer(Protocol):
         *,
         step: float = 1.0,
         decimals: int = 0,
-        on_change: Optional[Callable[[float], Any]] = None,
+        on_change: OptionalFloatCallback = None,
     ) -> IUINumberInput:
         ...
 
@@ -197,7 +205,7 @@ class IUIContainer(Protocol):
         self,
         options: Sequence[str],
         selected: Optional[str] = None,
-        on_change: Optional[Callable[[str], Any]] = None,
+        on_change: OptionalStrCallback = None,
     ) -> IUIDropdown:
         ...
 
@@ -236,7 +244,7 @@ class ICustomWindow(IUIContainer, Protocol):
     def resize_to(self, width: int, height: int) -> None:
         ...
 
-    def set_on_close(self, callback: Optional[Callable[[], Any]]) -> None:
+    def set_on_close(self, callback: OptionalVoidCallback) -> None:
         ...
 
 
@@ -279,7 +287,9 @@ class ICustomHUD(IUIContainer, Protocol):
 
 @runtime_checkable
 class IUIManager(Protocol):
-    """Manager exposed as `world.ui` for creating mod windows, HUDs, and settings panels."""
+    """Manager exposed as `world.ui` for creating mod windows, HUDs,
+    and settings panels.
+    """
 
     def create_window(
         self,
@@ -289,7 +299,7 @@ class IUIManager(Protocol):
         height: int = 240,
         always_on_top: bool = False,
         owner: Optional[Any] = None,
-        on_close: Optional[Callable[[], Any]] = None,
+        on_close: OptionalVoidCallback = None,
     ) -> ICustomWindow:
         ...
 
@@ -309,7 +319,7 @@ class IUIManager(Protocol):
         self,
         mod_id: str,
         title: str,
-        builder: Callable[[IUIContainer], Any],
+        builder: UIPanelBuilder,
         *,
         owner: Optional[Any] = None,
     ) -> None:

@@ -17,8 +17,12 @@ QMenu {{
 }}
 
 QMenu::item {{
-    padding: 6px 24px;
+    padding: 6px 20px 6px 32px;
     color: {p.menu_item_text};
+}}
+
+QMenu::icon {{
+    padding-left: 8px;
 }}
 
 QMenu::item:selected {{

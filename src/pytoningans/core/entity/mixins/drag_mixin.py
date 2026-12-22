@@ -5,11 +5,12 @@ from typing import TYPE_CHECKING, Optional, cast
 from PySide6.QtCore import Qt
 
 from .base_mixin import BaseEntityMixin
+from ..physics.helpers import get_compound_body_bounds
 from ...api import Pos2D
 from ...constants import EntityState, EntityType
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QPointF, QRectF, QPoint
+    from PySide6.QtCore import QPointF, QRectF, QPoint, QRect
     from PySide6.QtWidgets import (
         QGraphicsSceneMouseEvent, QGraphicsSceneContextMenuEvent
     )
@@ -32,7 +33,9 @@ _RECENCY_TAU_SEC: float = 0.035
 
 
 class EntityDragMixin(BaseEntityMixin):
-    """Encapsulates mouse dragging, positioning bounds clamping, and context menu events."""
+    """Encapsulates mouse dragging, positioning bounds clamping,
+    and context menu events.
+    """
 
     is_dragged: bool
     sprite_rotation: float
@@ -46,12 +49,14 @@ class EntityDragMixin(BaseEntityMixin):
     physics_sys: Optional[PhysicsSystem]
     _drag_samples: list[tuple[float, float, float]]
     _last_drag_move_time: float
+    _drag_grab_rel_y: float
     _setup_drag_done: bool = False
 
     def _setup_drag(self) -> None:
         self.is_dragged = False
         self._drag_samples = []
         self._last_drag_move_time = 0.0
+        self._drag_grab_rel_y = -1.0
         self._setup_drag_done = True
 
     def mousePressEvent(self, event: QGraphicsSceneMouseEvent) -> None:
@@ -76,6 +81,17 @@ class EntityDragMixin(BaseEntityMixin):
                 living_entity.release_cursor()
             self.is_dragged = True
             entity.bring_to_front()
+            hb: QRect = get_compound_body_bounds(entity)
+            if hb.isNull() or hb.height() <= 0:
+                rect: QRectF = entity.boundingRect()
+                center_y: float = float(rect.y()) + float(rect.height()) * 0.5
+                half_h: float = max(1.0, float(rect.height()) * 0.5)
+            else:
+                center_y = float(hb.y()) + float(hb.height()) * 0.5
+                half_h = max(1.0, float(hb.height()) * 0.5)
+            self._drag_grab_rel_y = max(
+                -1.0, min(1.0, (float(event.pos().y()) - center_y) / half_h)
+            )
             if self.physics_sys is not None:
                 self.physics_sys.rolling_timer_ms = 0.0
                 if self.physics_sys.is_climbing:
@@ -223,9 +239,11 @@ class EntityDragMixin(BaseEntityMixin):
         )
         if rotate_on_drag and max_tilt > 0.0:
             vx_tick, _ = self._compute_drag_velocity(for_release=False)
+            facing_sign: float = -1.0 if entity.facing_left else 1.0
+            lever: float = -self._drag_grab_rel_y
             target_tilt: float = max(
                 -max_tilt,
-                min(max_tilt, vx_tick * 1.15),
+                min(max_tilt, vx_tick * 1.15 * lever * facing_sign),
             )
             self.sprite_rotation = (self.sprite_rotation * 0.6) + (target_tilt * 0.4)
         else:
@@ -272,7 +290,9 @@ class EntityDragMixin(BaseEntityMixin):
                 self.mod_manager.entity_type == EntityType.ENTITY
             )
             is_dead: bool = getattr(entity, "is_dead", False)
-            can_fly: bool = self.mod_manager.can_fly if self.mod_manager is not None else False
+            can_fly: bool = (
+                self.mod_manager.can_fly if self.mod_manager is not None else False
+            )
 
             self.locks.physics = self.is_physics_enabled
             if not self.is_physics_enabled:
@@ -325,7 +345,8 @@ class EntityDragMixin(BaseEntityMixin):
             if self.anim_sys is not None:
                 self.anim_sys.refresh_frame()
             return
-        if (time.perf_counter() - self._last_drag_move_time) < _DRAG_TILT_SETTLE_DELAY_SEC:
+        elapsed_since_move: float = time.perf_counter() - self._last_drag_move_time
+        if elapsed_since_move < _DRAG_TILT_SETTLE_DELAY_SEC:
             return
         self.sprite_rotation *= _DRAG_TILT_DECAY_PER_TICK ** max(0.0, dt / 16.0)
         if abs(self.sprite_rotation) < _DRAG_TILT_SNAP_EPS:
@@ -334,7 +355,9 @@ class EntityDragMixin(BaseEntityMixin):
             self.anim_sys.refresh_frame()
 
     def on_moved(self) -> None:
-        """Hook for subclasses to update attached items (like speech bubbles) when dragged."""
+        """Hook for subclasses to update attached items (like speech bubbles)
+        when dragged.
+        """
         entity: BaseEntity = self._entity()
         if not entity._is_living_entity: return
         

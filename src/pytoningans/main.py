@@ -1,28 +1,7 @@
 from __future__ import annotations
 
-import sys, signal, os, traceback
+import sys, signal, os
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
-
-if TYPE_CHECKING:
-    from types import TracebackType
-
-
-def log_uncaught_exceptions(
-    exc_type: type[BaseException],
-    exc_value: BaseException,
-    exc_traceback: Optional[TracebackType]
-) -> None:
-    if issubclass(exc_type, KeyboardInterrupt):
-        sys.__excepthook__(exc_type, exc_value, exc_traceback)
-        return
-    log_path: Path = Path(sys.executable).parent / "startup_crash.log"
-    with open(log_path, "w", encoding="utf-8") as f:
-        f.write("=== UNHANDLED CRASH LOG ===\n")
-        traceback.print_exception(exc_type, exc_value, exc_traceback, file=f)
-
-
-sys.excepthook = log_uncaught_exceptions
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QFontDatabase, QFont
@@ -30,14 +9,37 @@ from PySide6.QtCore import Qt
 
 from pytoningans.core.constants import APP_CONFIG, EntityType
 from pytoningans.core.discord_rpc import DiscordRPCManager
+from pytoningans.core.logging import LogLevel, LogManager, install_logging
 from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
+from pytoningans.ui.focus_nav import install_global_focus_nav_filter
+from pytoningans.ui.loading_screen import StartupLoadingScreen
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.tray_menu import AppTray
 from pytoningans.ui.theme import apply_theme, get_main_icon
 from pytoningans.ui.tool_tip import install_global_tooltip_filter
-from pytoningans.utils import get_mods_directory, get_asset_path, StrictClickWheelFilter
+from pytoningans.utils import (
+    StrictClickWheelFilter,
+    get_asset_path,
+    get_mods_directory,
+    handle_post_exit_restart,
+)
+
+
+def _close_open_windows(menu: MainMenu) -> None:
+    """Closes any open child dialogs and the main control panel window."""
+    for child in (
+        menu.hub_window,
+        menu.browser_dialog,
+        menu.mod_settings_dialog,
+        menu.settings_dialog,
+        menu.console_dialog,
+        menu.notifications_dialog,
+    ):
+        if child is not None:
+            child.close()
+    menu.close()
 
 
 def main() -> None:
@@ -50,11 +52,32 @@ def main() -> None:
     
     app: QApplication = QApplication(sys.argv)
     install_global_tooltip_filter(app)
+    install_global_focus_nav_filter(app)
     
     app.installEventFilter(StrictClickWheelFilter(app))
     
     app.setApplicationName(APP_CONFIG.name)
     app.setQuitOnLastWindowClosed(False)
+
+    settings_manager: SettingsManager = SettingsManager.get()
+    log_manager: LogManager = install_logging(
+        enable_file_logging=settings_manager.settings.enable_file_logging,
+        max_log_files=settings_manager.settings.max_log_files,
+    )
+
+    def _sync_log_settings() -> None:
+        log_manager.set_file_logging_enabled(
+            settings_manager.settings.enable_file_logging
+        )
+        log_manager.set_max_log_files(settings_manager.settings.max_log_files)
+
+    settings_manager.settings_changed.connect(_sync_log_settings)
+    app.aboutToQuit.connect(log_manager.shutdown)
+    log_manager.log(
+        LogLevel.SYSTEM,
+        f"Starting {APP_CONFIG.name}...",
+    )
+
     apply_theme("dark")
     app.setWindowIcon(get_main_icon())
     
@@ -75,38 +98,65 @@ def main() -> None:
         
         app.setFont(default_font)
     
-    # Initialize Mod Manager
-    mods_dir: Path = get_mods_directory()
-    mod_manager: ModManager = ModManager(mods_dir.as_posix())
-    
-    available_mods: dict[str, tuple[str, str]] = mod_manager.get_available_mods_with_type()
-    if available_mods:
-        # Prefer loading an entity mod on launch if available; fallback to the first entry
-        initial_mod: str = next(
-            (
-                folder for folder,
-                (_, entity_type) in available_mods.items()
-                if entity_type == EntityType.ENTITY
-            ),
-            next(iter(available_mods))
-        )
-        mod_manager.load_mod(initial_mod)
-        
-    # Initialize optional Discord Rich Presence (offline-first: only connects if enabled)
-    discord_rpc: DiscordRPCManager = DiscordRPCManager.get()
-    SettingsManager.get().settings_changed.connect(discord_rpc.sync_with_settings)
-    app.aboutToQuit.connect(discord_rpc.shutdown)
-    discord_rpc.sync_with_settings()
+    loading: StartupLoadingScreen = StartupLoadingScreen()
+    loading.show()
+    try:
+        # Initialize Mod Manager
+        mods_dir: Path = get_mods_directory()
+        loading.set_progress(10, "Initializing mod workspace...", str(mods_dir))
+        mod_manager: ModManager = ModManager(mods_dir.as_posix())
 
-    # Initialize UI
-    entity_manager: EntityManager = EntityManager(mod_manager)
-    menu: MainMenu = MainMenu(entity_manager)
+        def _on_mod_progress(idx: int, total: int, label: str) -> None:
+            pct: int = 20 + int((idx / max(1, total)) * 55)
+            loading.set_progress(
+                pct,
+                "Loading mods and modpacks...",
+                f"{label} ({idx}/{total})",
+            )
+
+        enabled_entries = mod_manager.get_detailed_mod_list(
+            on_progress=_on_mod_progress
+        )
+        if enabled_entries:
+            initial_entry = next(
+                (e for e in enabled_entries if e.entity_type == EntityType.ENTITY),
+                enabled_entries[0],
+            )
+            loading.set_progress(
+                80,
+                "Loading initial mod...",
+                initial_entry.display_name,
+            )
+            mod_manager.load_mod(initial_entry.mod_id)
+
+        # Initialize optional Discord Rich Presence (offline-first)
+        loading.set_progress(90, "Preparing desktop worlds and UI...")
+        discord_rpc: DiscordRPCManager = DiscordRPCManager.get()
+        SettingsManager.get().settings_changed.connect(
+            discord_rpc.sync_with_settings
+        )
+        app.aboutToQuit.connect(discord_rpc.shutdown)
+        discord_rpc.sync_with_settings()
+
+        # Initialize UI
+        entity_manager: EntityManager = EntityManager(mod_manager)
+        menu: MainMenu = MainMenu(entity_manager)
+        tray: AppTray = AppTray(menu)
+        loading.set_progress(100, "Ready!")
+    finally:
+        loading.finish()
+
     menu.show()
-    
-    tray: AppTray = AppTray(menu)
     tray.show()
-    
-    sys.exit(app.exec())
+
+    exit_code: int = app.exec()
+    tray.hide()
+    _close_open_windows(menu)
+    entity_manager.shutdown()
+    discord_rpc.shutdown()
+    log_manager.shutdown()
+    final_code: int = handle_post_exit_restart(exit_code)
+    sys.exit(final_code)
 
 if __name__ == '__main__':
     main()

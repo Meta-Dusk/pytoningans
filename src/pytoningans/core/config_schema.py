@@ -82,6 +82,7 @@ class ModConfig:
     rows: int = len(EntityState)
     scale: float = 1.0
     smooth_scaling: bool = False
+    behavior_script: str = ""
     behavior: BehaviorConfig = field(default_factory=BehaviorConfig)
     animations: dict[str, AnimationMeta] = field(
         default_factory=lambda: {

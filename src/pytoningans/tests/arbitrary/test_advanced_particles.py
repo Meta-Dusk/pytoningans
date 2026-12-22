@@ -15,9 +15,15 @@ from pytoningans.core.window_tracker import WindowTracker
 from pytoningans.core.particle import (
     ParticleManager, ParticlePresets, ParticleEmitterConfig, ParticleConfig
 )
-from pytoningans.core.particle.types import TupleTextureDescriptor
 from pytoningans.core.particle import ProceduralGraphics as pg
-from pytoningans.core.api import Pos2D
+from pytoningans.core.api import (
+    DotShape,
+    GlowCircleShape,
+    Pos2D,
+    ProceduralShape,
+    RingShape,
+    SquareShape,
+)
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QByteArray, QRect
@@ -221,7 +227,9 @@ class WorldOverlay(QMainWindow):
             )
 
             self.particle_manager.spawn_projectile(
-                pixmap=("glow_circle", 6, "cyan", "transparent"),
+                pixmap=GlowCircleShape(
+                    radius=6, core_color="cyan", outer_color="transparent"
+                ),
                 pos=Pos2D(origin.x(), origin.y()),
                 velocity=Pos2D(vx, vy),
                 config=config
@@ -306,11 +314,11 @@ class WorldOverlay(QMainWindow):
         (dots, squares, rings, glow circles) at screen center.
         """
         center = Pos2D(self.screen_geom.width() / 2.0, self.screen_geom.height() / 2.0)
-        shapes: list[TupleTextureDescriptor] = [
-            ("dot", 8, "yellow"),
-            ("square", 14, "magenta"),
-            ("ring", 12, 3, "springgreen"),
-            ("glow_circle", 16, "orange", "transparent"),
+        shapes: list[ProceduralShape] = [
+            DotShape(8, "yellow"),
+            SquareShape(14, "magenta"),
+            RingShape(radius=12, thickness=3, color="springgreen"),
+            GlowCircleShape(radius=16, core_color="orange", outer_color="transparent"),
         ]
 
         for shape in shapes:
@@ -338,7 +346,7 @@ class WorldOverlay(QMainWindow):
     def spawn_radial_explosion(self) -> None:
         center = Pos2D(self.screen_geom.width() / 2.0, self.screen_geom.height() / 2.0)
         generated_pixmap: QPixmap = pg.resolve_texture(
-            ("glow_circle", 10, "red", "yellow")
+            GlowCircleShape(radius=10, core_color="red", outer_color="yellow")
         )
         ParticlePresets.explode(
             manager=self.particle_manager,

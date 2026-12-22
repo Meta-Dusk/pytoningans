@@ -52,7 +52,25 @@ def get_settings_path() -> Path:
     app_dir.mkdir(parents=True, exist_ok=True)
     return app_dir / "settings.json"
 
-_DEFAULT_APP_VERSION: str = "0.10.0"
+def get_logs_directory() -> Path:
+    """Safely resolves and creates Documents/PyToNingans/logs."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    )
+    logs_dir: Path = docs_path / APP_CONFIG.name / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    return logs_dir
+
+def get_thumbnail_cache_directory() -> Path:
+    """Safely resolves and creates Documents/PyToNingans/cache/thumbnails."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    )
+    cache_dir: Path = docs_path / APP_CONFIG.name / "cache" / "thumbnails"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir
+
+_DEFAULT_APP_VERSION: str = "0.11.0"
 _CACHED_APP_VERSION: Optional[str] = None
 
 def get_app_version() -> str:

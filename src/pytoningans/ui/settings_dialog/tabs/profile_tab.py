@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
@@ -24,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from ...mod_browser.auth import AuthManager
 from ...mod_browser.components.auth_dialog import AuthDialog
-from ...theme import IconLabel, UiIcon, apply_button_icon
+from ...theme import IconLabel, UiIcon, apply_button_icon, get_active_palette
 from pytoningans.utils import (
     AvatarLabel,
     get_avatar_cache_dir,
@@ -45,12 +46,15 @@ class ProfileTab(BaseSettingsTab):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self._alive: bool = True
         self._setup_ui()
         self._auth_state_connection = AuthManager.get().auth_state_changed.connect(
             self._on_auth_state_changed
         )
 
     def _on_auth_state_changed(self, _user: Optional[UserProfile]) -> None:
+        if not self._alive or not isValid(self):
+            return
         self.update_profile_status_ui()
 
     def _setup_ui(self) -> None:
@@ -68,14 +72,15 @@ class ProfileTab(BaseSettingsTab):
         profile_layout.addWidget(create_separator())
 
         # Account Status Badge Card with Circular Avatar
+        p = get_active_palette()
         self.profile_status_card = QFrame()
         self.profile_status_card.setFrameShape(QFrame.Shape.StyledPanel)
-        self.profile_status_card.setStyleSheet("""
-            QFrame {
-                background-color: rgba(30, 30, 46, 0.6);
-                border: 1px solid #45475a;
+        self.profile_status_card.setStyleSheet(f"""
+            QFrame {{
+                background-color: {p.action_row_bg};
+                border: 1px solid {p.action_row_border};
                 border-radius: 6px;
-            }
+            }}
         """)
         card_layout = QHBoxLayout(self.profile_status_card)
         card_layout.setContentsMargins(12, 10, 12, 10)
@@ -92,7 +97,9 @@ class ProfileTab(BaseSettingsTab):
         name_badge_layout = QHBoxLayout()
         name_badge_layout.setSpacing(6)
         self.profile_name_title = QLabel("Creator: Modder")
-        self.profile_name_title.setStyleSheet("font-size: 13px; font-weight: bold; color: #cdd6f4;")
+        self.profile_name_title.setStyleSheet(
+            f"font-size: 13px; font-weight: bold; color: {p.text_base};"
+        )
         name_badge_layout.addWidget(self.profile_name_title)
 
         self.badges_layout = QHBoxLayout()
@@ -102,7 +109,9 @@ class ProfileTab(BaseSettingsTab):
         status_text_layout.addLayout(name_badge_layout)
 
         self.profile_account_status = QLabel("Offline Local Profile (No Cloud Sync)")
-        self.profile_account_status.setStyleSheet("font-size: 11px; color: #a6adc8;")
+        self.profile_account_status.setStyleSheet(
+            f"font-size: 11px; color: {p.helper_text};"
+        )
         status_text_layout.addWidget(self.profile_account_status)
 
         # Avatar picture action buttons
@@ -115,7 +124,9 @@ class ProfileTab(BaseSettingsTab):
         avatar_btn_row.addWidget(self.change_avatar_btn)
 
         self.reset_avatar_btn = QPushButton("Reset Picture")
-        self.reset_avatar_btn.setStyleSheet("padding: 2px 8px; font-size: 10px; color: #a6adc8;")
+        self.reset_avatar_btn.setStyleSheet(
+            f"padding: 2px 8px; font-size: 10px; color: {p.helper_text};"
+        )
         self.reset_avatar_btn.clicked.connect(self._on_reset_avatar_clicked)
         avatar_btn_row.addWidget(self.reset_avatar_btn)
         avatar_btn_row.addStretch()
@@ -136,13 +147,13 @@ class ProfileTab(BaseSettingsTab):
         profile_layout.addWidget(conn_header)
 
         self.conn_card = QFrame()
-        self.conn_card.setStyleSheet("""
-            QFrame {
-                background-color: rgba(24, 24, 37, 0.5);
-                border: 1px solid #313244;
+        self.conn_card.setStyleSheet(f"""
+            QFrame {{
+                background-color: {p.action_row_bg};
+                border: 1px solid {p.action_row_border};
                 border-radius: 6px;
                 padding: 4px;
-            }
+            }}
         """)
         conn_layout = QVBoxLayout(self.conn_card)
         conn_layout.setContentsMargins(10, 8, 10, 8)
@@ -155,11 +166,13 @@ class ProfileTab(BaseSettingsTab):
         gh_icon_lbl.setPixmap(get_github_icon().pixmap(18, 18))
         gh_row.addWidget(gh_icon_lbl)
         gh_title = QLabel("GitHub Account:")
-        gh_title.setStyleSheet("font-weight: bold; font-size: 12px; color: #cdd6f4; min-width: 105px;")
+        gh_title.setStyleSheet(
+            f"font-weight: bold; font-size: 12px; color: {p.text_base}; min-width: 105px;"
+        )
         gh_row.addWidget(gh_title)
 
         self.gh_status_lbl = QLabel("Not connected")
-        self.gh_status_lbl.setStyleSheet("font-size: 11px; color: #a6adc8;")
+        self.gh_status_lbl.setStyleSheet(f"font-size: 11px; color: {p.helper_text};")
         gh_row.addWidget(self.gh_status_lbl, stretch=1)
 
         self.gh_action_btn = QPushButton("Connect GitHub")
@@ -170,7 +183,7 @@ class ProfileTab(BaseSettingsTab):
 
         line_sep = QFrame()
         line_sep.setFrameShape(QFrame.Shape.HLine)
-        line_sep.setStyleSheet("background-color: #313244; max-height: 1px;")
+        line_sep.setStyleSheet(f"background-color: {p.menu_separator}; max-height: 1px;")
         conn_layout.addWidget(line_sep)
 
         # Google row
@@ -180,11 +193,13 @@ class ProfileTab(BaseSettingsTab):
         google_icon_lbl.setPixmap(get_google_icon().pixmap(18, 18))
         google_row.addWidget(google_icon_lbl)
         google_title = QLabel("Google Account:")
-        google_title.setStyleSheet("font-weight: bold; font-size: 12px; color: #cdd6f4; min-width: 105px;")
+        google_title.setStyleSheet(
+            f"font-weight: bold; font-size: 12px; color: {p.text_base}; min-width: 105px;"
+        )
         google_row.addWidget(google_title)
 
         self.google_status_lbl = QLabel("Not connected")
-        self.google_status_lbl.setStyleSheet("font-size: 11px; color: #a6adc8;")
+        self.google_status_lbl.setStyleSheet(f"font-size: 11px; color: {p.helper_text};")
         google_row.addWidget(self.google_status_lbl, stretch=1)
 
         self.google_action_btn = QPushButton("Connect Google")
@@ -239,6 +254,7 @@ class ProfileTab(BaseSettingsTab):
         self._is_loading = False
 
     def cleanup(self) -> None:
+        self._alive = False
         try:
             AuthManager.get().auth_state_changed.disconnect(self._auth_state_connection)
         except (TypeError, RuntimeError):
@@ -307,11 +323,12 @@ class ProfileTab(BaseSettingsTab):
             self.badges_layout.addWidget(verified_badge)
         elif "Offline Creator" in badges or not auth.is_authenticated:
             self.avatar_lbl.set_border_color("#89b4fa")
+            p = get_active_palette()
             off_badge = IconLabel(
                 "Offline Creator",
                 icon_name=UiIcon.DOT,
                 icon_size=9,
-                icon_color="#a6adc8",
+                icon_color=p.helper_text,
                 spacing=4,
             )
             off_badge.setStyleSheet("""
@@ -322,7 +339,7 @@ class ProfileTab(BaseSettingsTab):
                     padding: 2px 6px;
                 }
             """)
-            off_badge.set_text_style("color: #a6adc8; font-size: 10px;")
+            off_badge.set_text_style(f"color: {p.helper_text}; font-size: 10px;")
             self.badges_layout.addWidget(off_badge)
         self.badges_layout.addStretch()
 
@@ -344,7 +361,9 @@ class ProfileTab(BaseSettingsTab):
             self.auth_action_btn.setText("Connect Cloud")
         else:
             self.profile_account_status.setText("Offline Local Profile (No Cloud Sync)")
-            self.profile_account_status.setStyleSheet("font-size: 11px; color: #a6adc8;")
+            self.profile_account_status.setStyleSheet(
+                f"font-size: 11px; color: {get_active_palette().helper_text};"
+            )
             self.auth_action_btn.setText("Connect Cloud")
 
         # Update Connected Services Card
@@ -363,7 +382,9 @@ class ProfileTab(BaseSettingsTab):
             self.gh_status_lbl.setText(
                 f"Connected as <b>{gh_display}</b> <span style='color: #a6e3a1;'>[Verified]</span>"
             )
-            self.gh_status_lbl.setStyleSheet("font-size: 11px; color: #cdd6f4;")
+            self.gh_status_lbl.setStyleSheet(
+                f"font-size: 11px; color: {get_active_palette().text_base};"
+            )
             self.gh_action_btn.setText("View GitHub Profile")
             apply_button_icon(self.gh_action_btn, UiIcon.EXTERNAL_LINK, size=12)
             self.gh_action_btn.setToolTip(f"Open https://github.com/{gh_user or ''} in default browser")
@@ -386,7 +407,9 @@ class ProfileTab(BaseSettingsTab):
             self.google_status_lbl.setText(
                 f"Connected ({g_disp}) <span style='color: #a6e3a1;'>[Google Verified]</span>"
             )
-            self.google_status_lbl.setStyleSheet("font-size: 11px; color: #cdd6f4;")
+            self.google_status_lbl.setStyleSheet(
+                f"font-size: 11px; color: {get_active_palette().text_base};"
+            )
             self.google_action_btn.setText("Connected")
             apply_button_icon(self.google_action_btn, UiIcon.CHECK, size=12, color="#10b981")
             self.google_action_btn.setEnabled(False)

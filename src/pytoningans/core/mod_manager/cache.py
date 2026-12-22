@@ -15,13 +15,18 @@ shared_sheets: dict[str, QPixmap] = {}
 
 
 def clear_shared_cache() -> None:
-    """Flushes all extracted master frames and sprite sheets from memory."""
+    """Flushes all extracted master frames, sprite sheets, and mod modules."""
+    from .behavior_loader import unload_mod_behavior_modules
+
     shared_frame_cache.clear()
     shared_sheets.clear()
+    unload_mod_behavior_modules()
 
 
 def clear_mod_cache(mod_folder: str) -> None:
-    """Flushes cached sprite sheets and sliced frames for a specific mod folder."""
+    """Flushes cached sprite sheets, frames, and behavior modules for a mod."""
+    from .behavior_loader import unload_mod_behavior_modules
+
     if mod_folder in shared_sheets:
         del shared_sheets[mod_folder]
     keys_to_remove: list[CacheKey] = [
@@ -29,4 +34,5 @@ def clear_mod_cache(mod_folder: str) -> None:
     ]
     for key in keys_to_remove:
         del shared_frame_cache[key]
+    unload_mod_behavior_modules(mod_folder)
 

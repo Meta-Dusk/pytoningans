@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import json
 from enum import StrEnum, unique
-from dataclasses import dataclass, asdict
+from dataclasses import dataclass, asdict, field
 from pathlib import Path
 from typing import Optional, Any
 
@@ -39,6 +39,8 @@ class AppSettings:
     avoid_window_spawn: bool = True
     spawn_area_mode: str = "screen"
     enable_debug_mode: bool = False
+    enable_file_logging: bool = True
+    max_log_files: int = 10
     show_fps: bool = False
     mod_catalog_sort_by: str = "name"
     mod_catalog_sort_ascending: bool = True
@@ -49,6 +51,8 @@ class AppSettings:
     online_mode: bool = False
     enable_discord_rpc: bool = False
     discord_client_id: str = ""
+    disabled_mods: list[str] = field(default_factory=list)
+    disabled_packs: list[str] = field(default_factory=list)
 
 
 class SettingsManager(QObject):
@@ -68,39 +72,43 @@ class SettingsManager(QObject):
 
     def load(self) -> None:
         path: Path = get_settings_path()
-        if path.exists():
-            try:
-                data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-                self.settings = AppSettings(
-                    health_bar_mode=data.get("health_bar_mode", HealthBarMode.ON_DAMAGE),
-                    show_damage_numbers=data.get("show_damage_numbers", True),
-                    show_health_numbers=data.get("show_health_numbers", True),
-                    enable_health_shake=data.get("enable_health_shake", True),
-                    particles_in_front_of_ui=data.get("particles_in_front_of_ui", False),
-                    auto_hide_delay_ms=data.get("auto_hide_delay_ms", 3000),
-                    enable_window_physics=data.get("enable_window_physics", True),
-                    window_collision_mode=data.get(
-                        "window_collision_mode", WindowCollisionMode.ACCURATE
-                    ),
-                    enable_taskbar_physics=data.get("enable_taskbar_physics", True),
-                    avoid_window_spawn=data.get("avoid_window_spawn", True),
-                    spawn_area_mode=data.get("spawn_area_mode", "screen"),
-                    enable_debug_mode=data.get("enable_debug_mode", False),
-                    show_fps=data.get("show_fps", False),
-                    mod_catalog_sort_by=data.get("mod_catalog_sort_by", "name"),
-                    mod_catalog_sort_ascending=data.get("mod_catalog_sort_ascending", True),
-                    mod_catalog_view_mode=data.get("mod_catalog_view_mode", "flat"),
-                    creator_name=data.get("creator_name", "Modder"),
-                    creator_bio=data.get("creator_bio", ""),
-                    creator_avatar_path=data.get("creator_avatar_path", ""),
-                    online_mode=data.get("online_mode", False),
-                    enable_discord_rpc=data.get("enable_discord_rpc", False),
-                    discord_client_id=data.get("discord_client_id", ""),
-                )
-            except Exception as e:
-                print(f"Warning: Failed to load settings from {path}: {e}")
-                self.settings = AppSettings()
-        else:
+        if not path.exists():
+            self.settings = AppSettings()
+            return
+        try:
+            data: dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+            self.settings = AppSettings(
+                health_bar_mode=data.get("health_bar_mode", HealthBarMode.ON_DAMAGE),
+                show_damage_numbers=data.get("show_damage_numbers", True),
+                show_health_numbers=data.get("show_health_numbers", True),
+                enable_health_shake=data.get("enable_health_shake", True),
+                particles_in_front_of_ui=data.get("particles_in_front_of_ui", False),
+                auto_hide_delay_ms=data.get("auto_hide_delay_ms", 3000),
+                enable_window_physics=data.get("enable_window_physics", True),
+                window_collision_mode=data.get(
+                    "window_collision_mode", WindowCollisionMode.ACCURATE
+                ),
+                enable_taskbar_physics=data.get("enable_taskbar_physics", True),
+                avoid_window_spawn=data.get("avoid_window_spawn", True),
+                spawn_area_mode=data.get("spawn_area_mode", "screen"),
+                enable_debug_mode=data.get("enable_debug_mode", False),
+                enable_file_logging=data.get("enable_file_logging", True),
+                max_log_files=self._clamp_max_log_files(data.get("max_log_files", 10)),
+                show_fps=data.get("show_fps", False),
+                mod_catalog_sort_by=data.get("mod_catalog_sort_by", "name"),
+                mod_catalog_sort_ascending=data.get("mod_catalog_sort_ascending", True),
+                mod_catalog_view_mode=data.get("mod_catalog_view_mode", "flat"),
+                creator_name=data.get("creator_name", "Modder"),
+                creator_bio=data.get("creator_bio", ""),
+                creator_avatar_path=data.get("creator_avatar_path", ""),
+                online_mode=data.get("online_mode", False),
+                enable_discord_rpc=data.get("enable_discord_rpc", False),
+                discord_client_id=data.get("discord_client_id", ""),
+                disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
+                disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
+            )
+        except Exception as e:
+            print(f"Warning: Failed to load settings from {path}: {e}")
             self.settings = AppSettings()
 
     def save(self) -> None:
@@ -109,6 +117,72 @@ class SettingsManager(QObject):
             path.write_text(json.dumps(asdict(self.settings), indent=2), encoding="utf-8")
         except Exception as e:
             print(f"Warning: Failed to save settings to {path}: {e}")
+
+    @staticmethod
+    def _clamp_max_log_files(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 10
+        return max(1, min(100, value))
+
+    @staticmethod
+    def _normalize_id_list(raw: Any) -> list[str]:
+        if not isinstance(raw, list):
+            return []
+        return sorted({
+            str(item).strip()
+            for item in raw
+            if isinstance(item, str) and item.strip()
+        })
+
+    def is_pack_disabled(self, pack_id: str) -> bool:
+        """Returns True if `pack_id` is marked disabled in settings."""
+        return pack_id in self.settings.disabled_packs
+
+    def is_mod_disabled(
+        self, mod_id: str, pack_id: Optional[str] = None
+    ) -> bool:
+        """Returns True if `mod_id` or its owning `pack_id` is disabled."""
+        if mod_id in self.settings.disabled_mods:
+            return True
+        if pack_id and pack_id in self.settings.disabled_packs:
+            return True
+        return False
+
+    def set_pack_disabled(self, pack_id: str, disabled: bool) -> bool:
+        """Enables or disables a modpack by ID, persisting immediately."""
+        cleaned: str = pack_id.strip()
+        if not cleaned:
+            return False
+        current: set[str] = set(self.settings.disabled_packs)
+        if disabled:
+            if cleaned in current:
+                return False
+            current.add(cleaned)
+        else:
+            if cleaned not in current:
+                return False
+            current.remove(cleaned)
+        self.update_settings(disabled_packs=sorted(current))
+        return True
+
+    def set_mod_disabled(self, mod_id: str, disabled: bool) -> bool:
+        """Enables or disables a standalone or sub-mod by ID."""
+        cleaned: str = mod_id.strip()
+        if not cleaned:
+            return False
+        current: set[str] = set(self.settings.disabled_mods)
+        if disabled:
+            if cleaned in current:
+                return False
+            current.add(cleaned)
+        else:
+            if cleaned not in current:
+                return False
+            current.remove(cleaned)
+        self.update_settings(disabled_mods=sorted(current))
+        return True
 
     def update_settings(
         self,
@@ -124,6 +198,8 @@ class SettingsManager(QObject):
         avoid_window_spawn: Optional[bool] = None,
         spawn_area_mode: Optional[str] = None,
         enable_debug_mode: Optional[bool] = None,
+        enable_file_logging: Optional[bool] = None,
+        max_log_files: Optional[int] = None,
         show_fps: Optional[bool] = None,
         mod_catalog_sort_by: Optional[str] = None,
         mod_catalog_sort_ascending: Optional[bool] = None,
@@ -134,18 +210,32 @@ class SettingsManager(QObject):
         online_mode: Optional[bool] = None,
         enable_discord_rpc: Optional[bool] = None,
         discord_client_id: Optional[str] = None,
+        disabled_mods: Optional[list[str]] = None,
+        disabled_packs: Optional[list[str]] = None,
     ) -> None:
         changed: bool = False
-        if health_bar_mode is not None and self.settings.health_bar_mode != health_bar_mode:
+        if (
+            health_bar_mode is not None and
+            self.settings.health_bar_mode != health_bar_mode
+        ):
             self.settings.health_bar_mode = health_bar_mode
             changed = True
-        if show_damage_numbers is not None and self.settings.show_damage_numbers != show_damage_numbers:
+        if (
+            show_damage_numbers is not None and
+            self.settings.show_damage_numbers != show_damage_numbers
+        ):
             self.settings.show_damage_numbers = show_damage_numbers
             changed = True
-        if show_health_numbers is not None and self.settings.show_health_numbers != show_health_numbers:
+        if (
+            show_health_numbers is not None and
+            self.settings.show_health_numbers != show_health_numbers
+        ):
             self.settings.show_health_numbers = show_health_numbers
             changed = True
-        if enable_health_shake is not None and self.settings.enable_health_shake != enable_health_shake:
+        if (
+            enable_health_shake is not None and
+            self.settings.enable_health_shake != enable_health_shake
+        ):
             self.settings.enable_health_shake = enable_health_shake
             changed = True
         if (
@@ -154,10 +244,16 @@ class SettingsManager(QObject):
         ):
             self.settings.particles_in_front_of_ui = particles_in_front_of_ui
             changed = True
-        if auto_hide_delay_ms is not None and self.settings.auto_hide_delay_ms != auto_hide_delay_ms:
+        if (
+            auto_hide_delay_ms is not None and
+            self.settings.auto_hide_delay_ms != auto_hide_delay_ms
+        ):
             self.settings.auto_hide_delay_ms = auto_hide_delay_ms
             changed = True
-        if enable_window_physics is not None and self.settings.enable_window_physics != enable_window_physics:
+        if (
+            enable_window_physics is not None and
+            self.settings.enable_window_physics != enable_window_physics
+        ):
             self.settings.enable_window_physics = enable_window_physics
             changed = True
         if (
@@ -172,15 +268,35 @@ class SettingsManager(QObject):
         ):
             self.settings.enable_taskbar_physics = enable_taskbar_physics
             changed = True
-        if avoid_window_spawn is not None and self.settings.avoid_window_spawn != avoid_window_spawn:
+        if (
+            avoid_window_spawn is not None and
+            self.settings.avoid_window_spawn != avoid_window_spawn
+        ):
             self.settings.avoid_window_spawn = avoid_window_spawn
             changed = True
-        if spawn_area_mode is not None and self.settings.spawn_area_mode != spawn_area_mode:
+        if (
+            spawn_area_mode is not None and
+            self.settings.spawn_area_mode != spawn_area_mode
+        ):
             self.settings.spawn_area_mode = spawn_area_mode
             changed = True
-        if enable_debug_mode is not None and self.settings.enable_debug_mode != enable_debug_mode:
+        if (
+            enable_debug_mode is not None and
+            self.settings.enable_debug_mode != enable_debug_mode
+        ):
             self.settings.enable_debug_mode = enable_debug_mode
             changed = True
+        if (
+            enable_file_logging is not None and
+            self.settings.enable_file_logging != enable_file_logging
+        ):
+            self.settings.enable_file_logging = enable_file_logging
+            changed = True
+        if max_log_files is not None:
+            clamped_logs: int = self._clamp_max_log_files(max_log_files)
+            if self.settings.max_log_files != clamped_logs:
+                self.settings.max_log_files = clamped_logs
+                changed = True
         if show_fps is not None and self.settings.show_fps != show_fps:
             self.settings.show_fps = show_fps
             changed = True
@@ -202,24 +318,46 @@ class SettingsManager(QObject):
         ):
             self.settings.mod_catalog_view_mode = mod_catalog_view_mode
             changed = True
-        if creator_name is not None and self.settings.creator_name != creator_name.strip():
+        if (
+            creator_name is not None and
+            self.settings.creator_name != creator_name.strip()
+        ):
             self.settings.creator_name = creator_name.strip()
             changed = True
         if creator_bio is not None and self.settings.creator_bio != creator_bio.strip():
             self.settings.creator_bio = creator_bio.strip()
             changed = True
-        if creator_avatar_path is not None and self.settings.creator_avatar_path != creator_avatar_path.strip():
+        if (
+            creator_avatar_path is not None and
+            self.settings.creator_avatar_path != creator_avatar_path.strip()
+        ):
             self.settings.creator_avatar_path = creator_avatar_path.strip()
             changed = True
         if online_mode is not None and self.settings.online_mode != online_mode:
             self.settings.online_mode = online_mode
             changed = True
-        if enable_discord_rpc is not None and self.settings.enable_discord_rpc != enable_discord_rpc:
+        if (
+            enable_discord_rpc is not None and
+            self.settings.enable_discord_rpc != enable_discord_rpc
+        ):
             self.settings.enable_discord_rpc = enable_discord_rpc
             changed = True
-        if discord_client_id is not None and self.settings.discord_client_id != discord_client_id.strip():
+        if (
+            discord_client_id is not None and
+            self.settings.discord_client_id != discord_client_id.strip()
+        ):
             self.settings.discord_client_id = discord_client_id.strip()
             changed = True
+        if disabled_mods is not None:
+            norm_mods = self._normalize_id_list(disabled_mods)
+            if self.settings.disabled_mods != norm_mods:
+                self.settings.disabled_mods = norm_mods
+                changed = True
+        if disabled_packs is not None:
+            norm_packs = self._normalize_id_list(disabled_packs)
+            if self.settings.disabled_packs != norm_packs:
+                self.settings.disabled_packs = norm_packs
+                changed = True
 
         if changed:
             self.save()

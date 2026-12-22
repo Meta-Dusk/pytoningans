@@ -18,18 +18,22 @@ from ...core.mod_manager import (
     export_mod_or_pack_to_zip,
     extract_mod_or_pack_from_zip,
     get_pack_script_path,
+    has_pack_script,
     remove_mod_from_pack,
     remove_pack_script,
     resolve_mod_path,
 )
-from ...utils import open_script_in_editor
+from ...core.mod_manager.script_imports import resolve_behavior_script_path
+from ...core.settings import SettingsManager
+from ...utils import open_script_in_editor, restart_application
 from ..mod_catalog import clear_mod_preview_cache
 from ..mod_creation_dialog import ModCreationDialog
 from ..mod_inspector import ModInspectorDialog
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QAbstractButton, QPushButton
-    from ...core.mod_manager import ModEntryInfo
+    from ...core.mod_manager import ModEntryInfo, ModManager
+    from ...core.entity_manager import EntityManager
     from ..mod_catalog import CatalogFolderInfo
     from .hub import ModManagerHub
 
@@ -135,6 +139,112 @@ def rename_selected(hub: ModManagerHub) -> None:
     entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
     if entry is not None:
         _rename_mod(hub, entry)
+
+
+def _has_active_instances(
+    hub: ModManagerHub,
+    *,
+    mod_id: Optional[str] = None,
+    pack_id: Optional[str] = None,
+) -> bool:
+    em: EntityManager = hub.main_menu.manager
+    groups = (em.active_entities, em.active_items, em.active_structures)
+    for group in groups:
+        for obj in group:
+            mm: Optional[ModManager] = obj.mod_manager
+            if mm is None:
+                continue
+            obj_mod_id: str = mm.current_mod_folder or ""
+            if mod_id is not None and obj_mod_id == mod_id:
+                return True
+            if pack_id is not None and obj_mod_id.startswith(f"{pack_id}:"):
+                return True
+    return False
+
+
+def _prompt_restart_for_toggle(hub: ModManagerHub, label: str, action: str) -> None:
+    msg_box = QMessageBox(hub)
+    msg_box.setWindowTitle("Restart Required")
+    msg_box.setIcon(QMessageBox.Icon.Information)
+    msg_box.setText(
+        f"{action.capitalize()} '{label}' requires restarting PyToNingans "
+        "to cleanly load or unload its scripts and active instances."
+    )
+    restart_btn: QPushButton = msg_box.addButton(
+        "Restart Now", QMessageBox.ButtonRole.AcceptRole
+    )
+    msg_box.addButton("Later", QMessageBox.ButtonRole.RejectRole)
+    msg_box.exec()
+    if msg_box.clickedButton() == restart_btn:
+        restart_application()
+
+
+def _toggle_pack_enabled(hub: ModManagerHub, folder: CatalogFolderInfo) -> None:
+    if folder.pack_id is None:
+        return
+    settings_mgr = SettingsManager.get()
+    new_disabled: bool = not folder.is_disabled
+    changed: bool = settings_mgr.set_pack_disabled(folder.pack_id, new_disabled)
+    if not changed:
+        return
+
+    pack_dir: Path = folder.folder_path or (hub.mod_manager.mods_dir / folder.pack_id)
+    needs_restart: bool = (
+        has_pack_script(pack_dir)
+        or ModPackRegistry.is_pack_loaded(folder.pack_id)
+        or _has_active_instances(hub, pack_id=folder.pack_id)
+    )
+    hub.mod_manager.invalidate_mod_list_cache()
+    refresh_hub_after_change(hub)
+    if needs_restart:
+        action: str = "disabling" if new_disabled else "enabling"
+        _prompt_restart_for_toggle(hub, folder.name, action)
+
+
+def toggle_selected_enabled(hub: ModManagerHub) -> None:
+    """Enables or disables the selected modpack or mod entry, prompting restart."""
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        _toggle_pack_enabled(hub, folder)
+        return
+
+    entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
+    if entry is None:
+        return
+
+    settings_mgr = SettingsManager.get()
+    if entry.disabled_by_pack and entry.pack_id:
+        pack_label: str = entry.pack_name or entry.pack_id
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            hub,
+            "Parent Modpack Disabled",
+            f"'{entry.display_name}' is disabled because its parent modpack "
+            f"'{pack_label}' is disabled.\n\n"
+            f"Enable modpack '{pack_label}' now?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        settings_mgr.set_pack_disabled(entry.pack_id, False)
+        settings_mgr.set_mod_disabled(entry.mod_id, False)
+        hub.mod_manager.invalidate_mod_list_cache()
+        refresh_hub_after_change(hub, select_mod_id=entry.mod_id)
+        _prompt_restart_for_toggle(hub, pack_label, "enabling")
+        return
+
+    new_disabled: bool = not entry.is_disabled
+    if not settings_mgr.set_mod_disabled(entry.mod_id, new_disabled):
+        return
+
+    has_behavior: bool = resolve_behavior_script_path(entry.folder_path) is not None
+    needs_restart: bool = (
+        has_behavior or _has_active_instances(hub, mod_id=entry.mod_id)
+    )
+    hub.mod_manager.invalidate_mod_list_cache()
+    refresh_hub_after_change(hub, select_mod_id=entry.mod_id)
+    if needs_restart:
+        action: str = "disabling" if new_disabled else "enabling"
+        _prompt_restart_for_toggle(hub, entry.display_name, action)
 
 
 def inspect_selected(hub: ModManagerHub) -> None:

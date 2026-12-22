@@ -39,6 +39,8 @@ def ai_decision_tick(ai: AISystem) -> None:
         return
     if check_item_seeking(ai):
         return
+    if ai.override_default_ai:
+        return
     default_ai_decision(ai)
 
 

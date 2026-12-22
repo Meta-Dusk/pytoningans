@@ -18,11 +18,10 @@ from PySide6.QtWidgets import (
     QWidget, QMessageBox, QFrame, QMenu, QProgressBar
 )
 
-from pytoningans.core.mod_manager import ModManager
-from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
-from pytoningans.core.constants import EntityType
-from pytoningans.core.discord_rpc import DiscordRPCManager
-from pytoningans.core.settings import SettingsManager
+from ...core.config_schema import CURRENT_CONFIG_VERSION
+from ...core.constants import EntityType
+from ...core.discord_rpc import DiscordRPCManager
+from ...core.settings import SettingsManager
 from ...utils import get_main_icon
 
 from ...ui.theme import IconLabel, UiIcon, apply_button_icon, get_themed_icon, repolish
@@ -45,7 +44,8 @@ if TYPE_CHECKING:
     from PySide6.QtCore import QThread, QRect
     from PySide6.QtGui import QCloseEvent, QResizeEvent, QScreen, QAction
     from ..main_menu import MainMenu
-    from pytoningans.core.settings import AppSettings
+    from ...core.mod_manager import ModManager
+    from ...core.settings import AppSettings
 
 
 class ModBrowserDialog(QDialog):
@@ -118,7 +118,7 @@ class ModBrowserDialog(QDialog):
         self.title_bar = CustomTitleBar(self, "Community Mod Browser")
         main_layout.addWidget(self.title_bar)
 
-        content = QWidget()
+        content = QWidget(self)
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(16, 14, 16, 12); content_layout.setSpacing(12)
 
@@ -189,7 +189,7 @@ class ModBrowserDialog(QDialog):
         content_layout.addWidget(self.filter_bar)
 
         # --- Async Loading Indicator Bar ---
-        self.loading_widget = QWidget()
+        self.loading_widget = QWidget(content)
         loading_layout = QVBoxLayout(self.loading_widget)
         loading_layout.setContentsMargins(0, 2, 0, 2); loading_layout.setSpacing(4)
 
@@ -214,13 +214,15 @@ class ModBrowserDialog(QDialog):
         self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.scroll_area.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
 
-        self.cards_container = QWidget()
+        self.cards_container = QWidget(self.scroll_area)
         self.cards_layout = QVBoxLayout(self.cards_container)
         self.cards_layout.setContentsMargins(0, 4, 0, 4); self.cards_layout.setSpacing(10)
         self.cards_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
 
         # Empty state label
-        self.empty_label = QLabel("No mods found matching your search criteria.")
+        self.empty_label = QLabel(
+            "No mods found matching your search criteria.", self.cards_container
+        )
         self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.empty_label.setStyleSheet(
             "color: #6c7086; font-size: 13px; font-style: italic; margin-top: 40px;"
@@ -234,7 +236,8 @@ class ModBrowserDialog(QDialog):
         # --- Footer Status Bar ---
         footer_layout = QHBoxLayout()
         self.count_label = QLabel("Loading community catalog...")
-        self.count_label.setStyleSheet("color: #a6adc8; font-size: 11px;")
+        self.count_label.setObjectName("HelperText")
+        self.count_label.setStyleSheet("font-size: 11px;")
         footer_layout.addWidget(self.count_label)
         footer_layout.addStretch()
 
@@ -459,38 +462,49 @@ class ModBrowserDialog(QDialog):
             installed_only=installed_only,
         )
 
-        for card in self._cards:
-            card.deleteLater()
-        self._cards.clear()
+        self.cards_container.setUpdatesEnabled(False)
+        try:
+            for card in self._cards:
+                card.hide()
+                self.cards_layout.removeWidget(card)
+                card.deleteLater()
+            self._cards.clear()
 
-        if not mod_items:
-            if self._settings.enable_debug_mode:
-                self.empty_label.setText(
-                    "No mods found matching your search criteria.\n"
-                    "(Developer Mode Active: Use 'Debug' above to load sample mods)"
+            if not mod_items:
+                if self._settings.enable_debug_mode:
+                    self.empty_label.setText(
+                        "No mods found matching your search criteria.\n"
+                        "(Developer Mode Active: Use 'Debug' above to load sample mods)"
+                    )
+                else:
+                    self.empty_label.setText("No mods found matching your search criteria.")
+                self.empty_label.setVisible(True)
+                self.count_label.setText("0 mods found")
+                return
+
+            self.empty_label.setVisible(False)
+            for mod_item in mod_items:
+                card = ModCardWidget(
+                    mod_item,
+                    parent=self.cards_container,
+                    online_mode=self._settings.online_mode,
+                    mods_dir=self.mod_manager.mods_dir,
                 )
-            else:
-                self.empty_label.setText("No mods found matching your search criteria.")
-            self.empty_label.setVisible(True)
-            self.count_label.setText("0 mods found")
-            return
+                card.install_requested.connect(self._on_install_requested)
+                card.uninstall_requested.connect(self._on_uninstall_requested)
+                card.update_requested.connect(self._on_update_requested)
+                card.inspect_requested.connect(self._on_inspect_requested)
+                card.rate_requested.connect(self._on_rate_requested)
+                card.publish_requested.connect(self._on_card_publish_requested)
+                card.unpublish_requested.connect(self._on_unpublish_requested)
 
-        self.empty_label.setVisible(False)
-        for mod_item in mod_items:
-            card = ModCardWidget(mod_item, online_mode=self._settings.online_mode)
-            card.install_requested.connect(self._on_install_requested)
-            card.uninstall_requested.connect(self._on_uninstall_requested)
-            card.update_requested.connect(self._on_update_requested)
-            card.inspect_requested.connect(self._on_inspect_requested)
-            card.rate_requested.connect(self._on_rate_requested)
-            card.publish_requested.connect(self._on_card_publish_requested)
-            card.unpublish_requested.connect(self._on_unpublish_requested)
+                self.cards_layout.addWidget(card)
+                self._cards.append(card)
 
-            self.cards_layout.addWidget(card)
-            self._cards.append(card)
-
-        installed_count: int = sum(1 for item in mod_items if item.is_installed)
-        self.count_label.setText(f"Showing {len(mod_items)} mods ({installed_count} installed)")
+            installed_count: int = sum(1 for item in mod_items if item.is_installed)
+            self.count_label.setText(f"Showing {len(mod_items)} mods ({installed_count} installed)")
+        finally:
+            self.cards_container.setUpdatesEnabled(True)
 
     def _on_card_publish_requested(self, item: CommunityModItem) -> None:
         """Opens publish dialog with this specific local mod/modpack preselected."""

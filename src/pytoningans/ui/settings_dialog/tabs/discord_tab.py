@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QCheckBox,
     QFormLayout,
@@ -28,6 +29,7 @@ class DiscordTab(BaseSettingsTab):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
+        self._alive: bool = True
         self._setup_ui()
         self._rpc_status_connection = DiscordRPCManager.get().status_changed.connect(
             self._on_status_changed
@@ -71,7 +73,9 @@ class DiscordTab(BaseSettingsTab):
         status_row.addWidget(self.discord_status_lbl, stretch=1)
 
         self.discord_retry_btn = QPushButton("Retry Connection")
-        self.discord_retry_btn.setToolTip("Manually attempt to connect to the local Discord desktop client")
+        self.discord_retry_btn.setToolTip(
+            "Manually attempt to connect to the local Discord desktop client"
+        )
         self.discord_retry_btn.clicked.connect(self._on_retry_clicked)
         status_row.addWidget(self.discord_retry_btn)
         discord_layout.addLayout(status_row)
@@ -82,7 +86,9 @@ class DiscordTab(BaseSettingsTab):
         cid_form.setSpacing(8)
         self.discord_client_id_input = QLineEdit()
         self.discord_client_id_input.setPlaceholderText("Default (built-in)")
-        self.discord_client_id_input.setToolTip("Optional custom Discord Application Client ID")
+        self.discord_client_id_input.setToolTip(
+            "Optional custom Discord Application Client ID"
+        )
         self.discord_client_id_input.editingFinished.connect(self._notify_values_changed)
         cid_form.addRow("Application Client ID:", self.discord_client_id_input)
         discord_layout.addLayout(cid_form)
@@ -105,6 +111,7 @@ class DiscordTab(BaseSettingsTab):
         }
 
     def cleanup(self) -> None:
+        self._alive = False
         try:
             DiscordRPCManager.get().status_changed.disconnect(self._rpc_status_connection)
         except (TypeError, RuntimeError):
@@ -117,12 +124,20 @@ class DiscordTab(BaseSettingsTab):
         DiscordRPCManager.get().reconnect()
 
     def _on_status_changed(self, key: str, message: str) -> None:
-        color_map = {
+        if (
+            not self._alive or
+            not isValid(self) or
+            not isValid(self.discord_status_lbl)
+        ):
+            return
+        from ...theme import get_active_palette
+        muted: str = get_active_palette().helper_text
+        color_map: dict[str, str] = {
             "connected": "#a6e3a1",
             "connecting": "#89b4fa",
             "failed": "#f38ba8",
-            "disabled": "#a6adc8",
+            "disabled": muted,
         }
-        color = color_map.get(key, "#a6adc8")
+        color: str = color_map.get(key, muted)
         self.discord_status_lbl.setText(f"Status: {message}")
         self.discord_status_lbl.setStyleSheet(f"color: {color}; font-size: 11px;")

@@ -17,6 +17,8 @@ from .paths import (
     get_asset_path,
     get_mods_directory,
     get_settings_path,
+    get_logs_directory,
+    get_thumbnail_cache_directory,
     _DEFAULT_APP_VERSION,
     get_app_version,
 )
@@ -25,6 +27,11 @@ from .event_filters import (
     StrictClickWheelFilter
 )
 
+from .app_restart import (
+    RESTART_EXIT_CODE,
+    handle_post_exit_restart,
+    restart_application,
+)
 from .script_launcher import open_script_in_editor
 
 __all__ = [
@@ -46,6 +53,8 @@ __all__ = [
     "get_asset_path",
     "get_mods_directory",
     "get_settings_path",
+    "get_logs_directory",
+    "get_thumbnail_cache_directory",
     "_DEFAULT_APP_VERSION",
     "get_app_version",
     
@@ -54,4 +63,7 @@ __all__ = [
 
     # Script Launching
     "open_script_in_editor",
+    "RESTART_EXIT_CODE",
+    "handle_post_exit_restart",
+    "restart_application",
 ]

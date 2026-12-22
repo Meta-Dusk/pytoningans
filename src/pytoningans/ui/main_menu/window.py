@@ -2,30 +2,54 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING
 
-from PySide6.QtWidgets import QWidget, QVBoxLayout, QFrame, QHBoxLayout
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMenu,
+    QPushButton,
+    QScrollArea,
+    QTabWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ..mod_manager_hub import ModManagerHub
-from ..mod_browser import ModBrowserDialog
-from ..mod_settings_dialog import ModSettingsDialog
-from ..settings_dialog import SettingsDialog
-from ..title_bar import CustomTitleBar
-from ..mod_editor.components import CustomSizeGrip
-
-from .spawn_panel import SpawnPanel
-from .live_controls_panel import LiveControlsPanel
-from .system_controls_panel import SystemControlsPanel
-
+from ...core.settings import SettingsManager
 from ...utils import get_main_icon
+from ..developer_console import DeveloperConsoleDialog
+from ..mod_browser import ModBrowserDialog
+from ..mod_editor.components import CustomSizeGrip
+from ..mod_manager_hub import ModManagerHub
+from ..mod_settings_dialog import ModSettingsDialog
+from ..notifications import NotificationIndicatorWidget, NotificationsDialog
+from ..settings_dialog import SettingsDialog
+from ..theme import (
+    UiIcon,
+    apply_button_icon,
+    apply_theme,
+    get_active_theme_name,
+    get_themed_icon,
+)
+from ..title_bar import CustomTitleBar
+from .live_controls_panel import LiveControlsPanel
+from .spawn_panel import SpawnPanel
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QSize
-    from PySide6.QtGui import QResizeEvent, QShowEvent, QHideEvent, QKeyEvent
+    from PySide6.QtGui import (
+        QCloseEvent,
+        QHideEvent,
+        QKeyEvent,
+        QResizeEvent,
+        QShowEvent,
+    )
     from ...core.entity_manager import EntityManager
 
 
 class MainMenu(QWidget):
-    """The central control panel window for PyToNingans, assembling modular control panels."""
+    """Compact Control Panel with Spawn view, Live summary strip, and Menu dropdown."""
 
     def __init__(self, manager: EntityManager) -> None:
         super().__init__(
@@ -36,68 +60,204 @@ class MainMenu(QWidget):
         self.browser_dialog: Optional[ModBrowserDialog] = None
         self.mod_settings_dialog: Optional[ModSettingsDialog] = None
         self.settings_dialog: Optional[SettingsDialog] = None
+        self.console_dialog: Optional[DeveloperConsoleDialog] = None
+        self.notifications_dialog: Optional[NotificationsDialog] = None
         self._setup_ui()
-
-    def _create_vertical_separator(self) -> QFrame:
-        sep = QFrame()
-        sep.setFrameShape(QFrame.Shape.VLine)
-        sep.setObjectName("MenuSeparatorV")
-        return sep
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
 
-        main_layout: QVBoxLayout = QVBoxLayout(self)
-        main_layout.setContentsMargins(0, 0, 0, 0); main_layout.setSpacing(0)
+        main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0)
+        main_layout.setSpacing(0)
 
         self.title_bar: CustomTitleBar = CustomTitleBar(self, "Control Panel")
+        self.menu_btn = QPushButton("Menu", self.title_bar)
+        self.menu_btn.setObjectName("TitleBarMenuBtn")
+        self.menu_btn.setFixedHeight(26)
+        self.menu_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.menu_btn.setToolTip("Open tools, settings, theme, and shutdown menu")
+        apply_button_icon(self.menu_btn, UiIcon.ARROW_DOWN, size=10)
+        self.menu_btn.clicked.connect(self._show_tools_menu)
+        self.title_bar.add_action_widget(self.menu_btn)
+
+        self.notification_indicator = NotificationIndicatorWidget(self.title_bar)
+        self.notification_indicator.clicked.connect(self.open_notifications)
+        self.title_bar.add_action_widget(self.notification_indicator)
         main_layout.addWidget(self.title_bar)
 
-        content_widget = QWidget()
-        content_layout = QHBoxLayout(content_widget)
-        content_layout.setContentsMargins(14, 12, 14, 14); content_layout.setSpacing(14)
+        content_widget = QWidget(self)
+        content_layout = QVBoxLayout(content_widget)
+        content_layout.setContentsMargins(10, 8, 10, 10)
+        content_layout.setSpacing(8)
 
-        # Left Pane: Spawning and Interactive Placement
-        self.spawn_panel = SpawnPanel(self.manager, self)
+        # Compact always-visible live summary strip
+        summary_frame = QFrame(content_widget)
+        summary_frame.setObjectName("ActionRow")
+        summary_layout = QHBoxLayout(summary_frame)
+        summary_layout.setContentsMargins(8, 4, 6, 4)
+        summary_layout.setSpacing(10)
+
+        self.strip_alive_lbl = QLabel("Alive: 0")
+        self.strip_alive_lbl.setObjectName("StatAliveLabel")
+        self.strip_dead_lbl = QLabel("Dead: 0")
+        self.strip_dead_lbl.setObjectName("StatDeadLabel")
+        self.strip_struct_lbl = QLabel("Structs: 0")
+        self.strip_struct_lbl.setObjectName("StatStructLabel")
+        self.strip_item_lbl = QLabel("Items: 0")
+        self.strip_item_lbl.setObjectName("StatItemLabel")
+
+        summary_layout.addWidget(self.strip_alive_lbl)
+        summary_layout.addWidget(self.strip_dead_lbl)
+        summary_layout.addWidget(self.strip_struct_lbl)
+        summary_layout.addWidget(self.strip_item_lbl)
+        summary_layout.addStretch()
+
+        self.strip_pause_btn = QPushButton("", summary_frame)
+        self.strip_pause_btn.setObjectName("RowBtn")
+        self.strip_pause_btn.setFixedSize(26, 22)
+        self.strip_pause_btn.setToolTip("Pause or resume simulation")
+        apply_button_icon(self.strip_pause_btn, UiIcon.PAUSE, size=11)
+        self.strip_pause_btn.clicked.connect(self._on_strip_toggle_pause)
+        summary_layout.addWidget(self.strip_pause_btn)
+        content_layout.addWidget(summary_frame)
+
+        # Compact 2-tab body: Spawn (default) and Live Controls
+        self.tabs = QTabWidget(content_widget)
+
+        spawn_page = QWidget(self.tabs)
+        spawn_layout = QVBoxLayout(spawn_page)
+        spawn_layout.setContentsMargins(8, 8, 8, 8)
+        spawn_layout.setSpacing(6)
+        self.spawn_panel = SpawnPanel(self.manager, spawn_page)
         self.spawn_panel.size_change_requested.connect(self._adjust_size_if_needed)
-        content_layout.addWidget(self.spawn_panel, stretch=1)
+        spawn_layout.addWidget(self.spawn_panel)
+        spawn_layout.addStretch()
 
-        # Vertical Separator Divider
-        content_layout.addWidget(self._create_vertical_separator())
+        live_scroll = QScrollArea(self.tabs)
+        live_scroll.setWidgetResizable(True)
+        live_scroll.setFrameShape(QFrame.Shape.NoFrame)
+        live_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        live_scroll.setStyleSheet(
+            "QScrollArea { background: transparent; border: none; }"
+        )
+        live_scroll.viewport().setAutoFillBackground(False)
+        live_inner = QWidget(live_scroll)
+        live_layout = QVBoxLayout(live_inner)
+        live_layout.setContentsMargins(8, 8, 8, 8)
+        live_layout.setSpacing(6)
+        self.live_controls_panel = LiveControlsPanel(self.manager, live_inner)
+        live_layout.addWidget(self.live_controls_panel)
+        live_layout.addStretch()
+        live_scroll.setWidget(live_inner)
 
-        # Right Pane: Live Controls, Global Actions, Management and Settings
-        right_widget = QWidget()
-        right_layout = QVBoxLayout(right_widget)
-        right_layout.setContentsMargins(0, 0, 0, 0); right_layout.setSpacing(8)
+        self.tabs.addTab(spawn_page, "Spawn")
+        self._live_tab_idx: int = self.tabs.addTab(live_scroll, "Live Controls")
+        content_layout.addWidget(self.tabs, stretch=1)
 
-        self.live_controls_panel = LiveControlsPanel(self.manager, right_widget)
-        right_layout.addWidget(self.live_controls_panel)
+        main_layout.addWidget(content_widget, stretch=1)
 
-        self.system_controls_panel = SystemControlsPanel(right_widget)
-        self.system_controls_panel.open_browser_requested.connect(self.open_browser)
-        self.system_controls_panel.open_hub_requested.connect(self._open_hub)
-        self.system_controls_panel.open_mod_settings_requested.connect(self.open_mod_settings)
-        self.system_controls_panel.open_settings_requested.connect(self.open_settings)
-        right_layout.addWidget(self.system_controls_panel)
+        self.grip = CustomSizeGrip(self)
+        self.grip.setFixedSize(16, 16)
 
-        right_layout.addStretch()
-        content_layout.addWidget(right_widget, stretch=1)
-
-        main_layout.addWidget(content_widget)
-
-        self.grip = CustomSizeGrip(self); self.grip.setFixedSize(16, 16)
-
-        # Dynamic layout sizing
-        self.setMinimumSize(self.minimumSizeHint())
-        self.resize(self.sizeHint())
+        min_hint: QSize = self.minimumSizeHint()
+        hint: QSize = self.sizeHint()
+        self.setMinimumSize(
+            max(500, min_hint.width()),
+            max(440, min_hint.height()),
+        )
+        self.resize(
+            max(510, hint.width()),
+            max(480, hint.height(), min_hint.height()),
+        )
 
         self.stats_timer = QTimer(self)
-        self.stats_timer.timeout.connect(self.live_controls_panel.update_stats)
+        self.stats_timer.timeout.connect(self._refresh_live_summary)
         if self.isVisible():
             self.stats_timer.start(500)
+        self._refresh_live_summary()
+
+    def _build_tools_menu(self) -> QMenu:
+        menu = QMenu(self)
+        browser_act = menu.addAction(
+            get_themed_icon(UiIcon.CLOUD, size=16), "Mod Browser"
+        )
+        browser_act.triggered.connect(self.open_browser)
+
+        hub_act = menu.addAction(
+            get_themed_icon(UiIcon.PACK, size=16), "Manage Mods"
+        )
+        hub_act.triggered.connect(self._open_hub)
+
+        mod_settings_act = menu.addAction(
+            get_themed_icon(UiIcon.STAR, size=16), "Mod Settings"
+        )
+        mod_settings_act.triggered.connect(self.open_mod_settings)
+
+        settings_act = menu.addAction(
+            get_themed_icon(UiIcon.SETTINGS, size=16), "Settings"
+        )
+        settings_act.triggered.connect(self.open_settings)
+
+        if SettingsManager.get().settings.enable_debug_mode:
+            console_act = menu.addAction(
+                get_themed_icon(UiIcon.FILE_CODE, size=16), "Developer Console"
+            )
+            console_act.triggered.connect(self.open_console)
+
+        menu.addSeparator()
+        is_dark = get_active_theme_name().lower() != "light"
+        theme_label = "Switch to Light Mode" if is_dark else "Switch to Dark Mode"
+        theme_act = menu.addAction(theme_label)
+        theme_act.triggered.connect(self._toggle_theme)
+
+        menu.addSeparator()
+        quit_act = menu.addAction(
+            get_themed_icon(UiIcon.POWER, size=16, color="#f87171"), "Shutdown"
+        )
+        quit_act.triggered.connect(QApplication.quit)
+        return menu
+
+    def _show_tools_menu(self) -> None:
+        menu = self._build_tools_menu()
+        menu.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
+
+    def _toggle_theme(self) -> None:
+        next_theme = "light" if get_active_theme_name().lower() != "light" else "dark"
+        apply_theme(next_theme)
+
+    def _on_strip_toggle_pause(self) -> None:
+        self.manager.toggle_pause()
+        self._refresh_live_summary()
+
+    def _refresh_live_summary(self) -> None:
+        self.live_controls_panel.update_stats()
+        total_entities: int = len(self.manager.active_entities)
+        dead: int = sum(1 for e in self.manager.active_entities if e.is_dead)
+        alive: int = total_entities - dead
+        structs: int = len(self.manager.active_structures)
+        items: int = len(self.manager.active_items)
+        total: int = total_entities + structs + items
+
+        self.strip_alive_lbl.setText(f"Alive: {alive}")
+        self.strip_dead_lbl.setText(f"Dead: {dead}")
+        self.strip_struct_lbl.setText(f"Structs: {structs}")
+        self.strip_item_lbl.setText(f"Items: {items}")
+
+        is_paused: bool = self.manager.is_paused
+        apply_button_icon(
+            self.strip_pause_btn,
+            UiIcon.PLAY if is_paused else UiIcon.PAUSE,
+            size=11,
+        )
+        self.strip_pause_btn.setToolTip(
+            "Resume simulation" if is_paused else "Pause simulation"
+        )
+        tab_title = f"Live Controls ({total})" if total > 0 else "Live Controls"
+        self.tabs.setTabText(self._live_tab_idx, tab_title)
 
     def _adjust_size_if_needed(self) -> None:
-        """Dynamically adjusts window size if content constraints exceed current dimensions."""
+        """Expands the window when dynamic banners (like Outdated warnings) appear."""
         hint: QSize = self.sizeHint()
         min_hint: QSize = self.minimumSizeHint()
         target_w: int = max(self.width(), hint.width(), min_hint.width())
@@ -114,7 +274,7 @@ class MainMenu(QWidget):
 
     def showEvent(self, event: QShowEvent) -> None:
         super().showEvent(event)
-        self.live_controls_panel.update_stats()
+        self._refresh_live_summary()
         if not self.stats_timer.isActive():
             self.stats_timer.start(500)
 
@@ -126,7 +286,7 @@ class MainMenu(QWidget):
         super().resizeEvent(event)
         self.grip.move(
             self.width() - self.grip.width(),
-            self.height() - self.grip.height()
+            self.height() - self.grip.height(),
         )
 
     def _open_hub(self) -> None:
@@ -161,18 +321,20 @@ class MainMenu(QWidget):
         if self.settings_dialog is None or not self.settings_dialog.isVisible():
             self.settings_dialog = SettingsDialog(self)
             self.settings_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.settings_dialog.open_console_requested.connect(self.open_console)
             self.settings_dialog.destroyed.connect(self._on_settings_destroyed)
             self.settings_dialog.show()
         else:
             self.settings_dialog.activateWindow()
-        self.settings_dialog.adjust_size_for_content()
 
     def _on_settings_destroyed(self) -> None:
         self.settings_dialog = None
 
     def open_browser(self) -> None:
         if self.browser_dialog is None or not self.browser_dialog.isVisible():
-            self.browser_dialog = ModBrowserDialog(self.manager.mod_manager, main_menu=self)
+            self.browser_dialog = ModBrowserDialog(
+                self.manager.mod_manager, main_menu=self
+            )
             self.browser_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             self.browser_dialog.destroyed.connect(self._on_browser_destroyed)
             self.browser_dialog.mods_updated.connect(
@@ -184,3 +346,38 @@ class MainMenu(QWidget):
 
     def _on_browser_destroyed(self) -> None:
         self.browser_dialog = None
+
+    def open_console(self) -> None:
+        if self.console_dialog is None or not self.console_dialog.isVisible():
+            self.console_dialog = DeveloperConsoleDialog(self.manager, self)
+            self.console_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.console_dialog.destroyed.connect(self._on_console_destroyed)
+            self.console_dialog.show()
+        else:
+            self.console_dialog.activateWindow()
+
+    def open_notifications(self) -> None:
+        self.notification_indicator.mark_all_read()
+        if (
+            self.notifications_dialog is None
+            or not self.notifications_dialog.isVisible()
+        ):
+            self.notifications_dialog = NotificationsDialog(
+                self,
+                on_mark_read=self.notification_indicator.mark_all_read,
+            )
+            self.notifications_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.notifications_dialog.destroyed.connect(self._on_notifications_destroyed)
+            self.notifications_dialog.show()
+        else:
+            self.notifications_dialog.activateWindow()
+
+    def _on_notifications_destroyed(self) -> None:
+        self.notifications_dialog = None
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self.notification_indicator.cleanup()
+        super().closeEvent(event)
+
+    def _on_console_destroyed(self) -> None:
+        self.console_dialog = None

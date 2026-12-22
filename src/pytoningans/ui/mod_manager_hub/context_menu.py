@@ -47,6 +47,9 @@ def _populate_folder_menu(
     open_act.triggered.connect(lambda: hub.catalog_table.enter_folder(folder.folder_key))
     rename_act = menu.addAction("Rename Pack...")
     rename_act.triggered.connect(hub._on_rename_clicked)
+    toggle_label: str = "Enable Pack" if folder.is_disabled else "Disable Pack"
+    toggle_act = menu.addAction(toggle_label)
+    toggle_act.triggered.connect(hub._on_toggle_enabled_clicked)
     menu.addSeparator()
     pack_dir: Path = folder.folder_path or (hub.mod_manager.mods_dir / folder.pack_id)
     _add_pack_controller_actions(menu, hub, pack_dir, folder.name)
@@ -69,6 +72,14 @@ def _populate_entry_menu(
     edit_act.triggered.connect(hub._on_edit_clicked)
     rename_act = menu.addAction("Rename Mod...")
     rename_act.triggered.connect(hub._on_rename_clicked)
+    if entry.disabled_by_pack:
+        toggle_label: str = "Enable Parent Pack..."
+    elif entry.is_disabled:
+        toggle_label = "Enable Mod"
+    else:
+        toggle_label = "Disable Mod"
+    toggle_act = menu.addAction(toggle_label)
+    toggle_act.triggered.connect(hub._on_toggle_enabled_clicked)
     menu.addSeparator()
 
     if entry.pack_id:

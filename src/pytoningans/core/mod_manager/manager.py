@@ -154,21 +154,43 @@ class ModManager:
         return self.config.entity_type if self.config is not None else EntityType.ENTITY
 
     def get_available_mods_with_type(
-        self, *, force_refresh: bool = False
+        self,
+        *,
+        force_refresh: bool = False,
+        include_disabled: bool = False,
     ) -> dict[str, tuple[str, str]]:
         """Returns a dict mapping mod_id -> (display_name, entity_type)."""
         return get_available_mods_with_type(
-            self.mods_dir, self.IGNORED_MOD_FOLDERS, force_refresh=force_refresh
+            self.mods_dir,
+            self.IGNORED_MOD_FOLDERS,
+            force_refresh=force_refresh,
+            include_disabled=include_disabled,
         )
 
-    def get_available_packs(self) -> dict[str, ModPack]:
+    def get_available_packs(
+        self, *, include_disabled: bool = False
+    ) -> dict[str, ModPack]:
         """Returns a dict mapping pack_id -> ModPack for all modpacks."""
-        return get_available_packs(self.mods_dir, self.IGNORED_MOD_FOLDERS)
+        return get_available_packs(
+            self.mods_dir,
+            self.IGNORED_MOD_FOLDERS,
+            include_disabled=include_disabled,
+        )
 
-    def get_detailed_mod_list(self, *, force_refresh: bool = False) -> list[ModEntryInfo]:
-        """Returns a full list of ModEntryInfo for all standalone mods and pack sub-entities."""
+    def get_detailed_mod_list(
+        self,
+        *,
+        force_refresh: bool = False,
+        include_disabled: bool = False,
+        on_progress: Optional[Any] = None,
+    ) -> list[ModEntryInfo]:
+        """Returns ModEntryInfo entries for standalone mods and pack sub-entities."""
         return get_detailed_mod_list(
-            self.mods_dir, self.IGNORED_MOD_FOLDERS, force_refresh=force_refresh
+            self.mods_dir,
+            self.IGNORED_MOD_FOLDERS,
+            force_refresh=force_refresh,
+            include_disabled=include_disabled,
+            on_progress=on_progress,
         )
 
     def invalidate_mod_list_cache(self) -> None:
@@ -236,6 +258,7 @@ class ModManager:
         parsed_smooth = bool(data.get("smooth_scaling", False))
 
         parsed_app_version: str = str(data.get("app_version") or "").strip()
+        parsed_behavior_script: str = str(data.get("behavior_script") or "").strip()
         # Instantiate the config to store the entity type
         self.config = ModConfig(
             name=data.get("name", mod_folder_name),
@@ -248,6 +271,7 @@ class ModManager:
             rows=data.get("rows", 1),
             scale=parsed_scale,
             smooth_scaling=parsed_smooth,
+            behavior_script=parsed_behavior_script,
         )
 
         # Extract into flat variables
@@ -256,6 +280,7 @@ class ModManager:
         self.global_rows = data.get("rows", 1)
         self.scale = parsed_scale
         self.smooth_scaling = parsed_smooth
+        self.behavior_script = parsed_behavior_script
         self.config_version = data.get("version", 1)
         self.app_version = parsed_app_version
 
@@ -369,7 +394,11 @@ class ModManager:
 
     def _compile_behavior_mod(self, mod_folder_name: str, mod_path: Path) -> None:
         self.custom_behavior = compile_behavior_mod(
-            mod_folder_name, mod_path, self.entity_type, pack=self.pack
+            mod_folder_name,
+            mod_path,
+            self.entity_type,
+            pack=self.pack,
+            behavior_script=self.behavior_script,
         )
 
     def save_mod_config(self, mod_folder_name: str, name: str) -> None:
@@ -400,6 +429,7 @@ class ModManager:
             rows=self.global_rows,
             scale=self.scale,
             smooth_scaling=self.smooth_scaling,
+            behavior_script=self.behavior_script,
             behavior=BehaviorConfig(
                 type=self.behavior_type,
                 can_drag=self.can_drag,

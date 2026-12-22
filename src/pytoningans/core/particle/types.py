@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional, Callable, Union, Any
+from typing import TYPE_CHECKING, Optional, Callable, Union
 
-from ..api import Pos2D
+from ..api import Pos2D, ProceduralShape
 
 if TYPE_CHECKING:
     from PySide6.QtCore import Qt
@@ -31,9 +31,7 @@ type OptionalOnHitEntityCallback = Optional[Callable[[Particle, BaseEntity], Non
 
 type QtColor = Union[QColor, Qt.GlobalColor, str]
 
-type TupleTextureDescriptor = tuple[str, *tuple[Any, ...]]
-
-type PixmapTypes = Union[QPixmap, str, TupleTextureDescriptor]
+type PixmapTypes = Union[QPixmap, str, ProceduralShape]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -77,6 +75,8 @@ class ParticleEmitterConfig:
     homing_speed: float = 0.0
 
     # Particle Flags
+    center_on_spawn: bool = False
+    """Center spawned particle pixmap on pos instead of using pos as top-left."""
     fade_out: bool = True
     """Emitted particles fade out on expiration."""
     bounce_bounds: bool = True
@@ -112,6 +112,8 @@ class ParticleConfig:
     """Duration in seconds."""
 
     # Visual FX Toggles
+    center_on_spawn: bool = False
+    """Center spawned particle pixmap on pos instead of using pos as top-left."""
     fade_out: bool = True
     """Fade out on expire."""
     scale_over_time: float = 1.0
@@ -164,6 +166,7 @@ class ParticleConfig:
         return cls(
             gravity=gravity,
             lifetime=lifetime,
+            center_on_spawn=emitter_cfg.center_on_spawn,
             fade_out=emitter_cfg.fade_out,
             scale_over_time=scale_target,
             rotation_speed=rotation_speed,

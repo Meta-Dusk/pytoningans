@@ -1,23 +1,22 @@
 """
 PyToNingans - Application Settings Dialog
 =========================================
-Orchestrates modular category tabs for Creator Profile, Combat & Visuals,
-Spawning, Developer Tools, and Discord Rich Presence with automatic content-based
-resizing, responsive scrolling, and a custom resize grip.
+Orchestrates modular category tabs for Creator Profile, Combat and Visuals,
+Spawning, Developer Tools, and Discord Rich Presence with a fixed comfortable
+initial size, per-tab scrolling, and a custom resize grip.
 """
 from __future__ import annotations
 
 from enum import IntEnum, unique
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
     QMessageBox,
     QPushButton,
-    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -61,8 +60,10 @@ class SettingsDialog(QDialog):
     - Spawning behaviors and desktop environment boundaries
     - Developer / debug mode and offline catalog fixtures
     - Optional Discord Rich Presence
-    Dynamically auto-resizes to fit content with a custom resize grip.
+    Uses a fixed initial size with per-tab scrolling and a custom resize grip.
     """
+
+    open_console_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -71,13 +72,14 @@ class SettingsDialog(QDialog):
         self._tab_widgets: list[BaseSettingsTab] = []
         self._setup_ui()
         self._load_current_values()
+        self._apply_initial_size()
         self._center_window()
         self._is_loading = False
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.setMinimumSize(400, 440)
+        self.setMinimumSize(480, 440)
 
         main_layout = QVBoxLayout(self)
         main_layout.setContentsMargins(0, 0, 0, 0)
@@ -94,12 +96,14 @@ class SettingsDialog(QDialog):
         content_layout.setSpacing(10)
 
         self.tabs = QTabWidget()
-        self.tabs.currentChanged.connect(lambda _: self.adjust_size_for_content())
 
         self.profile_tab = ProfileTab(self)
         self.combat_tab = CombatTab(self)
         self.spawning_tab = SpawningTab(self)
         self.developer_tab = DeveloperTab(self)
+        self.developer_tab.open_console_requested.connect(
+            self.open_console_requested.emit
+        )
         self.discord_tab = DiscordTab(self)
 
         self._tab_widgets = [
@@ -145,45 +149,37 @@ class SettingsDialog(QDialog):
             self.height() - self.grip.height(),
         )
 
-    def adjust_size_for_content(self) -> None:
+    def _apply_initial_size(self) -> None:
         """
-        Dynamically computes required dimensions to display all content
-        comfortably without clipping.
+        Sizes the dialog once on open so compact tabs render fully without
+        scrolling while taller tabs (like Developer) scroll cleanly inside
+        their QScrollArea. Switching tabs never resizes the dialog.
         """
-        max_tab_w: int = 0
-        max_tab_h: int = 0
-        for i in range(self.tabs.count()):
-            tab_widget: Optional[QWidget] = self.tabs.widget(i)
-            if tab_widget is None:
-                continue
-            tab: QWidget = tab_widget
-            inner: Optional[QWidget] = tab.widget() if isinstance(tab, QScrollArea) else tab
+        compact_tabs: tuple[BaseSettingsTab, ...] = (
+            self.profile_tab,
+            self.combat_tab,
+            self.spawning_tab,
+            self.discord_tab,
+        )
+        max_compact_h: int = 0
+        for tab in compact_tabs:
+            hint: QSize = tab.sizeHint()
+            max_compact_h = max(max_compact_h, hint.height())
 
-            if inner is None:
-                continue
-            hint: QSize = inner.sizeHint()
-            max_tab_w = max(max_tab_w, hint.width())
-            max_tab_h = max(max_tab_h, hint.height())
-
-        #? Title bar (32) + Tabs header (~38) + Padding/Margins (~32) +
-        #? Bottom buttons (~48) + Extra breathing room
-        target_w: int = max(self.width(), 460, max_tab_w + 48)
-        target_h: int = max(self.height(), 520, max_tab_h + 170)
+        target_w: int = 640
+        target_h: int = max(620, max_compact_h + 170)
 
         screen: Optional[QScreen] = QGuiApplication.primaryScreen()
         if screen is not None:
             avail_geom: QRect = screen.availableGeometry()
-            target_w = min(target_w, int(avail_geom.width() * 0.9))
-            target_h = min(target_h, int(avail_geom.height() * 0.9))
+            target_w = min(target_w, int(avail_geom.width() * 0.85))
+            target_h = min(target_h, int(avail_geom.height() * 0.85))
 
-        if target_w != self.width() or target_h != self.height():
-            self.resize(target_w, target_h)
-
-        if hasattr(self, "grip"):
-            self.grip.move(
-                self.width() - self.grip.width(),
-                self.height() - self.grip.height(),
-            )
+        self.resize(target_w, target_h)
+        self.grip.move(
+            self.width() - self.grip.width(),
+            self.height() - self.grip.height(),
+        )
 
     def _center_window(self) -> None:
         """Centers the dialog window on the primary screen."""

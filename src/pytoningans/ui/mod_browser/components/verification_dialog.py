@@ -239,8 +239,10 @@ class VerificationDialog(QDialog):
             author: str = mod.get("author", "Unknown")
             version: str = mod.get("version", "1.0.0")
             is_pack: bool = mod.get("is_pack", False)
+            releases: list[dict[str, Any]] = mod.get("mod_releases", [])
             type_label: str = "[PACK] " if is_pack else "[MOD] "
-            item.setText(f"{type_label}{name} v{version} by {author}")
+            stage_label: str = "[UPDATE] " if len(releases) > 1 else "[NEW] "
+            item.setText(f"{stage_label}{type_label}{name} v{version} by {author}")
             item.setData(Qt.ItemDataRole.UserRole, mod)
             self.mod_list.addItem(item)
     
@@ -285,17 +287,31 @@ class VerificationDialog(QDialog):
         
         self.detail_description.setPlainText(mod.get("description", "No description provided."))
         
-        # Get latest release changelog
+        # Match changelog to the current pending version (fallback to latest created_at)
         releases: list[dict[str, Any]] = mod.get("mod_releases", [])
-        if releases:
-            latest = releases[0]
-            self.detail_changelog.setPlainText(latest.get("changelog", "No changelog provided."))
+        target_version: str = str(mod.get("version", ""))
+        latest: Optional[dict[str, Any]] = next(
+            (r for r in releases if str(r.get("version", "")) == target_version),
+            None,
+        )
+        if latest is None and releases:
+            latest = max(releases, key=lambda r: str(r.get("created_at", "")))
+        if latest is not None:
+            self.detail_changelog.setPlainText(
+                latest.get("changelog", "No changelog provided.")
+            )
         else:
             self.detail_changelog.setPlainText("No releases found.")
-        
+
         # Verification info
-        created_at: str = mod.get("created_at", "")
-        self.verification_info.setText(f"Submitted: {created_at[:10] if created_at else 'Unknown'}")
+        is_update: bool = len(releases) > 1
+        kind_text: str = "Update Release" if is_update else "Initial Submission"
+        stamp: str = str(mod.get("updated_at") or mod.get("created_at") or "")
+        date_text: str = stamp[:10] if stamp else "Unknown"
+        self.verification_info.setText(
+            f"{kind_text} (v{target_version or '1.0.0'}, {len(releases)} release(s)) "
+            f"| Submitted: {date_text}"
+        )
     
     def _verify_selected(self, status: VerificationStatus) -> None:
         """Verify (approve/reject) the selected mod."""

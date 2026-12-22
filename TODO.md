@@ -22,7 +22,6 @@ but around medium effort required.
 ## Planned Features
 
 - [P4] Optional Audio Systems.
-- [P6] Add the ability to control time (like slowing down the tick speed).
 - [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
@@ -41,20 +40,13 @@ but around medium effort required.
 - [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
 - [ ] Add an affection meter for pets.
 
-### [P2] Christmas Modpack
-
-- [x] Item: Presents (may contain coal, or a random item).
-- [ ] Custom behavior for opening presents (entities may react towards what they get).
-- [ ] Make some procedural fireworks (particles).
-- [ ] Make it snow (particles). This could be perfect as like a toggle in a new menu, for the mod.
-
 ## Important Fixes
 
 None for now.
 
 ## Main Features
 
-- [P4] Update the Mod Release Card widget in the Mod Browser window to be better UI/UX-wise. Make it better to view its contents, and have thumbnails for the pack, and its submods and such.
+None for now.
 
 ## Mod Editor Improvements
 

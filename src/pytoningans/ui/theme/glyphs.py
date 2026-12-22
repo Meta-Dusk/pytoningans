@@ -43,6 +43,15 @@ class UiIcon(StrEnum):
     WIN_MAXIMIZE = "win_maximize"
     WIN_RESTORE = "win_restore"
     WIN_CLOSE = "win_close"
+    FILE_CODE = "file_code"
+    FILE_JSON = "file_json"
+    FILE_IMAGE = "file_image"
+    FILE_TEXT = "file_text"
+    SHIELD = "shield"
+    BELL = "bell"
+    ERROR_CIRCLE = "error_circle"
+    POWER = "power"
+    SETTINGS = "settings"
 
 
 _GlyphDrawer = Callable[[QPainter, QColor], None]
@@ -305,6 +314,117 @@ def _draw_win_restore(p: QPainter, c: QColor) -> None:
     p.drawLine(QPointF(13.0, 10.4), QPointF(10.6, 10.4))
 
 
+def _draw_page_outline(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.3))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(3.6, 2.2)
+    path.lineTo(10.0, 2.2)
+    path.lineTo(12.6, 4.8)
+    path.lineTo(12.6, 13.8)
+    path.lineTo(3.6, 13.8)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _draw_file_code(p: QPainter, c: QColor) -> None:
+    _draw_page_outline(p, c)
+    p.setPen(_make_pen(c, 1.25))
+    p.drawLine(QPointF(6.8, 7.2), QPointF(5.2, 9.2))
+    p.drawLine(QPointF(5.2, 9.2), QPointF(6.8, 11.2))
+    p.drawLine(QPointF(9.4, 7.2), QPointF(11.0, 9.2))
+    p.drawLine(QPointF(11.0, 9.2), QPointF(9.4, 11.2))
+
+
+def _draw_file_json(p: QPainter, c: QColor) -> None:
+    _draw_page_outline(p, c)
+    p.setPen(_make_pen(c, 1.2))
+    p.drawLine(QPointF(6.8, 7.0), QPointF(5.6, 7.8))
+    p.drawLine(QPointF(5.6, 7.8), QPointF(5.6, 10.6))
+    p.drawLine(QPointF(5.6, 10.6), QPointF(6.8, 11.4))
+    p.drawLine(QPointF(9.4, 7.0), QPointF(10.6, 7.8))
+    p.drawLine(QPointF(10.6, 7.8), QPointF(10.6, 10.6))
+    p.drawLine(QPointF(10.6, 10.6), QPointF(9.4, 11.4))
+
+
+def _draw_file_image(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.3))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QRectF(2.4, 3.0, 11.2, 10.0), 1.4, 1.4)
+    p.drawLine(QPointF(3.6, 11.6), QPointF(6.8, 7.8))
+    p.drawLine(QPointF(6.8, 7.8), QPointF(9.2, 10.2))
+    p.drawLine(QPointF(9.2, 10.2), QPointF(10.6, 8.8))
+    p.drawLine(QPointF(10.6, 8.8), QPointF(12.4, 11.6))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawEllipse(QPointF(10.6, 5.8), 1.1, 1.1)
+
+
+def _draw_file_text(p: QPainter, c: QColor) -> None:
+    _draw_page_outline(p, c)
+    p.setPen(_make_pen(c, 1.2))
+    p.drawLine(QPointF(5.6, 7.2), QPointF(10.4, 7.2))
+    p.drawLine(QPointF(5.6, 9.4), QPointF(10.4, 9.4))
+    p.drawLine(QPointF(5.6, 11.6), QPointF(8.6, 11.6))
+
+
+def _draw_shield(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(8.0, 2.0)
+    path.lineTo(13.2, 4.2)
+    path.lineTo(13.2, 8.2)
+    path.quadTo(13.0, 11.8, 8.0, 14.0)
+    path.quadTo(3.0, 11.8, 2.8, 8.2)
+    path.lineTo(2.8, 4.2)
+    path.closeSubpath()
+    p.drawPath(path)
+
+
+def _draw_bell(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(8.0, 2.2)
+    path.quadTo(4.2, 2.4, 4.0, 6.4)
+    path.lineTo(3.6, 9.8)
+    path.lineTo(2.4, 11.4)
+    path.lineTo(13.6, 11.4)
+    path.lineTo(12.4, 9.8)
+    path.lineTo(12.0, 6.4)
+    path.quadTo(11.8, 2.4, 8.0, 2.2)
+    p.drawPath(path)
+    p.drawArc(QRectF(6.5, 11.2, 3.0, 2.6), 180 * 16, 180 * 16)
+
+
+def _draw_error_circle(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.45))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(2.2, 2.2, 11.6, 11.6))
+    p.drawLine(QPointF(5.8, 5.8), QPointF(10.2, 10.2))
+    p.drawLine(QPointF(10.2, 5.8), QPointF(5.8, 10.2))
+
+
+def _draw_power(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.5))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawLine(QPointF(8.0, 2.0), QPointF(8.0, 7.5))
+    p.drawArc(QRectF(3.2, 3.8, 9.6, 9.6), 125 * 16, 290 * 16)
+
+
+def _draw_settings(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawLine(QPointF(2.4, 4.2), QPointF(13.6, 4.2))
+    p.drawLine(QPointF(2.4, 8.0), QPointF(13.6, 8.0))
+    p.drawLine(QPointF(2.4, 11.8), QPointF(13.6, 11.8))
+    p.setBrush(c)
+    p.drawEllipse(QPointF(5.6, 4.2), 1.4, 1.4)
+    p.drawEllipse(QPointF(10.4, 8.0), 1.4, 1.4)
+    p.drawEllipse(QPointF(6.8, 11.8), 1.4, 1.4)
+
+
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
@@ -336,6 +456,15 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.WIN_MAXIMIZE: _draw_win_maximize,
     UiIcon.WIN_RESTORE: _draw_win_restore,
     UiIcon.WIN_CLOSE: _draw_cross,
+    UiIcon.FILE_CODE: _draw_file_code,
+    UiIcon.FILE_JSON: _draw_file_json,
+    UiIcon.FILE_IMAGE: _draw_file_image,
+    UiIcon.FILE_TEXT: _draw_file_text,
+    UiIcon.SHIELD: _draw_shield,
+    UiIcon.BELL: _draw_bell,
+    UiIcon.ERROR_CIRCLE: _draw_error_circle,
+    UiIcon.POWER: _draw_power,
+    UiIcon.SETTINGS: _draw_settings,
 }
 
 

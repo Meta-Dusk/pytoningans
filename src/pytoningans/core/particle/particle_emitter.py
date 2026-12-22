@@ -38,8 +38,12 @@ class ParticleEmitter:
             if pos_override is not None:
                 self.pos = pos_override
             elif self.target is not None:
-                target_pos = self.target.pos()
-                conv_pos = Pos2D(target_pos.x(), target_pos.y())
+                if self.config.center_on_spawn and self.target.scene() is not None:
+                    center = self.target.sceneBoundingRect().center()
+                    conv_pos = Pos2D(center.x(), center.y())
+                else:
+                    target_pos = self.target.pos()
+                    conv_pos = Pos2D(target_pos.x(), target_pos.y())
                 self.pos = conv_pos + self.config.offset
 
         # Check total emitter duration

@@ -15,7 +15,7 @@ Modular Package Structure:
 """
 from __future__ import annotations
 
-__version__: str = "0.10.0"
+__version__: str = "0.11.0"
 
 from .protocol.core import (
     IEntityManager,
@@ -29,7 +29,12 @@ from .protocol.particle import (
     IParticleEmitter,
     ParticleConfigDTO,
     ParticleEmitterConfigDTO,
-    ParticlePresets
+    ParticlePresets,
+    DotShape,
+    SquareShape,
+    RingShape,
+    GlowCircleShape,
+    ProceduralShape,
 )
 
 from .protocol.entity import (
@@ -53,7 +58,6 @@ from .types import (
     ColorType,
     ITexture,
     IGraphicsItem,
-    TupleTextureDescriptor,
     ResolvableTexture,
     EntityType,
     EntityState,
@@ -127,8 +131,12 @@ __all__ = [
     # Graphical Types
     "ITexture",
     "IGraphicsItem",
-    "TupleTextureDescriptor",
     "ResolvableTexture",
+    "DotShape",
+    "SquareShape",
+    "RingShape",
+    "GlowCircleShape",
+    "ProceduralShape",
     
     # Enums
     "EntityType",
