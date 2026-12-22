@@ -2,9 +2,9 @@
 from __future__ import annotations
 
 import html
-from typing import TYPE_CHECKING, Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional, cast
 
-from PySide6.QtCore import QStringListModel, QUrl, Qt
+from PySide6.QtCore import QEvent, QStringListModel, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..core.logging import (
+    CLOSE_CONSOLE_SENTINEL,
     CLS_SENTINEL,
     CommandRegistry,
     LogLevel,
@@ -33,7 +34,8 @@ from .theme import get_main_icon
 from .title_bar import CustomTitleBar
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QCloseEvent, QKeyEvent, QResizeEvent
+    from PySide6.QtGui import QCloseEvent, QKeyEvent, QResizeEvent, QShowEvent
+    from PySide6.QtWidgets import QAbstractItemView
     from pathlib import Path
     from ..core.entity_manager import EntityManager
 
@@ -64,7 +66,7 @@ class _CommandInput(QLineEdit):
         self._history: list[str] = []
         self._history_idx: int = 0
         self._tab_matches: list[str] = []
-        self._tab_idx: int = 0
+        self._tab_idx: int = -1
 
         self._model = QStringListModel(registry.names(), self)
         self._completer = QCompleter(self._model, self)
@@ -79,42 +81,58 @@ class _CommandInput(QLineEdit):
             self._history.append(cmd)
         self._history_idx = len(self._history)
         self._tab_matches.clear()
-        self._tab_idx = 0
+        self._tab_idx = -1
 
     def _on_text_edited(self, text: str) -> None:
         self._tab_matches.clear()
-        self._tab_idx = 0
+        self._tab_idx = -1
         matches: list[str] = self._registry.get_completions(text)
         self._model.setStringList(matches)
+        self._completer.setCompletionPrefix(text)
+        if matches and text.strip():
+            self._completer.complete()
+
+    def event(self, event: QEvent) -> bool:
+        """Intercept Tab / Backtab before QWidget focus navigation runs."""
+        if event.type() == QEvent.Type.KeyPress:
+            key_event: QKeyEvent = cast("QKeyEvent", event)
+            key: int = key_event.key()
+            if key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+                self._handle_tab_complete(reverse=(key == Qt.Key.Key_Backtab))
+                return True
+        return super().event(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        key: int = event.key()
-        match key:
-            case Qt.Key.Key_Tab:
-                self._handle_tab_complete()
-                event.accept()
-                return
-            case Qt.Key.Key_Up:
+        popup: Optional[QAbstractItemView] = self._completer.popup()
+        popup_visible: bool = popup is not None and popup.isVisible()
+        if not popup_visible:
+            key: int = event.key()
+            if key == Qt.Key.Key_Up:
                 self._navigate_history(-1)
                 event.accept()
                 return
-            case Qt.Key.Key_Down:
+            if key == Qt.Key.Key_Down:
                 self._navigate_history(1)
                 event.accept()
                 return
         super().keyPressEvent(event)
 
-    def _handle_tab_complete(self) -> None:
+    def _handle_tab_complete(self, *, reverse: bool = False) -> None:
         if not self._tab_matches:
             self._tab_matches = self._registry.get_completions(self.text())
-            self._tab_idx = 0
+            self._tab_idx = -1
         if not self._tab_matches:
             return
-        chosen: str = self._tab_matches[self._tab_idx % len(self._tab_matches)]
-        self._tab_idx += 1
+        step: int = -1 if reverse else 1
+        self._tab_idx = (self._tab_idx + step) % len(self._tab_matches)
+        chosen: str = self._tab_matches[self._tab_idx]
         self.setText(chosen)
         self.setCursorPosition(len(chosen))
         self._model.setStringList(self._tab_matches)
+        if len(self._tab_matches) == 1:
+            popup: Optional[QAbstractItemView] = self._completer.popup()
+            if popup is not None:
+                popup.hide()
 
     def _navigate_history(self, delta: int) -> None:
         if not self._history:
@@ -314,9 +332,17 @@ class DeveloperConsoleDialog(QWidget):
         if output == CLS_SENTINEL:
             self._clear_view()
             return
+        if output == CLOSE_CONSOLE_SENTINEL:
+            self.close()
+            return
         if output:
             level = LogLevel.INFO if ok else LogLevel.WARN
             self.log_manager.log(level, output, source="Console")
+        self.cmd_input.setFocus()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.cmd_input.setFocus()
 
     def _clear_view(self) -> None:
         self._records.clear()

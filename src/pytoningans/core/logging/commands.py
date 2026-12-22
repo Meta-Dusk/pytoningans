@@ -20,6 +20,7 @@ if TYPE_CHECKING:
 
 
 CLS_SENTINEL: str = "__PYTONINGANS_CLS__"
+CLOSE_CONSOLE_SENTINEL: str = "__CLOSE_CONSOLE__"
 
 
 class CommandRegistry:
@@ -345,6 +346,12 @@ def build_default_command_registry(
         usage="cls",
         description="Clear the Developer Console output view.",
         handler=lambda _args: CLS_SENTINEL,
+    ))
+    registry.register(CommandSpec(
+        name="exit",
+        usage="exit",
+        description="Close the Developer Console window.",
+        handler=lambda _args: CLOSE_CONSOLE_SENTINEL,
     ))
     registry.register(CommandSpec(
         name="quit",

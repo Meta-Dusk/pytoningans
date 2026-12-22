@@ -1,5 +1,10 @@
 """Timestamped logging, file archiving, and Developer Console command registry."""
-from .commands import CLS_SENTINEL, CommandRegistry, build_default_command_registry
+from .commands import (
+    CLOSE_CONSOLE_SENTINEL,
+    CLS_SENTINEL,
+    CommandRegistry,
+    build_default_command_registry,
+)
 from .manager import LogManager, install_logging
 from .types import (
     CommandHandler,
@@ -12,6 +17,7 @@ from .types import (
 )
 
 __all__ = [
+    "CLOSE_CONSOLE_SENTINEL",
     "CLS_SENTINEL",
     "CommandHandler",
     "CommandRegistry",
