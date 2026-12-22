@@ -53,6 +53,10 @@ class BaseModPack:
         """Called when the modpack manifest and controller are loaded into memory."""
         pass
 
+    def on_update(self, dt: int) -> None:
+        """Called on every global engine tick with elapsed milliseconds `dt`."""
+        pass
+
     def on_entity_spawned(self, entity: IBaseEntity) -> None:
         """Called whenever any child entity belonging to this pack is spawned on screen."""
         pass

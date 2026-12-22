@@ -1,13 +1,14 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, Protocol, runtime_checkable
+from ...types import IGraphicsItem
 
 if TYPE_CHECKING:
-    from ...types import Pos2D, IGraphicsItem
+    from ...types import Pos2D
 
 
 @runtime_checkable
-class IParticle(Protocol):
+class IParticle(IGraphicsItem, Protocol):
     """Interface representing a moving particle (can be a projectile as well)."""
     velocity: Pos2D
     gravity: float

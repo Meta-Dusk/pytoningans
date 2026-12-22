@@ -77,6 +77,8 @@ class ParticleEmitterConfig:
     homing_speed: float = 0.0
 
     # Particle Flags
+    center_on_spawn: bool = False
+    """Center spawned particle pixmap on pos instead of using pos as top-left."""
     fade_out: bool = True
     """Emitted particles fade out on expiration."""
     bounce_bounds: bool = True
@@ -112,6 +114,8 @@ class ParticleConfig:
     """Duration in seconds."""
 
     # Visual FX Toggles
+    center_on_spawn: bool = False
+    """Center spawned particle pixmap on pos instead of using pos as top-left."""
     fade_out: bool = True
     """Fade out on expire."""
     scale_over_time: float = 1.0
@@ -164,6 +168,7 @@ class ParticleConfig:
         return cls(
             gravity=gravity,
             lifetime=lifetime,
+            center_on_spawn=emitter_cfg.center_on_spawn,
             fade_out=emitter_cfg.fade_out,
             scale_over_time=scale_target,
             rotation_speed=rotation_speed,

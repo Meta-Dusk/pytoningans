@@ -169,7 +169,6 @@ class MainMenu(QWidget):
             self.settings_dialog.show()
         else:
             self.settings_dialog.activateWindow()
-        self.settings_dialog.adjust_size_for_content()
 
     def _on_settings_destroyed(self) -> None:
         self.settings_dialog = None

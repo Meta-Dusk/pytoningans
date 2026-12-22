@@ -115,6 +115,9 @@ def _build_behavior_extra_modules(
     pack: Optional[ModPack],
 ) -> dict[str, ModuleType]:
     extras: dict[str, ModuleType] = {}
+    if pack is not None and pack._local_modules:
+        extras.update(pack._local_modules)
+
     mods_dir: Path = pack.folder_path.parent if pack is not None else mod_path.parent
     mods_mod = load_mods_enum_module(mods_dir)
     if mods_mod is not None:
@@ -186,19 +189,29 @@ def compile_behavior_mod(
             owned_roots.append(pack.folder_path)
 
         extras = _build_behavior_extra_modules(mod_folder_name, mod_path, pack)
+        captured: dict[str, ModuleType] = {}
         with scoped_script_import_context(
             search_dirs,
             owned_roots=owned_roots,
             extra_modules=extras,
-            isolated_roots=[mod_path],
+            isolated_roots=owned_roots,
+            captured_modules=captured,
         ) as newly_owned:
             spec.loader.exec_module(module)
 
         pack_roots: tuple[Path, ...] = (
             (pack.folder_path.resolve(),) if pack is not None else ()
         )
+        submod_roots: tuple[Path, ...] = (mod_path.resolve(),)
+        for cap_name, cap_mod in captured.items():
+            if pack is not None:
+                in_pack = is_module_under_roots(cap_mod, pack_roots)
+                in_submod = is_module_under_roots(cap_mod, submod_roots)
+                if in_pack and not in_submod:
+                    pack._local_modules[cap_name] = cap_mod
+
         for owned_name in newly_owned:
-            loaded_mod = sys.modules.get(owned_name)
+            loaded_mod: Optional[ModuleType] = sys.modules.get(owned_name)
             if pack is not None and loaded_mod is not None:
                 if is_module_under_roots(loaded_mod, pack_roots):
                     if owned_name not in pack._registered_module_names:

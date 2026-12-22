@@ -228,15 +228,18 @@ def scoped_script_import_context(
     owned_roots: Sequence[Path],
     extra_modules: Optional[dict[str, ModuleType]] = None,
     isolated_roots: Sequence[Path] = (),
+    captured_modules: Optional[dict[str, ModuleType]] = None,
 ) -> Generator[list[str]]:
     """
     Temporarily adds `search_dirs` to `sys.path`, binds `extra_modules`, shadows
-    conflicting cached sibling modules from other mods, and tracks newly loaded
-    modules owned by `owned_roots`.
+    conflicting cached sibling modules (and their submodules) from other mods,
+    and tracks newly loaded modules owned by `owned_roots`.
 
-    Any newly imported top-level (non-dotted) module living under `isolated_roots`
-    is removed from `sys.modules` on exit so separate mods never collide on names
-    like `utils.py` or `helpers.py`.
+    Any newly imported module living under `isolated_roots` (except internal
+    `_pyt_pack_*` / `_pyt_mod_*` namespace modules) is removed from `sys.modules`
+    on exit so separate packs and mods never collide on names like `scripts` or
+    `scripts.models`. If `captured_modules` is provided, newly loaded owned
+    modules are recorded there so a pack can re-bind them for its own sub-mods.
     """
     owned_tuple: tuple[Path, ...] = tuple(p.resolve() for p in owned_roots if p.exists())
     iso_tuple: tuple[Path, ...] = tuple(p.resolve() for p in isolated_roots if p.exists())
@@ -253,12 +256,17 @@ def scoped_script_import_context(
     sys.path[:] = prepend_dirs + [p for p in orig_path if p not in prepend_dirs]
 
     saved_shadowed: dict[str, Optional[ModuleType]] = {}
-    for cand_name in _collect_local_top_level_names(search_dirs):
-        cached: Optional[ModuleType] = sys.modules.get(cand_name)
-        if cached is not None and _should_shadow_cached(
-            cand_name, cached, owned_tuple, extras
-        ):
-            saved_shadowed[cand_name] = sys.modules.pop(cand_name)
+    local_top_names: set[str] = _collect_local_top_level_names(search_dirs)
+    if local_top_names:
+        for key in list(sys.modules.keys()):
+            top_name = key.split(".", 1)[0]
+            if top_name not in local_top_names:
+                continue
+            cached: Optional[ModuleType] = sys.modules.get(key)
+            if cached is not None and _should_shadow_cached(
+                key, cached, owned_tuple, extras
+            ):
+                saved_shadowed[key] = sys.modules.pop(key)
 
     saved_extras: dict[str, Optional[ModuleType]] = {}
     for name, mod in extras.items():
@@ -274,9 +282,12 @@ def scoped_script_import_context(
             mod: Optional[ModuleType] = sys.modules.get(name)
             if mod is None:
                 continue
+            is_internal_ns = name.startswith(("_pyt_pack_", "_pyt_mod_"))
             if is_module_under_roots(mod, owned_tuple):
                 newly_owned.append(name)
-            if "." not in name and is_module_under_roots(mod, iso_tuple):
+                if captured_modules is not None and not is_internal_ns:
+                    captured_modules[name] = mod
+            if not is_internal_ns and is_module_under_roots(mod, iso_tuple):
                 sys.modules.pop(name, None)
 
         _restore_sys_modules(saved_extras)

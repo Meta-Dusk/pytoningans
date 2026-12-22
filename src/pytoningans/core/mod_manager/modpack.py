@@ -38,6 +38,7 @@ class ModPack:
         self.controller: Optional[BaseModPack] = None
         self.script_module: Optional[ModuleType] = None
         self._registered_module_names: list[str] = []
+        self._local_modules: dict[str, ModuleType] = {}
         self.shared_state: dict[str, Any] = {}
         
         self.entities: dict[str, tuple[str, str]] = {}
@@ -66,6 +67,22 @@ class ModPack:
     @property
     def description(self) -> str:
         return self.manifest.description
+
+    def on_update(self, dt: int) -> None:
+        """Forwards the global engine tick (`dt` ms) to the pack controller."""
+        if self.controller is None:
+            return
+        if (
+            self.controller.entity_manager is None and
+            ModPackRegistry._entity_manager is not None
+        ):
+            self.controller.entity_manager = cast(
+                "IEntityManager", ModPackRegistry._entity_manager
+            )
+        try:
+            self.controller.on_update(dt)
+        except Exception as e:
+            print(f"Error in {self.id} on_update: {e}")
 
     def on_entity_spawned(self, entity: BaseEntity) -> None:
         """Notifies the pack controller when one of its child entities is spawned."""
@@ -181,6 +198,7 @@ class LoadedPackScript:
     controller: Optional[BaseModPack] = None
     module: Optional[ModuleType] = None
     registered_names: list[str] = field(default_factory=list)
+    local_modules: dict[str, ModuleType] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -205,6 +223,9 @@ def build_pack_script_boilerplate(pack_name: str) -> str:
         "    def on_pack_loaded(self) -> None:\n"
         "        # Initialize shared variables across all pack entities\n"
         "        self.shared_state['status'] = 'Active'\n\n"
+        "    def on_update(self, dt: int) -> None:\n"
+        "        # Called on every global engine tick with elapsed milliseconds `dt`\n"
+        "        pass\n\n"
         "    def on_entity_spawned(self, entity: IBaseEntity) -> None:\n"
         "        # Called when any entity belonging to this pack spawns\n"
         "        pass\n\n"
@@ -406,8 +427,13 @@ def load_pack_script(
             extras["mods"] = mods_mod
 
         search_dirs: list[Path] = [script_path.parent, pack_dir]
+        local_modules: dict[str, ModuleType] = {}
         with scoped_script_import_context(
-            search_dirs, owned_roots=[pack_dir], extra_modules=extras
+            search_dirs,
+            owned_roots=[pack_dir],
+            extra_modules=extras,
+            isolated_roots=[pack_dir],
+            captured_modules=local_modules,
         ) as newly_owned:
             spec.loader.exec_module(module)
 
@@ -420,6 +446,7 @@ def load_pack_script(
             controller=controller,
             module=module,
             registered_names=registered_names,
+            local_modules=local_modules,
         )
 
     except Exception as e:
@@ -475,6 +502,7 @@ class ModPackRegistry:
         loaded = load_pack_script(manifest, pack_dir)
         pack.script_module = loaded.module
         pack._registered_module_names = loaded.registered_names
+        pack._local_modules = dict(loaded.local_modules)
         if loaded.controller is not None:
             pack.controller = loaded.controller
             pack.shared_state = loaded.controller.shared_state
@@ -510,5 +538,6 @@ class ModPackRegistry:
         for pack in cls._active_packs.values():
             for mod_name in pack._registered_module_names:
                 sys.modules.pop(mod_name, None)
+            pack._local_modules.clear()
         cls._active_packs.clear()
 

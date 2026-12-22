@@ -36,7 +36,13 @@ class Particle(QGraphicsPixmapItem):
         super().__init__(pixmap, parent)
         self.config: ParticleConfig = config or ParticleConfig()
 
-        self.setPos(*pos)
+        if self.config.center_on_spawn:
+            self.setPos(
+                pos.x - pixmap.width() / 2.0,
+                pos.y - pixmap.height() / 2.0,
+            )
+        else:
+            self.setPos(*pos)
         self.setTransformOriginPoint(pixmap.width() / 2.0, pixmap.height() / 2.0)
         
         self.velocity: Pos2D = velocity

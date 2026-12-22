@@ -132,6 +132,9 @@ class EntityManager:
         for world in self.active_worlds:
             world.update_systems(dt)
 
+        for pack in ModPackRegistry.get_all_packs().values():
+            pack.on_update(dt)
+
         self._show_stats_overlay(dt)
 
         total_active: int = (
