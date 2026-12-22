@@ -33,10 +33,7 @@ class ModPreviewCard(QFrame):
         self.thumb_lbl = QLabel("—")
         self.thumb_lbl.setFixedSize(48, 48)
         self.thumb_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.thumb_lbl.setStyleSheet(
-            "background-color: #181825; border: 1px solid #313244; "
-            "border-radius: 5px; color: #6c7086;"
-        )
+        self.thumb_lbl.setObjectName("ThumbPreviewBox")
         prev_top.addWidget(self.thumb_lbl)
 
         text_col = QVBoxLayout()

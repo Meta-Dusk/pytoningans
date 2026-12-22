@@ -3,8 +3,16 @@ from __future__ import annotations
 from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QPushButton, QLabel, QFrame, QHBoxLayout
+    QComboBox,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
 )
+
+from ..theme import UiIcon, apply_button_icon
 
 if TYPE_CHECKING:
     from pytoningans.core.entity_manager import EntityManager
@@ -124,6 +132,45 @@ class LiveControlsPanel(QWidget):
 
         layout.addWidget(self._create_separator())
 
+        # Time Control Section
+        time_label = QLabel("Time Control:")
+        time_label.setObjectName("SectionHeader")
+        layout.addWidget(time_label)
+
+        time_frame = QFrame()
+        time_frame.setObjectName("ActionRow")
+        time_layout = QHBoxLayout(time_frame)
+        time_layout.setContentsMargins(10, 5, 10, 5)
+        time_layout.setSpacing(6)
+
+        self.pause_btn = QPushButton("Pause")
+        self.pause_btn.setObjectName("RowBtn")
+        self.pause_btn.setToolTip("Pause or resume simulation ticks")
+        apply_button_icon(self.pause_btn, UiIcon.PAUSE, size=12)
+        self.pause_btn.clicked.connect(self._on_toggle_pause)
+        time_layout.addWidget(self.pause_btn)
+
+        self.step_btn = QPushButton("Step")
+        self.step_btn.setObjectName("RowBtn")
+        self.step_btn.setToolTip("Advance one simulation frame while paused")
+        self.step_btn.clicked.connect(lambda: self.manager.step_once(16))
+        time_layout.addWidget(self.step_btn)
+
+        time_layout.addStretch()
+
+        self.speed_combo = QComboBox()
+        self._speed_presets: tuple[float, ...] = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0)
+        for val in self._speed_presets:
+            self.speed_combo.addItem(f"{val:g}x", val)
+        self.speed_combo.setCurrentIndex(self._speed_presets.index(1.0))
+        self.speed_combo.setToolTip("Simulation speed multiplier")
+        self.speed_combo.currentIndexChanged.connect(self._on_speed_changed)
+        time_layout.addWidget(self.speed_combo)
+
+        layout.addWidget(time_frame)
+
+        layout.addWidget(self._create_separator())
+
         # Global Actions Section
         global_label = QLabel("Global Actions:")
         global_label.setObjectName("SectionHeader")
@@ -171,6 +218,33 @@ class LiveControlsPanel(QWidget):
         self.close_all_objects_btn.setEnabled(
             total_entities > 0 or total_structs > 0 or total_items > 0
         )
+
+        is_paused: bool = self.manager.is_paused
+        self.pause_btn.setText("Resume" if is_paused else "Pause")
+        apply_button_icon(
+            self.pause_btn,
+            UiIcon.PLAY if is_paused else UiIcon.PAUSE,
+            size=12,
+        )
+        self.step_btn.setEnabled(is_paused)
+
+        current_scale: float = self.manager.time_scale
+        best_idx: int = min(
+            range(len(self._speed_presets)),
+            key=lambda i: abs(self._speed_presets[i] - current_scale),
+        )
+        if self.speed_combo.currentIndex() != best_idx:
+            self.speed_combo.blockSignals(True)
+            self.speed_combo.setCurrentIndex(best_idx)
+            self.speed_combo.blockSignals(False)
+
+    def _on_toggle_pause(self) -> None:
+        self.manager.toggle_pause()
+        self.update_stats()
+
+    def _on_speed_changed(self, index: int) -> None:
+        if 0 <= index < len(self._speed_presets):
+            self.manager.set_time_scale(self._speed_presets[index])
 
     def _on_kill_alive_clicked(self) -> None:
         """Triggers the death state/animation for all currently alive entities."""

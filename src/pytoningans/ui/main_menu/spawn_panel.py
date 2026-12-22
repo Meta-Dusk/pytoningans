@@ -80,9 +80,7 @@ class SpawnPanel(QWidget):
         self.selected_thumb_lbl = QLabel()
         self.selected_thumb_lbl.setFixedSize(36, 36)
         self.selected_thumb_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.selected_thumb_lbl.setStyleSheet(
-            "background-color: #181825; border: 1px solid #313244; border-radius: 4px; color: #6c7086;"
-        )
+        self.selected_thumb_lbl.setObjectName("ThumbPreviewBox")
         selector_layout.addWidget(self.selected_thumb_lbl)
 
         info_col = QVBoxLayout()

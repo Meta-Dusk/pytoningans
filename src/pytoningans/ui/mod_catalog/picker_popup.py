@@ -119,10 +119,7 @@ class ModPickerPopup(QDialog):
         self.preview_thumb = QLabel("No Preview")
         self.preview_thumb.setFixedSize(112, 112)
         self.preview_thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.preview_thumb.setStyleSheet(
-            "background-color: #181825; border: 1px solid #313244; "
-            "border-radius: 6px; color: #6c7086;"
-        )
+        self.preview_thumb.setObjectName("ThumbPreviewBox")
         preview_inner_layout.addWidget(
             self.preview_thumb, alignment=Qt.AlignmentFlag.AlignCenter
         )

@@ -236,7 +236,8 @@ class ModBrowserDialog(QDialog):
         # --- Footer Status Bar ---
         footer_layout = QHBoxLayout()
         self.count_label = QLabel("Loading community catalog...")
-        self.count_label.setStyleSheet("color: #a6adc8; font-size: 11px;")
+        self.count_label.setObjectName("HelperText")
+        self.count_label.setStyleSheet("font-size: 11px;")
         footer_layout.addWidget(self.count_label)
         footer_layout.addStretch()
 

@@ -25,7 +25,7 @@ from PySide6.QtWidgets import (
 
 from pytoningans.core.constants import EntityType, VerificationStatus
 from ...mod_browser.auth import AuthManager
-from ...theme import IconLabel, UiIcon, render_glyph_pixmap
+from ...theme import IconLabel, UiIcon, get_active_palette, render_glyph_pixmap
 from ..thumbnails import (
     ImageUrlCheckResult,
     RemoteThumbnailWorker,
@@ -36,6 +36,7 @@ from ..thumbnails import (
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPixmap
+    from ...theme import ThemePalette
     from ..models import CommunityModItem
     from ...mod_browser.auth import UserProfile
     from ..thumbnails import PackSubModPreview
@@ -181,8 +182,9 @@ class ModCardWidget(QFrame):
         thumb = QLabel(self)
         thumb.setFixedSize(_MAIN_THUMB_SIZE, _MAIN_THUMB_SIZE)
         thumb.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        p: ThemePalette = get_active_palette()
         thumb.setStyleSheet(
-            "background-color: #181825; border: 1px solid #313244; "
+            f"background-color: {p.input_bg}; border: 1px solid {p.input_border}; "
             "border-radius: 8px;"
         )
         local_pix: Optional[QPixmap] = None
@@ -254,10 +256,11 @@ class ModCardWidget(QFrame):
         info_col.addLayout(self._build_header_row())
         info_col.addLayout(self._build_author_row())
 
+        p: ThemePalette = get_active_palette()
         desc_label = QLabel(self.mod_item.description)
         desc_label.setWordWrap(True)
         desc_label.setStyleSheet(
-            "color: #bac2de; font-size: 12px; margin-top: 2px;"
+            f"color: {p.text_base}; font-size: 12px; margin-top: 2px;"
         )
         info_col.addWidget(desc_label)
 
@@ -291,9 +294,10 @@ class ModCardWidget(QFrame):
             type_badge.setObjectName("BadgeEntity")
         header_layout.addWidget(type_badge)
 
+        p: ThemePalette = get_active_palette()
         name_label = QLabel(self.mod_item.name)
         name_label.setStyleSheet(
-            "font-size: 14px; font-weight: bold; color: #cdd6f4;"
+            f"font-size: 14px; font-weight: bold; color: {p.text_base};"
         )
         header_layout.addWidget(name_label, stretch=1)
 
@@ -361,13 +365,14 @@ class ModCardWidget(QFrame):
         sub_layout = QHBoxLayout()
         sub_layout.setSpacing(6)
 
+        p: ThemePalette = get_active_palette()
         by_label = QLabel("by")
-        by_label.setStyleSheet("color: #a6adc8; font-size: 12px;")
+        by_label.setStyleSheet(f"color: {p.helper_text}; font-size: 12px;")
         sub_layout.addWidget(by_label)
 
         author_label = QLabel(self.mod_item.author)
         author_label.setStyleSheet(
-            "color: #cdd6f4; font-size: 12px; font-weight: bold;"
+            f"color: {p.text_base}; font-size: 12px; font-weight: bold;"
         )
         sub_layout.addWidget(author_label)
 
@@ -423,7 +428,7 @@ class ModCardWidget(QFrame):
         meta_label = QLabel(
             f"• v{self.mod_item.version} • {self.mod_item.formatted_size}{sub_type}"
         )
-        meta_label.setStyleSheet("color: #a6adc8; font-size: 12px;")
+        meta_label.setStyleSheet(f"color: {p.helper_text}; font-size: 12px;")
         sub_layout.addWidget(meta_label)
         sub_layout.addStretch()
         return sub_layout
@@ -431,11 +436,12 @@ class ModCardWidget(QFrame):
     def _build_tags_row(self) -> QHBoxLayout:
         tags_layout = QHBoxLayout()
         tags_layout.setSpacing(5)
+        p: ThemePalette = get_active_palette()
         for tag in self.mod_item.tags[:6]:
             chip = QLabel(f"#{tag}")
             chip.setStyleSheet(
-                "background-color: #1e1e2e; color: #9399b2; "
-                "border: 1px solid #313244; border-radius: 4px; "
+                f"background-color: {p.action_row_bg}; color: {p.helper_text}; "
+                f"border: 1px solid {p.action_row_border}; border-radius: 4px; "
                 "padding: 1px 6px; font-size: 10px;"
             )
             tags_layout.addWidget(chip)
@@ -454,15 +460,16 @@ class ModCardWidget(QFrame):
         if summary:
             base_label = f"{base_label}  •  {summary}"
 
+        p: ThemePalette = get_active_palette()
         toggle_btn = QPushButton(base_label, self)
         toggle_btn.setStyleSheet(
-            "QPushButton { text-align: left; background-color: #181825; "
-            "color: #89dceb; border: 1px solid #313244; border-radius: 5px; "
+            f"QPushButton {{ text-align: left; background-color: {p.input_bg}; "
+            f"color: {p.accent}; border: 1px solid {p.input_border}; border-radius: 5px; "
             "padding: 4px 10px; font-size: 11px; }"
-            "QPushButton:hover { background-color: #1e1e2e; }"
+            f"QPushButton:hover {{ background-color: {p.btn_hover_bg}; }}"
         )
         toggle_btn.setIcon(
-            render_glyph_pixmap(UiIcon.CHEVRON_RIGHT, size=12, color="#89dceb")
+            render_glyph_pixmap(UiIcon.CHEVRON_RIGHT, size=12, color=p.accent)
         )
         toggle_btn.clicked.connect(lambda: self._toggle_pack_contents(previews))
         self._contents_toggle_btn = toggle_btn
@@ -470,7 +477,7 @@ class ModCardWidget(QFrame):
 
         drawer = QFrame(self)
         drawer.setStyleSheet(
-            "QFrame { background-color: #181825; border: 1px solid #313244; "
+            f"QFrame {{ background-color: {p.input_bg}; border: 1px solid {p.input_border}; "
             "border-radius: 6px; }"
         )
         drawer_layout = QVBoxLayout(drawer)
@@ -497,7 +504,7 @@ class ModCardWidget(QFrame):
 
             grid = QGridLayout()
             grid.setSpacing(6)
-            cols = 3
+            cols: int = 3
             for idx, item in enumerate(items):
                 tile = self._build_submod_tile(item, drawer)
                 grid.addWidget(tile, idx // cols, idx % cols)
@@ -510,10 +517,11 @@ class ModCardWidget(QFrame):
     def _build_submod_tile(
         self, preview: PackSubModPreview, parent: QWidget
     ) -> QFrame:
+        p: ThemePalette = get_active_palette()
         tile = QFrame(parent)
         tile.setStyleSheet(
-            "QFrame { background-color: #1e1e2e; border: 1px solid #313244; "
-            "border-radius: 4px; }"
+            f"QFrame {{ background-color: {p.action_row_bg}; "
+            f"border: 1px solid {p.action_row_border}; border-radius: 4px; }}"
         )
         row = QHBoxLayout(tile)
         row.setContentsMargins(5, 4, 6, 4)
@@ -542,7 +550,9 @@ class ModCardWidget(QFrame):
         row.addWidget(icon_lbl)
 
         name_lbl = QLabel(preview.name, tile)
-        name_lbl.setStyleSheet("color: #cdd6f4; font-size: 11px; border: none;")
+        name_lbl.setStyleSheet(
+            f"color: {p.text_base}; font-size: 11px; border: none;"
+        )
         name_lbl.setWordWrap(True)
         row.addWidget(name_lbl, stretch=1)
         return tile
@@ -614,14 +624,15 @@ class ModCardWidget(QFrame):
         )
         footer_layout.addWidget(rating_lbl)
 
+        p: ThemePalette = get_active_palette()
         dl_lbl = IconLabel(
             str(self.mod_item.downloads),
             icon_name=UiIcon.DOWNLOAD,
             icon_size=12,
-            icon_color="#a6adc8",
+            icon_color=p.helper_text,
             spacing=4,
         )
-        dl_lbl.set_text_style("color: #a6adc8; font-size: 12px;")
+        dl_lbl.set_text_style(f"color: {p.helper_text}; font-size: 12px;")
         footer_layout.addWidget(dl_lbl)
         footer_layout.addStretch()
 
@@ -629,7 +640,7 @@ class ModCardWidget(QFrame):
             changelog_btn = QPushButton("Changelog")
             changelog_btn.setToolTip("View version history and release notes")
             changelog_btn.setStyleSheet(
-                "padding: 4px 8px; font-size: 11px; color: #a6adc8;"
+                f"padding: 4px 8px; font-size: 11px; color: {p.helper_text};"
             )
             changelog_btn.clicked.connect(self._show_changelog)
             footer_layout.addWidget(changelog_btn)

@@ -323,6 +323,36 @@ def build_default_command_registry(
         ),
         completer=lambda args: ["on", "off"] if len(args) <= 1 else [],
     ))
+    def _timescale_handler(args: list[str]) -> str:
+        if not args:
+            return f"Simulation timescale: {entity_manager.time_scale:g}x"
+        try:
+            scale = float(args[0])
+        except ValueError:
+            return "Usage: timescale [0.1..3.0]"
+        entity_manager.set_time_scale(scale)
+        return f"Simulation timescale set to {entity_manager.time_scale:g}x."
+
+    def _pause_handler(_args: list[str]) -> str:
+        paused: bool = entity_manager.toggle_pause()
+        return "Simulation paused." if paused else "Simulation resumed."
+
+    registry.register(CommandSpec(
+        name="timescale",
+        usage="timescale [0.1..3.0]",
+        description="Get or set the simulation speed multiplier.",
+        handler=_timescale_handler,
+        completer=lambda args: (
+            ["0.25", "0.5", "0.75", "1.0", "1.5", "2.0"]
+            if len(args) <= 1 else []
+        ),
+    ))
+    registry.register(CommandSpec(
+        name="pause",
+        usage="pause",
+        description="Toggle pausing simulation ticks.",
+        handler=_pause_handler,
+    ))
     registry.register(CommandSpec(
         name="reload",
         usage="reload",

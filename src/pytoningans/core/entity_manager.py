@@ -51,6 +51,10 @@ class EntityManager:
         self.spawning_system: SpawningSystem = SpawningSystem(self)
         self.ui_manager: CustomUIManager = CustomUIManager()
         ModPackRegistry.set_entity_manager(self)
+
+        self.time_scale: float = 1.0
+        self.is_paused: bool = False
+        self._sim_dt_accum: float = 0.0
         
         self._stats_overlay: Optional[StatsOverlayWindow] = None
         self._last_stats_pos: Optional[QPoint] = None
@@ -86,6 +90,32 @@ class EntityManager:
         self.active_window_titles = titles
         self._vision_in_progress = False
         self._vision_worker = None
+
+    def set_time_scale(self, scale: float) -> None:
+        """Sets simulation speed multiplier clamped to [0.1, 3.0]."""
+        self.time_scale = max(0.1, min(3.0, float(scale)))
+        if abs(self.time_scale - 1.0) < 1e-3:
+            self.time_scale = 1.0
+            self._sim_dt_accum = 0.0
+
+    def set_paused(self, paused: bool) -> None:
+        """Pauses or resumes world and modpack simulation ticks."""
+        self.is_paused = bool(paused)
+
+    def toggle_pause(self) -> bool:
+        """Toggles simulation pause state and returns the new value."""
+        self.is_paused = not self.is_paused
+        return self.is_paused
+
+    def step_once(self, step_ms: int = 16) -> None:
+        """Advances a single simulation tick (useful while paused)."""
+        self._step_simulation(max(1, int(step_ms)))
+
+    def _step_simulation(self, sim_dt: int) -> None:
+        for world in self.active_worlds:
+            world.update_systems(sim_dt)
+        for pack in ModPackRegistry.get_all_packs().values():
+            pack.on_update(sim_dt)
 
     def _global_tick(self) -> None:
         """The heartbeat of the entire application across all worlds."""
@@ -129,11 +159,18 @@ class EntityManager:
                 if world.active_taskbar_rects or world._prev_taskbar_top is not None:
                     world.update_taskbar_rects([], dt)
 
-        for world in self.active_worlds:
-            world.update_systems(dt)
-
-        for pack in ModPackRegistry.get_all_packs().values():
-            pack.on_update(dt)
+        if not self.is_paused:
+            if abs(self.time_scale - 1.0) < 1e-3:
+                self._step_simulation(dt)
+            else:
+                self._sim_dt_accum = min(
+                    self._sim_dt_accum + dt * self.time_scale, 64.0
+                )
+                steps: int = 0
+                while self._sim_dt_accum >= 16.0 and steps < 4:
+                    self._sim_dt_accum -= 16.0
+                    self._step_simulation(16)
+                    steps += 1
 
         self._show_stats_overlay(dt)
 

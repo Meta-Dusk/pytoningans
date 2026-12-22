@@ -23,7 +23,7 @@ from pytoningans.core.mod_manager import (
     resolve_mod_path, export_mod_or_pack_to_zip, scan_mod_or_pack,
     scan_pack_sub_mods, SecurityRiskLevel, ModPackRegistry
 )
-from pytoningans.ui.title_bar import CustomTitleBar
+from ...title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon, formatted_size
 from ..auth import AuthManager
 from ..models import parse_semver
@@ -36,6 +36,7 @@ from .auth_dialog import AuthDialog
 
 if TYPE_CHECKING:
     from pytoningans.core.mod_manager import ModPack, SecurityReport, ModManager
+    from ...theme import ThemePalette
     from ..client import ModBrowserClient
     from ..models import CommunityModItem
 
@@ -106,14 +107,21 @@ class PublishModDialog(QDialog):
         layout.addWidget(QLabel("Creator Handle:"))
         self.author_input = QLineEdit(author_name)
         self.author_input.setReadOnly(True)
-        self.author_input.setStyleSheet("background-color: #2b2b3b; color: #a6adc8;")
+        self.author_input.setObjectName("ReadOnlyInput")
+        from ...theme import get_active_palette
+        p: ThemePalette = get_active_palette()
+        self.author_input.setStyleSheet(
+            f"background-color: {p.input_bg}; color: {p.helper_text};"
+        )
         layout.addWidget(self.author_input)
 
         # Version
         ver_layout = QHBoxLayout()
         ver_layout.addWidget(QLabel("Release Version:"))
         self.ver_hint_label = QLabel("(Must be higher than current)")
-        self.ver_hint_label.setStyleSheet("color: #a6adc8; font-size: 10px; font-style: italic;")
+        self.ver_hint_label.setStyleSheet(
+            f"color: {p.helper_text}; font-size: 10px; font-style: italic;"
+        )
         ver_layout.addWidget(self.ver_hint_label)
         ver_layout.addStretch()
         layout.addLayout(ver_layout)
@@ -145,9 +153,7 @@ class PublishModDialog(QDialog):
         self.icon_url_preview = QLabel()
         self.icon_url_preview.setFixedSize(36, 36)
         self.icon_url_preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.icon_url_preview.setStyleSheet(
-            "background-color: #181825; border: 1px solid #313244; border-radius: 4px;"
-        )
+        self.icon_url_preview.setObjectName("ThumbPreviewBox")
         thumb_row.addWidget(self.icon_url_preview)
 
         self.icon_url_input = QLineEdit()

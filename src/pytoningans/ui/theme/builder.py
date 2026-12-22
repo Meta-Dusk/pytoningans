@@ -26,11 +26,20 @@ def _get_focus_styles(palette: ThemePalette) -> str:
         QPlainTextEdit:focus, QSpinBox:focus, QDoubleSpinBox:focus {{
             border: 2px solid {accent};
         }}
-        QCheckBox:focus::indicator, QRadioButton:focus::indicator {{
+        QCheckBox::indicator:focus, QRadioButton::indicator:focus {{
             border: 2px solid {accent};
+        }}
+        QCheckBox:focus, QRadioButton:focus {{
+            color: {accent};
         }}
         QTabBar::tab:focus {{
             border-bottom: 2px solid {accent};
+        }}
+        QLabel#ThumbPreviewBox {{
+            background-color: {palette.input_bg};
+            border: 1px solid {palette.input_border};
+            border-radius: 6px;
+            color: {palette.helper_text};
         }}
     """
 

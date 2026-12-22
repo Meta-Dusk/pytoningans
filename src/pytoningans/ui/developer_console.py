@@ -30,13 +30,14 @@ from ..core.logging import (
 )
 from ..utils.paths import get_logs_directory
 from .mod_editor.components import CustomSizeGrip
-from .theme import get_main_icon
+from .theme import get_active_palette, get_main_icon
 from .title_bar import CustomTitleBar
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QCloseEvent, QKeyEvent, QResizeEvent, QShowEvent
     from PySide6.QtWidgets import QAbstractItemView
     from pathlib import Path
+    from .theme import ThemePalette
     from ..core.entity_manager import EntityManager
 
 
@@ -221,9 +222,10 @@ class DeveloperConsoleDialog(QWidget):
         self.output_view = QPlainTextEdit(body)
         self.output_view.setReadOnly(True)
         self.output_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.WidgetWidth)
+        p: ThemePalette = get_active_palette()
         self.output_view.setStyleSheet(
-            "QPlainTextEdit { background-color: #11111b; color: #cdd6f4; "
-            "border: 1px solid #313244; border-radius: 6px; padding: 6px; }"
+            f"QPlainTextEdit {{ background-color: {p.input_bg}; color: {p.text_base}; "
+            f"border: 1px solid {p.input_border}; border-radius: 6px; padding: 6px; }}"
         )
         layout.addWidget(self.output_view, stretch=1)
 
@@ -273,7 +275,7 @@ class DeveloperConsoleDialog(QWidget):
         return True
 
     def _format_html(self, record: LogRecord) -> str:
-        color: str = _LEVEL_COLORS.get(record.level, "#cdd6f4")
+        color: str = _LEVEL_COLORS.get(record.level, get_active_palette().text_base)
         ts_html: str = html.escape(f"[{record.timestamp}]")
         lvl_html: str = html.escape(f"[{record.level.value}]")
         src_html: str = (
