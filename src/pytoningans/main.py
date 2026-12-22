@@ -13,6 +13,7 @@ from pytoningans.core.logging import LogLevel, LogManager, install_logging
 from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
+from pytoningans.ui.focus_nav import install_global_focus_nav_filter
 from pytoningans.ui.loading_screen import StartupLoadingScreen
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.tray_menu import AppTray
@@ -34,6 +35,7 @@ def _close_open_windows(menu: MainMenu) -> None:
         menu.mod_settings_dialog,
         menu.settings_dialog,
         menu.console_dialog,
+        menu.notifications_dialog,
     ):
         if child is not None:
             child.close()
@@ -50,6 +52,7 @@ def main() -> None:
     
     app: QApplication = QApplication(sys.argv)
     install_global_tooltip_filter(app)
+    install_global_focus_nav_filter(app)
     
     app.installEventFilter(StrictClickWheelFilter(app))
     

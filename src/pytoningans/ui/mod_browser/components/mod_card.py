@@ -11,6 +11,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import Qt, Signal
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -30,6 +31,7 @@ from ..thumbnails import (
     RemoteThumbnailWorker,
     load_local_mod_thumbnail,
     resolve_pack_submod_previews,
+    resolve_result_pixmap,
 )
 
 if TYPE_CHECKING:
@@ -214,13 +216,13 @@ class ModCardWidget(QFrame):
         self._thumb_worker = worker
 
         def _on_loaded(result: object) -> None:
-            if (
-                isinstance(result, ImageUrlCheckResult) and
-                result.valid and
-                result.pixmap is not None and
-                not result.pixmap.isNull()
-            ):
-                target_label.setPixmap(result.pixmap)
+            if not isValid(target_label) or not isinstance(result, ImageUrlCheckResult):
+                return
+            pix: Optional[QPixmap] = resolve_result_pixmap(
+                url, _MAIN_THUMB_SIZE - 8, result
+            )
+            if pix is not None and not pix.isNull():
+                target_label.setPixmap(pix)
 
         def _on_finished() -> None:
             if self._thumb_worker is worker:
@@ -585,7 +587,7 @@ class ModCardWidget(QFrame):
             )
             footer_layout.addWidget(inspect_btn)
 
-            pub_btn = QPushButton("Publish to Community")
+            pub_btn = QPushButton("Publish to Community", self)
             pub_btn.setObjectName("SuccessBtn")
             pub_btn.setToolTip(
                 f"Package and publish '{self.mod_item.name}' to the community catalog"
@@ -596,8 +598,8 @@ class ModCardWidget(QFrame):
             pub_btn.clicked.connect(
                 lambda: self.publish_requested.emit(self.mod_item)
             )
-            pub_btn.setVisible(self.online_mode)
             footer_layout.addWidget(pub_btn)
+            pub_btn.setVisible(self.online_mode)
             return footer_layout
 
         rating_lbl = IconLabel(
@@ -632,14 +634,14 @@ class ModCardWidget(QFrame):
             changelog_btn.clicked.connect(self._show_changelog)
             footer_layout.addWidget(changelog_btn)
 
-        rate_btn = QPushButton("Rate")
+        rate_btn = QPushButton("Rate", self)
         rate_btn.setToolTip(
             f"Submit a rating (1.0-10.0) for {self.mod_item.name}"
         )
         rate_btn.setStyleSheet("padding: 4px 8px; font-size: 11px;")
         rate_btn.clicked.connect(lambda: self.rate_requested.emit(self.mod_item))
-        rate_btn.setVisible(self.online_mode)
         footer_layout.addWidget(rate_btn)
+        rate_btn.setVisible(self.online_mode)
 
         inspect_btn = QPushButton("Inspect")
         inspect_btn.setToolTip(

@@ -39,6 +39,7 @@ class ImageUrlCheckResult:
     valid: bool
     message: str
     pixmap: Optional[QPixmap] = None
+    image: Optional[QImage] = None
     content_type: str = ""
     size_bytes: int = 0
 
@@ -91,14 +92,33 @@ def validate_image_url_syntax(url: str) -> tuple[bool, str]:
     return True, "URL syntax is valid."
 
 
-def _scale_image_to_pixmap(img: QImage, size: int) -> QPixmap:
-    pix = QPixmap.fromImage(img)
-    return pix.scaled(
+def _scale_image(img: QImage, size: int) -> QImage:
+    return img.scaled(
         size,
         size,
         Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation,
     )
+
+
+def _scale_image_to_pixmap(img: QImage, size: int) -> QPixmap:
+    return QPixmap.fromImage(_scale_image(img, size))
+
+
+def resolve_result_pixmap(
+    url: str, size: int, result: ImageUrlCheckResult
+) -> Optional[QPixmap]:
+    """Converts a worker `ImageUrlCheckResult` to a cached `QPixmap` on the GUI thread."""
+    if not result.valid:
+        return None
+    if result.pixmap is not None and not result.pixmap.isNull():
+        return result.pixmap
+    if result.image is None or result.image.isNull():
+        return None
+    pix = QPixmap.fromImage(result.image)
+    if not pix.isNull():
+        _REMOTE_THUMB_CACHE[(url.strip(), size)] = pix
+    return pix
 
 
 def _disk_cache_path(url: str) -> Path:
@@ -112,6 +132,7 @@ def fetch_and_verify_image_url(
     size: int = 64,
     max_bytes: int = _MAX_REMOTE_IMAGE_BYTES,
     timeout: float = _DEFAULT_TIMEOUT_SEC,
+    decode_pixmap: bool = True,
 ) -> ImageUrlCheckResult:
     """Fetches a remote URL and verifies its Content-Type and image payload."""
     cleaned: str = url.strip()
@@ -120,14 +141,15 @@ def fetch_and_verify_image_url(
         return ImageUrlCheckResult(valid=False, message=reason)
 
     mem_key: tuple[str, int] = (cleaned, size)
-    cached_pix: Optional[QPixmap] = _REMOTE_THUMB_CACHE.get(mem_key)
-    if cached_pix is not None and not cached_pix.isNull():
-        return ImageUrlCheckResult(
-            valid=True,
-            message="Loaded from thumbnail cache.",
-            pixmap=cached_pix,
-            content_type="image/*",
-        )
+    if decode_pixmap:
+        cached_pix: Optional[QPixmap] = _REMOTE_THUMB_CACHE.get(mem_key)
+        if cached_pix is not None and not cached_pix.isNull():
+            return ImageUrlCheckResult(
+                valid=True,
+                message="Loaded from thumbnail cache.",
+                pixmap=cached_pix,
+                content_type="image/*",
+            )
 
     cache_file: Path = _disk_cache_path(cleaned)
     if cache_file.is_file():
@@ -135,6 +157,14 @@ def fetch_and_verify_image_url(
             raw: bytes = cache_file.read_bytes()
             img = QImage.fromData(raw)
             if not img.isNull():
+                if not decode_pixmap:
+                    return ImageUrlCheckResult(
+                        valid=True,
+                        message="Loaded from disk cache.",
+                        image=_scale_image(img, size),
+                        content_type="image/*",
+                        size_bytes=len(raw),
+                    )
                 pix: QPixmap = _scale_image_to_pixmap(img, size)
                 _REMOTE_THUMB_CACHE[mem_key] = pix
                 return ImageUrlCheckResult(
@@ -192,6 +222,15 @@ def fetch_and_verify_image_url(
         cache_file.write_bytes(data)
     except OSError:
         pass
+
+    if not decode_pixmap:
+        return ImageUrlCheckResult(
+            valid=True,
+            message=f"Verified image ({content_type}, {img.width()}x{img.height()}).",
+            image=_scale_image(img, size),
+            content_type=content_type,
+            size_bytes=len(data),
+        )
 
     pix: QPixmap = _scale_image_to_pixmap(img, size)
     _REMOTE_THUMB_CACHE[mem_key] = pix
@@ -340,5 +379,7 @@ class RemoteThumbnailWorker(QThread):
         self.size: int = size
 
     def run(self) -> None:
-        result: ImageUrlCheckResult = fetch_and_verify_image_url(self.url, size=self.size)
+        result: ImageUrlCheckResult = fetch_and_verify_image_url(
+            self.url, size=self.size, decode_pixmap=False
+        )
         self.result_ready.emit(result)

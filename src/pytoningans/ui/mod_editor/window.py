@@ -5,7 +5,7 @@ from typing import Callable, Optional, TYPE_CHECKING
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QScrollArea, QFrame, QSplitter,
-    QMessageBox, QLabel, QLineEdit, QFileDialog
+    QMessageBox, QLabel, QLineEdit, QFileDialog, QTabWidget
 )
 from PySide6.QtCore import Qt, Signal, QUrl, QTimer
 from PySide6.QtGui import QGuiApplication, QDesktopServices
@@ -113,19 +113,12 @@ class ModEditorWindow(QWidget):
         
         content_widget = QWidget()
         content_layout = QVBoxLayout(content_widget)
-        content_layout.setContentsMargins(20, 15, 20, 5)
-        
-        # Header Info
-        header_lbl = QLabel("Grid automatically splits your sprite sheet.\nEnsure every state is mapped.")
-        header_lbl.setObjectName("HelperText")
-        header_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        content_layout.addWidget(header_lbl)
-        
+        content_layout.setContentsMargins(16, 12, 16, 5)
+
         self.sheet_info_label = QLabel()
         self.sheet_info_label.setObjectName("BannerText")
         self.sheet_info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        content_layout.addWidget(self.sheet_info_label)
-        
+
         # Instantiate Subsystems
         self.dialogue_panel = DialoguePanel(self.controller)
         self.behavior_stats = BehaviorStatsPanel(self.controller)
@@ -140,7 +133,7 @@ class ModEditorWindow(QWidget):
         self.instance_names_panel = InstanceNamesPanel(self.controller)
         self.tags_panel = TagsPanel(self.controller)
         self.modpack_controller_panel = ModPackControllerPanel(self.controller)
-        
+
         self.panels: list[BasePanel] = [
             self.dialogue_panel, self.behavior_stats, self.behavior_script,
             self.structure_behavior, self.item_behavior, self.anim_sys,
@@ -148,25 +141,29 @@ class ModEditorWindow(QWidget):
             self.modpack_controller_panel,
         ]
 
-        # Scroll Areas & Responsive Splitter
+        # Responsive Splitter: Left Preview Pane | Right Categorized Tabs
         self.splitter = QSplitter(Qt.Orientation.Horizontal)
         self.splitter.setObjectName("EditorSplitter")
-        
-        left_scroll = QScrollArea()
-        left_scroll.setWidgetResizable(True)
-        left_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        left_content = QWidget()
-        self.left_layout = QVBoxLayout(left_content)
-        self.left_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        
-        right_scroll = QScrollArea()
-        right_scroll.setWidgetResizable(True)
-        right_scroll.setFrameShape(QFrame.Shape.NoFrame)
-        right_content = QWidget()
-        self.right_layout = QVBoxLayout(right_content)
-        self.right_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
-        
-        # Build Top Mod Header
+
+        def _make_scroll() -> tuple[QScrollArea, QVBoxLayout]:
+            scroll = QScrollArea()
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setStyleSheet(
+                "QScrollArea { background: transparent; border: none; }"
+            )
+            scroll.viewport().setAutoFillBackground(False)
+            inner = QWidget()
+            inner_layout = QVBoxLayout(inner)
+            inner_layout.setContentsMargins(8, 8, 8, 8)
+            inner_layout.setSpacing(8)
+            inner_layout.setAlignment(Qt.AlignmentFlag.AlignTop)
+            scroll.setWidget(inner)
+            return scroll, inner_layout
+
+        left_scroll, self.left_layout = _make_scroll()
+
+        # Build Top Mod Header inside Left Preview Pane
         mod_header_layout = QVBoxLayout()
         mod_header_layout.setContentsMargins(0, 0, 0, 4)
         mod_header_layout.setSpacing(4)
@@ -187,7 +184,7 @@ class ModEditorWindow(QWidget):
         self.target_mod_label = QLabel("No mod selected")
         self.target_mod_label.setObjectName("PillModName")
         pill_row.addWidget(self.target_mod_label)
-        
+
         # Entity type badge
         self.type_badge = QLabel()
         self.type_badge.setObjectName("PillEntityType")
@@ -199,18 +196,12 @@ class ModEditorWindow(QWidget):
         pill_row.addWidget(self.version_label)
         pill_row.addStretch()
         mod_header_layout.addLayout(pill_row)
-        
+
         self.left_layout.addLayout(mod_header_layout)
-        
-        # Display Name Editor
-        name_layout = QHBoxLayout()
-        name_layout.addWidget(QLabel("Display Name:"))
-        self.name_input = QLineEdit()
-        self.name_input.setPlaceholderText("e.g. My Cool Entity")
-        name_layout.addWidget(self.name_input)
-        self.left_layout.addLayout(name_layout)
-        
-        # Replace & Resize Sprite Sheet Buttons
+        self.left_layout.addWidget(self.sheet_info_label)
+        self.left_layout.addWidget(self.anim_sys.preview_panel)
+
+        # Replace and Resize Sprite Sheet Buttons below preview
         sheet_layout = QHBoxLayout()
         self.change_sheet_btn = QPushButton("Replace Sprite Sheet")
         self.resize_sheet_btn = QPushButton("Resize Sprite Sheet")
@@ -218,32 +209,58 @@ class ModEditorWindow(QWidget):
         sheet_layout.addWidget(self.resize_sheet_btn)
         sheet_layout.addStretch()
         self.left_layout.addLayout(sheet_layout)
-        
-        # Mount the Domain Panels
-        self.left_layout.addWidget(self.anim_sys.preview_panel)
-        self.left_layout.addWidget(self.anim_sys.grid_panel)
-        self.left_layout.addWidget(self.behavior_stats)
-        self.left_layout.addWidget(self.anim_sys.debug_panel)
-        
-        self.right_layout.addWidget(self.anim_sys.state_panel)
-        self.right_layout.addWidget(self.physics_panel)
-        self.right_layout.addWidget(self.instance_names_panel)
-        self.right_layout.addWidget(self.tags_panel)
-        self.right_layout.addWidget(self.behavior_script)
-        self.right_layout.addWidget(self.structure_behavior)
-        self.right_layout.addWidget(self.item_behavior)
-        self.right_layout.addWidget(self.modpack_controller_panel)
-        self.right_layout.addWidget(self.dialogue_panel)
+
+        # Right Panel: Categorized Configuration Tabs
+        self.category_tabs = QTabWidget()
+
+        general_scroll, general_layout = _make_scroll()
+        name_layout = QHBoxLayout()
+        name_layout.addWidget(QLabel("Display Name:"))
+        self.name_input = QLineEdit()
+        self.name_input.setPlaceholderText("e.g. My Cool Entity")
+        name_layout.addWidget(self.name_input)
+        general_layout.addLayout(name_layout)
+        general_layout.addWidget(self.instance_names_panel)
+        general_layout.addWidget(self.tags_panel)
+        general_layout.addWidget(self.modpack_controller_panel)
+        self.modpack_controller_panel.hide()
+
+        anim_scroll, anim_layout = _make_scroll()
+        header_lbl = QLabel(
+            "Grid automatically splits your sprite sheet. Ensure every state is mapped."
+        )
+        header_lbl.setObjectName("HelperText")
+        header_lbl.setWordWrap(True)
+        anim_layout.addWidget(header_lbl)
+        anim_layout.addWidget(self.anim_sys.grid_panel)
+        anim_layout.addWidget(self.anim_sys.state_panel)
+        anim_layout.addWidget(self.anim_sys.debug_panel)
+
+        physics_scroll, physics_layout = _make_scroll()
+        physics_layout.addWidget(self.physics_panel)
+
+        behavior_scroll, behavior_layout = _make_scroll()
+        behavior_layout.addWidget(self.behavior_stats)
+        behavior_layout.addWidget(self.structure_behavior)
+        behavior_layout.addWidget(self.item_behavior)
+        behavior_layout.addWidget(self.behavior_script)
+        behavior_layout.addWidget(self.dialogue_panel)
         self.structure_behavior.hide()
         self.item_behavior.hide()
-        self.modpack_controller_panel.hide()
-        
-        left_scroll.setWidget(left_content)
-        right_scroll.setWidget(right_content)
+
+        self.right_layout = behavior_layout
+
+        self.category_tabs.addTab(general_scroll, "General")
+        self.category_tabs.addTab(anim_scroll, "Animations")
+        self._physics_tab_idx: int = self.category_tabs.addTab(physics_scroll, "Physics")
+        self.category_tabs.addTab(behavior_scroll, "Behavior and Scripts")
+        self.category_tabs.currentChanged.connect(self._on_category_tab_changed)
+
         self.splitter.addWidget(left_scroll)
-        self.splitter.addWidget(right_scroll)
-        self.splitter.setStretchFactor(0, 1)
-        self.splitter.setStretchFactor(1, 1)
+        self.splitter.addWidget(self.category_tabs)
+        self.splitter.setStretchFactor(0, 2)
+        self.splitter.setStretchFactor(1, 3)
+        self.splitter.setSizes([450, 680])
         self.splitter.setChildrenCollapsible(False)
         content_layout.addWidget(self.splitter, stretch=1)
         main_layout.addWidget(content_widget, stretch=1)
@@ -313,6 +330,14 @@ class ModEditorWindow(QWidget):
             self._on_physics_section_toggled
         )
     
+    def _on_category_tab_changed(self, index: int) -> None:
+        if index == self._physics_tab_idx:
+            if not self.physics_panel.section.btn.isChecked():
+                self.physics_panel.section.btn.setChecked(True)
+            else:
+                self.anim_sys.physics_overlay_check.setChecked(True)
+                self.physics_panel.load_data()
+
     def _on_physics_section_toggled(self, expanded: bool) -> None:
         self.anim_sys.physics_overlay_check.setChecked(expanded)
         if expanded:

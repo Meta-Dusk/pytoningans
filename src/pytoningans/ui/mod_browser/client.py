@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from ...core.config_schema import CURRENT_CONFIG_VERSION
-from ...core.constants import EntityType
+from ...core.constants import EntityType, VerificationStatus
 from ...core.mod_manager import (
     get_available_mods_with_type, get_available_packs, get_pack_compatibility,
 )
@@ -590,6 +590,9 @@ class ModBrowserClient:
             existing_item.size_bytes = size_bytes or existing_item.size_bytes
             existing_item.config_version = CURRENT_CONFIG_VERSION
             existing_item.target_app_version = get_app_version()
+            existing_item.verification_status = VerificationStatus.PENDING
+            existing_item.verified_by = None
+            existing_item.verified_at = None
             if existing_item.is_installed:
                 existing_item.installed_version = version
                 existing_item.has_update = False
@@ -612,6 +615,9 @@ class ModBrowserClient:
                     "icon_url": existing_item.icon_url,
                     "config_version": CURRENT_CONFIG_VERSION,
                     "target_app_version": get_app_version(),
+                    "verification_status": VerificationStatus.PENDING,
+                    "verified_by": None,
+                    "verified_at": None,
                 }
                 release_data: dict[str, Any] = {
                     "mod_id": mod_id,
@@ -636,7 +642,10 @@ class ModBrowserClient:
             self._save_cache()
             return PublishResult(
                 success=True,
-                message=f"Successfully published release v{version} for '{existing_item.name}'!",
+                message=(
+                    f"Successfully published release v{version} for "
+                    f"'{existing_item.name}' (pending admin review)!"
+                ),
                 item=existing_item,
             )
 

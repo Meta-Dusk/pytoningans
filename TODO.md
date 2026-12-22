@@ -21,9 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P2] Rework the Mod Editor window; transfer all categories to the right panel instead, and only keep the sprite preview in the left.
-- [P2] Rework admin approval, making each released version (such as updates) are required to be approved again, even after the initial approval for first publishing it.
-- [P2] Rework all UI elements, by making sure default widgets, such as focusable elements be able to support the usual "tab -> enter" navigation (since by default, it doesn't). Make sure to also add visual changes for focused elements (since by default, it only shows a faint broken outline).
 - [P4] Optional Audio Systems.
 - [P6] Add the ability to control time (like slowing down the tick speed).
 - [P6] Make a GitHub banner for the repo.
@@ -46,7 +43,6 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] Opening the Mod Browser (like when it's loading), there are still some random windows rapidly spawning then despawning.
 - [P6] Light Mode theme palette not applied to all UI elements. Some UI elements are still in Dark Mode.
 
 ## Main Features
