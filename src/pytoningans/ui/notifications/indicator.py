@@ -58,6 +58,7 @@ class NotificationIndicatorWidget(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._alive: bool = True
+        self._connected: bool = False
         self._unread_errors: int = 0
         self._unread_warnings: int = 0
         self._latest_alert: str = ""
@@ -65,6 +66,7 @@ class NotificationIndicatorWidget(QWidget):
         self._seed_from_buffer()
 
         LogManager.get().record_emitted.connect(self._on_record_emitted)
+        self._connected = True
         self.destroyed.connect(self.cleanup)
 
     @property
@@ -177,6 +179,9 @@ class NotificationIndicatorWidget(QWidget):
     def cleanup(self) -> None:
         """Disconnects LogManager signal cleanly to prevent teardown errors."""
         self._alive = False
+        if not self._connected:
+            return
+        self._connected = False
         try:
             LogManager.get().record_emitted.disconnect(self._on_record_emitted)
         except (RuntimeError, TypeError):

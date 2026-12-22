@@ -41,6 +41,20 @@ def _get_focus_styles(palette: ThemePalette) -> str:
             border-radius: 6px;
             color: {palette.helper_text};
         }}
+        QPushButton#TitleBarMenuBtn {{
+            background-color: transparent;
+            color: {palette.titlebar_text};
+            border: 1px solid {palette.titlebar_border};
+            border-radius: 4px;
+            padding: 2px 9px;
+            font-size: 12px;
+        }}
+        QPushButton#TitleBarMenuBtn:hover {{
+            background-color: {palette.btn_hover_bg};
+        }}
+        QPushButton#TitleBarMenuBtn:focus {{
+            border: 1px solid {palette.accent};
+        }}
     """
 
 
