@@ -1,9 +1,9 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Optional, Callable, Union, Any
+from typing import TYPE_CHECKING, Optional, Callable, Union
 
-from ..api import Pos2D
+from ..api import Pos2D, ProceduralShape
 
 if TYPE_CHECKING:
     from PySide6.QtCore import Qt
@@ -31,9 +31,7 @@ type OptionalOnHitEntityCallback = Optional[Callable[[Particle, BaseEntity], Non
 
 type QtColor = Union[QColor, Qt.GlobalColor, str]
 
-type TupleTextureDescriptor = tuple[str, *tuple[Any, ...]]
-
-type PixmapTypes = Union[QPixmap, str, TupleTextureDescriptor]
+type PixmapTypes = Union[QPixmap, str, ProceduralShape]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

@@ -48,6 +48,8 @@ class UiIcon(StrEnum):
     FILE_IMAGE = "file_image"
     FILE_TEXT = "file_text"
     SHIELD = "shield"
+    BELL = "bell"
+    ERROR_CIRCLE = "error_circle"
 
 
 _GlyphDrawer = Callable[[QPainter, QColor], None]
@@ -378,6 +380,30 @@ def _draw_shield(p: QPainter, c: QColor) -> None:
     p.drawPath(path)
 
 
+def _draw_bell(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(8.0, 2.2)
+    path.quadTo(4.2, 2.4, 4.0, 6.4)
+    path.lineTo(3.6, 9.8)
+    path.lineTo(2.4, 11.4)
+    path.lineTo(13.6, 11.4)
+    path.lineTo(12.4, 9.8)
+    path.lineTo(12.0, 6.4)
+    path.quadTo(11.8, 2.4, 8.0, 2.2)
+    p.drawPath(path)
+    p.drawArc(QRectF(6.5, 11.2, 3.0, 2.6), 180 * 16, 180 * 16)
+
+
+def _draw_error_circle(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.45))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(2.2, 2.2, 11.6, 11.6))
+    p.drawLine(QPointF(5.8, 5.8), QPointF(10.2, 10.2))
+    p.drawLine(QPointF(10.2, 5.8), QPointF(5.8, 10.2))
+
+
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
@@ -414,6 +440,8 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FILE_IMAGE: _draw_file_image,
     UiIcon.FILE_TEXT: _draw_file_text,
     UiIcon.SHIELD: _draw_shield,
+    UiIcon.BELL: _draw_bell,
+    UiIcon.ERROR_CIRCLE: _draw_error_circle,
 }
 
 

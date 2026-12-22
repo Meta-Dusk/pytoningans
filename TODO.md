@@ -21,7 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P2] Rework the method for procedurally generating shapes for particles. Instead of passing a tuple, make it a dataclass instead, so that it'll be self-documenting (since as of now, forcing the modder to read what to put in the tuple, without any type hints or safety, is a bit backwards).
 - [P2] Rework the Mod Editor window; transfer all categories to the right panel instead, and only keep the sprite preview in the left.
 - [P2] Rework admin approval, making each released version (such as updates) are required to be approved again, even after the initial approval for first publishing it.
 - [P2] Rework all UI elements, by making sure default widgets, such as focusable elements be able to support the usual "tab -> enter" navigation (since by default, it doesn't). Make sure to also add visual changes for focused elements (since by default, it only shows a faint broken outline).
@@ -45,21 +44,14 @@ but around medium effort required.
 - [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
 - [ ] Add an affection meter for pets.
 
-### [P2] Christmas Modpack
-
-- [x] Item: Presents (may contain coal, or a random item).
-- [x] Custom behavior for opening presents (entities may react towards what they get).
-- [x] Make some procedural fireworks (particles).
-- [x] Make it snow (particles). This could be perfect as like a toggle in a new menu, for the mod.
-- [x] BUG: Fireworks explosions aren't centered on the explosion epicenter. A solution to this, could be by adding a toggle for spawning particles centered, when spawned via other particles, such as emitters.
-
 ## Important Fixes
 
-None for now.
+- [P2] Opening the Mod Browser (like when it's loading), there are still some random windows rapidly spawning then despawning.
+- [P6] Light Mode theme palette not applied to all UI elements. Some UI elements are still in Dark Mode.
 
 ## Main Features
 
-- [P2] Add a notification widget in the toolbar that shows errors and such, that the user might miss, if they don't check the logs. This could be like a simple indicator, that can be expanded into a new window for better logging (such as optionally viewing the log itself).
+None for now.
 
 ## Mod Editor Improvements
 

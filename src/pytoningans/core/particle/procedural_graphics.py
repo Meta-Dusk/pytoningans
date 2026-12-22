@@ -1,24 +1,37 @@
+"""Lightweight procedural particle texture generator with typed shape caching."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Union, Optional
 from pathlib import Path
+from typing import TYPE_CHECKING, Any, Union, cast, Optional
+
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QPainter, QPen, QPixmap, QRadialGradient, QColor
+from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
+
+from ..api import DotShape, GlowCircleShape, RingShape, SquareShape
 
 if TYPE_CHECKING:
-    from .types import QtColor, TupleTextureDescriptor, PixmapTypes
+    from .types import PixmapTypes, QtColor
+
+
+def _color_cache_key(color: Any) -> Any:
+    if isinstance(color, QColor):
+        return ("qcolor", color.rgba())
+    if isinstance(color, (str, int, tuple)):
+        return color
+    return str(color)
 
 
 class ProceduralGraphics:
-    """
-    Static helper class generating lightweight procedural particle textures on the fly.
-    """
-    _CACHE: dict[tuple, QPixmap] = {}
+    """Static helper generating cached procedural particle QPixmaps."""
+
+    _CACHE: dict[tuple[Any, ...], QPixmap] = {}
 
     @staticmethod
-    def _to_qcolor(color: Union[QtColor, tuple, int]) -> QColor:
+    def _to_qcolor(color: Union[QtColor, tuple[int, ...], int]) -> QColor:
         if isinstance(color, QColor):
             return color
+        if isinstance(color, tuple):
+            return QColor(*color)
         return QColor(color)
 
     @staticmethod
@@ -86,7 +99,7 @@ class ProceduralGraphics:
     def create_glow_circle(
         radius: int,
         core_color: QtColor,
-        outer_color: QtColor = Qt.GlobalColor.transparent
+        outer_color: QtColor = Qt.GlobalColor.transparent,
     ) -> QPixmap:
         """Generates a radial gradient glowing circular particle texture."""
         radius = max(1, int(radius))
@@ -111,145 +124,70 @@ class ProceduralGraphics:
         painter.end()
 
         return pixmap
-    
+
     @classmethod
     def resolve_texture(cls, texture: PixmapTypes) -> QPixmap:
         """
-        Resolves raw pixmaps, image paths, or procedural shape descriptors into cached QPixmaps.\n
-        
-        ### Texture Mapping
-        
-        Passing a QPixmap will just return the same object.\n
-        For generating _procedural shapes_, you can either pass it as a `tuple`,
-        or a string in oneline.
-        
-        #### Syntax
-        
-        **shape** : _str_ \nChoose between: "dot, square, ring, glow_circle, or glow."
-        **radius** : _int_
-        **size** : _int_
-        **color** : _QtColor_ \nCan be of type `QColor`, `str`, or `GlobalColor`.
-        **core_color** : _QtColor_
-        **outer_color** : _QtColor_
-        
-        #### Formatting
-        
-        Passing a `tuple` for the `texture` will need the first member as the **shape**.
-        You can omit the rest, which will have defaults.\n
-        The following possible formats are (with **shape** filled in):\n
-        **("dot", radius, color)**; defaults to `radius=6, color="white"`\n
-        **("square", size, color)**; defaults to `size=10, color="white"`\n
-        **("ring", radius, color)**; defaults to `radius=10, color="white"`\n
-        **("glow_circle" or "glow", size, core_color, outer_color)**; defaults to\n
-        `size=15, core_color="white", outer_color="transparent"`\n\n
-        
-        An alternative is a oneline string, that is colon-separated. Except, it must start
-        with 'procedural:'.\n
-        `"procedural:dot:radius:color"`\n
-        `"procedural:square:shape:color"`\n
-        `"procedural:ring:radius:color"`\n
-        `"procedural:glow_circle:radius:core_color:outer_color"`\n
-        `"procedural:glow:radius:core_color:outer_color"`\n
-        
-        ---
-
-        Args:
-            texture (Union[QPixmap, str, tuple, Any]):
-                Refer to the examples section below for what you can pass here.
-
-        Raises:
-            TypeError: If provided `texture` is unresolvable.
-
-        Returns:
-            QPixmap: The resolved `QPixmap`.
+        Resolves a `QPixmap`, image file path, or typed procedural shape
+        (`DotShape`, `SquareShape`, `RingShape`, `GlowCircleShape`) into a
+        cached `QPixmap`.
         """
         if isinstance(texture, QPixmap):
             return texture
 
-        if isinstance(texture, tuple) and len(texture) >= 2:
-            cache_key = tuple(str(x) for x in texture)
-            if cache_key in cls._CACHE:
-                return cls._CACHE[cache_key]
+        if isinstance(texture, DotShape):
+            key = ("dot", texture.radius, _color_cache_key(texture.color))
+            cached: Optional[QPixmap] = cls._CACHE.get(key)
+            if cached is None:
+                cached = cls.create_dot(texture.radius, cast("QtColor", texture.color))
+                cls._CACHE[key] = cached
+            return cached
 
-            pixmap: Optional[QPixmap] = cls._resolve_tuple_texture(texture)
-            if pixmap is not None:
-                cls._CACHE[cache_key] = pixmap
-                return pixmap
+        if isinstance(texture, SquareShape):
+            key = ("square", texture.size, _color_cache_key(texture.color))
+            cached = cls._CACHE.get(key)
+            if cached is None:
+                cached = cls.create_square(texture.size, cast("QtColor", texture.color))
+                cls._CACHE[key] = cached
+            return cached
 
-        if isinstance(texture, str):
-            if texture.startswith("procedural:"):
-                cache_key = (texture,)
-                if cache_key in cls._CACHE:
-                    return cls._CACHE[cache_key]
+        if isinstance(texture, RingShape):
+            key = (
+                "ring",
+                texture.radius,
+                texture.thickness,
+                _color_cache_key(texture.color),
+            )
+            cached = cls._CACHE.get(key)
+            if cached is None:
+                cached = cls.create_ring(
+                    texture.radius, texture.thickness, cast("QtColor", texture.color)
+                )
+                cls._CACHE[key] = cached
+            return cached
 
-                pixmap: Optional[QPixmap] = cls._resolve_procedural_texture(texture)
-                if pixmap is not None:
-                    cls._CACHE[cache_key] = pixmap
-                    return pixmap
+        if isinstance(texture, GlowCircleShape):
+            key = (
+                "glow",
+                texture.radius,
+                _color_cache_key(texture.core_color),
+                _color_cache_key(texture.outer_color),
+            )
+            cached = cls._CACHE.get(key)
+            if cached is None:
+                cached = cls.create_glow_circle(
+                    texture.radius,
+                    cast("QtColor", texture.core_color),
+                    cast("QtColor", texture.outer_color),
+                )
+                cls._CACHE[key] = cached
+            return cached
 
-            if Path(texture).is_file():
-                return QPixmap(texture)
-        
+        if isinstance(texture, str) and Path(texture).is_file():
+            return QPixmap(texture)
+
         raise TypeError(
-            "[ProceduralGraphics::resolve_texture] "
-            f"Texture '{texture}' is unresolvable!"
+            "[ProceduralGraphics::resolve_texture] Unsupported texture "
+            f"'{texture!r}'. Pass a QPixmap, image path, or one of: "
+            "DotShape, SquareShape, RingShape, GlowCircleShape."
         )
-
-    @classmethod
-    def _resolve_procedural_texture(cls, texture: str) -> Optional[QPixmap]:
-        parts: list[str] = texture.split(":")
-        shape: str = parts[1].lower() if len(parts) > 1 else "dot"
-        match shape:
-            case "dot":
-                return cls.create_dot(
-                    radius=int(parts[2]) if len(parts) > 2 else 6,
-                    color=parts[3] if len(parts) > 3 else "white"
-                )
-            case "square":
-                return cls.create_square(
-                    size=int(parts[2]) if len(parts) > 2 else 10,
-                    color=parts[3] if len(parts) > 3 else "white"
-                )
-            case "ring":
-                return cls.create_ring(
-                    radius=int(parts[2]) if len(parts) > 2 else 10,
-                    thickness=int(parts[3]) if len(parts) > 3 else 2,
-                    color=parts[4] if len(parts) > 4 else "white"
-                )
-            case "glow_circle" | "glow":
-                return cls.create_glow_circle(
-                    radius=int(parts[2]) if len(parts) > 2 else 15,
-                    core_color=parts[3] if len(parts) > 3 else "white",
-                    outer_color=parts[4] if len(parts) > 4 else "transparent"
-                )
-            case _:
-                return None
-
-    @classmethod
-    def _resolve_tuple_texture(cls, texture: TupleTextureDescriptor) -> Optional[QPixmap]:
-        shape: str = texture[0].lower()
-        match shape:
-            case "dot":
-                return cls.create_dot(
-                    radius=int(texture[1]),
-                    color=texture[2] if len(texture) > 2 else "white"
-                )
-            case "square":
-                return cls.create_square(
-                    size=int(texture[1]),
-                    color=texture[2] if len(texture) > 2 else "white"
-                )
-            case "ring":
-                return cls.create_ring(
-                    radius=int(texture[1]),
-                    thickness=int(texture[2]) if len(texture) > 2 else 2,
-                    color=texture[3] if len(texture) > 3 else "white"
-                )
-            case "glow_circle" | "glow":
-                return cls.create_glow_circle(
-                    radius=int(texture[1]),
-                    core_color=texture[2] if len(texture) > 2 else "white",
-                    outer_color=texture[3] if len(texture) > 3 else "transparent"
-                )
-            case _:
-                return None

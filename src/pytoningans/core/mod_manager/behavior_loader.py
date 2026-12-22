@@ -48,6 +48,7 @@ _KNOWN_API_SUBMODULES: tuple[str, ...] = (
     "protocol.particle.particle_emitter",
     "protocol.particle.particle_manager",
     "protocol.particle.particle_presets",
+    "protocol.particle.shapes",
 )
 
 

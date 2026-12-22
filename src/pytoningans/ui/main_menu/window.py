@@ -9,6 +9,7 @@ from ..mod_manager_hub import ModManagerHub
 from ..mod_browser import ModBrowserDialog
 from ..mod_settings_dialog import ModSettingsDialog
 from ..developer_console import DeveloperConsoleDialog
+from ..notifications import NotificationIndicatorWidget, NotificationsDialog
 from ..settings_dialog import SettingsDialog
 from ..title_bar import CustomTitleBar
 from ..mod_editor.components import CustomSizeGrip
@@ -21,7 +22,13 @@ from ...utils import get_main_icon
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QSize
-    from PySide6.QtGui import QResizeEvent, QShowEvent, QHideEvent, QKeyEvent
+    from PySide6.QtGui import (
+        QCloseEvent,
+        QHideEvent,
+        QKeyEvent,
+        QResizeEvent,
+        QShowEvent,
+    )
     from ...core.entity_manager import EntityManager
 
 
@@ -38,6 +45,7 @@ class MainMenu(QWidget):
         self.mod_settings_dialog: Optional[ModSettingsDialog] = None
         self.settings_dialog: Optional[SettingsDialog] = None
         self.console_dialog: Optional[DeveloperConsoleDialog] = None
+        self.notifications_dialog: Optional[NotificationsDialog] = None
         self._setup_ui()
 
     def _create_vertical_separator(self) -> QFrame:
@@ -53,6 +61,9 @@ class MainMenu(QWidget):
         main_layout.setContentsMargins(0, 0, 0, 0); main_layout.setSpacing(0)
 
         self.title_bar: CustomTitleBar = CustomTitleBar(self, "Control Panel")
+        self.notification_indicator = NotificationIndicatorWidget(self.title_bar)
+        self.notification_indicator.clicked.connect(self.open_notifications)
+        self.title_bar.add_action_widget(self.notification_indicator)
         main_layout.addWidget(self.title_bar)
 
         content_widget = QWidget()
@@ -196,6 +207,26 @@ class MainMenu(QWidget):
             self.console_dialog.show()
         else:
             self.console_dialog.activateWindow()
+
+    def open_notifications(self) -> None:
+        self.notification_indicator.mark_all_read()
+        if self.notifications_dialog is None or not self.notifications_dialog.isVisible():
+            self.notifications_dialog = NotificationsDialog(
+                self,
+                on_mark_read=self.notification_indicator.mark_all_read,
+            )
+            self.notifications_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+            self.notifications_dialog.destroyed.connect(self._on_notifications_destroyed)
+            self.notifications_dialog.show()
+        else:
+            self.notifications_dialog.activateWindow()
+
+    def _on_notifications_destroyed(self) -> None:
+        self.notifications_dialog = None
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self.notification_indicator.cleanup()
+        super().closeEvent(event)
 
     def _on_console_destroyed(self) -> None:
         self.console_dialog = None

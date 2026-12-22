@@ -42,7 +42,7 @@ class TestBehavior(BaseEntityBehavior):
         
         # Spawn consistent ambient particles on the entity
         self._pp.ambient_aura(
-            texture=("dot", 10, "red"),
+            texture=DotShape(10, "red"),
             target=entity,
         )
 ```
@@ -64,7 +64,7 @@ class TestBehavior(BaseEntityBehavior):
         self._active_emitters: Optional[list[IParticleEmitter]] = []
         
         emitter: IParticleEmitter = self._pp.ambient_aura(
-            texture=("dot", 10, "red"),
+            texture=DotShape(10, "red"),
             target=entity,
         )
         self._active_emitters.append(emitter)
@@ -93,7 +93,7 @@ Below is a full example implementation that I used for testing on an entity I've
 import random
 from typing import TYPE_CHECKING, Optional
 
-from api import BaseEntityBehavior, ParticlePresets
+from api import BaseEntityBehavior, DotShape, ParticlePresets
 
 if TYPE_CHECKING:
     from api import IEntity, IItem, IParticleManager, IParticleEmitter
@@ -108,7 +108,7 @@ class MiguBehavior(BaseEntityBehavior):
         self._active_emitters: Optional[list[IParticleEmitter]] = []
         
         emitter: IParticleEmitter = self._pp.ambient_aura(
-            texture=("dot", 10, "red"),
+            texture=DotShape(10, "red"),
             target=entity,
         )
         self._active_emitters.append(emitter)
@@ -124,7 +124,7 @@ class MiguBehavior(BaseEntityBehavior):
         item.pick_up(entity)
         if entity.world is not None:
             self._pp.explode(
-                texture=("dot", 10, "orange"),
+                texture=DotShape(10, "orange"),
                 pos=entity.position()
             )
         return True
@@ -132,7 +132,7 @@ class MiguBehavior(BaseEntityBehavior):
     def on_destroy(self, entity: IEntity) -> None:
         if entity.world is not None:
             self._pp.explode(
-                texture=("dot", 10, "orange"),
+                texture=DotShape(10, "orange"),
                 pos=entity.position()
             )
         if self._active_emitters is not None:

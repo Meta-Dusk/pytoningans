@@ -42,6 +42,7 @@ class CustomTitleBar(QWidget):
         
         layout: QHBoxLayout = QHBoxLayout(self)
         layout.setContentsMargins(12, 0, 0, 0); layout.setSpacing(6)
+        self._layout: QHBoxLayout = layout
         
         self.title_label: QLabel = QLabel(title)
         self.title_label.setObjectName("TitleBarText")
@@ -53,6 +54,7 @@ class CustomTitleBar(QWidget):
             layout.addWidget(self.version_label)
         
         layout.addStretch()
+        self._action_insert_idx: int = layout.count()
         
         icon_color: str = get_active_palette().titlebar_btn_color
         self.minimize_btn: Optional[QPushButton] = None
@@ -89,6 +91,11 @@ class CustomTitleBar(QWidget):
         apply_button_icon(self.close_btn, UiIcon.WIN_CLOSE, size=12, color=icon_color)
         self.close_btn.clicked.connect(parent.close)
         layout.addWidget(self.close_btn)
+
+    def add_action_widget(self, widget: QWidget) -> None:
+        """Inserts a custom widget immediately before the window control buttons."""
+        self._layout.insertWidget(self._action_insert_idx, widget)
+        self._action_insert_idx += 1
 
     def paintEvent(self, _: QPaintEvent) -> None:
         """Forces the QSS engine to render backgrounds and borders on custom QWidgets."""
