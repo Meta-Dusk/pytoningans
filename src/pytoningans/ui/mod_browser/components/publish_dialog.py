@@ -11,21 +11,24 @@ import json
 from pathlib import Path
 from typing import Optional, TYPE_CHECKING
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QComboBox, QLineEdit,
-    QTextEdit, QPushButton, QMessageBox, QWidget, QFrame
+    QTextEdit, QPushButton, QMessageBox, QWidget, QFrame, QScrollArea
 )
 
 from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.constants import EntityType, VerificationStatus
 from pytoningans.core.mod_manager import (
-    resolve_mod_path, export_mod_or_pack_to_zip, scan_mod_or_pack,
+    resolve_mod_path, scan_mod_or_pack,
     scan_pack_sub_mods, SecurityRiskLevel, ModPackRegistry
 )
+from ...theme import UiIcon, apply_button_icon
 from ...title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon, formatted_size
 from ..auth import AuthManager
+from ..github_hosting import GitHubPackageVerification, GitHubVerifyWorker
 from ..models import parse_semver
 from shiboken6 import isValid
 from ..async_workers import track_worker
@@ -58,14 +61,16 @@ class PublishModDialog(QDialog):
         self.mod_manager: ModManager = mod_manager
         self.client: Optional[ModBrowserClient] = client
         self.auth: AuthManager = AuthManager.get()
-        self.published_package_path: Optional[Path] = None
         self.selected_mod_id: Optional[str] = selected_mod_id
+        self._verified_repo: Optional[GitHubPackageVerification] = None
+        self._verified_repo_input: str = ""
+        self._repo_worker: Optional[GitHubVerifyWorker] = None
 
         self.setWindowTitle("Publish Mod or Modpack")
         self.setWindowIcon(get_main_icon())
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        self.resize(540, 560)
+        self.resize(580, 660)
 
         # Check authentication first
         if not self.auth.is_authenticated:
@@ -82,9 +87,14 @@ class PublishModDialog(QDialog):
         self.title_bar = CustomTitleBar(self, "Publish to Community Mod Browser")
         main_layout.addWidget(self.title_bar)
 
+        scroll_area = QScrollArea(self)
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+
         content = QWidget()
         layout = QVBoxLayout(content)
-        layout.setContentsMargins(16, 16, 16, 16); layout.setSpacing(10)
+        layout.setContentsMargins(16, 16, 16, 12); layout.setSpacing(10)
 
         # Creator Account Banner
         author_name: str = self.auth.get_creator_name()
@@ -179,6 +189,48 @@ class PublishModDialog(QDialog):
         self._verified_icon_url: Optional[str] = None
         self._thumb_worker: Optional[RemoteThumbnailWorker] = None
 
+        # GitHub Repository Hosting Section
+        repo_header = QHBoxLayout()
+        repo_header.setSpacing(6)
+        repo_header.addWidget(QLabel("GitHub Repository URL:"))
+        repo_header.addStretch()
+
+        self.setup_guide_btn = QPushButton("Setup Guide")
+        self.setup_guide_btn.setObjectName("CompactSecondaryBtn")
+        self.setup_guide_btn.setToolTip(
+            "Show step-by-step instructions for hosting your mod on GitHub"
+        )
+        self.setup_guide_btn.clicked.connect(self._on_show_github_guide)
+        repo_header.addWidget(self.setup_guide_btn)
+
+        self.open_folder_btn = QPushButton("Open Folder")
+        apply_button_icon(self.open_folder_btn, UiIcon.FOLDER, size=12)
+        self.open_folder_btn.setObjectName("CompactSecondaryBtn")
+        self.open_folder_btn.setToolTip("Open the selected local mod or modpack folder")
+        self.open_folder_btn.clicked.connect(self._on_open_mod_folder)
+        repo_header.addWidget(self.open_folder_btn)
+        layout.addLayout(repo_header)
+
+        repo_row = QHBoxLayout()
+        repo_row.setSpacing(6)
+        self.repo_url_input = QLineEdit()
+        self.repo_url_input.setPlaceholderText("https://github.com/username/my-mod")
+        self.repo_url_input.textChanged.connect(self._on_repo_url_edited)
+        repo_row.addWidget(self.repo_url_input, stretch=1)
+
+        self.verify_repo_btn = QPushButton("Verify Repo")
+        self.verify_repo_btn.setObjectName("CompactSecondaryBtn")
+        self.verify_repo_btn.clicked.connect(self._on_verify_repo_clicked)
+        repo_row.addWidget(self.verify_repo_btn)
+        layout.addLayout(repo_row)
+
+        self.repo_status_label = QLabel(
+            "Paste a public GitHub repo URL (or /tree/<tag>) and click Verify Repo."
+        )
+        self.repo_status_label.setStyleSheet("color: #888888; font-size: 10px;")
+        self.repo_status_label.setWordWrap(True)
+        layout.addWidget(self.repo_status_label)
+
         # Security Pre-flight Status Frame
         self.security_frame = QFrame()
         self.security_frame.setFrameShape(QFrame.Shape.StyledPanel)
@@ -186,8 +238,11 @@ class PublishModDialog(QDialog):
         sec_layout.setContentsMargins(10, 8, 10, 8)
 
         self.security_status_label = QLabel("Security Status: Ready to audit.")
+        self.security_status_label.setObjectName("StatusTitle")
+        self.security_status_label.setWordWrap(True)
         self.security_status_label.setStyleSheet("font-size: 11px; font-weight: bold;")
         sec_layout.addWidget(self.security_status_label)
+        layout.addWidget(self.security_frame)
 
         # Verification Status Frame
         self.verification_frame = QFrame()
@@ -196,33 +251,41 @@ class PublishModDialog(QDialog):
         ver_layout.setContentsMargins(10, 8, 10, 8)
 
         self.verification_status_label = QLabel("Verification Status: Pending")
+        self.verification_status_label.setObjectName("StatusTitle")
+        self.verification_status_label.setWordWrap(True)
         self.verification_status_label.setStyleSheet("font-size: 11px; font-weight: bold;")
         ver_layout.addWidget(self.verification_status_label)
 
         # Verification info
         self.verification_info_label = QLabel("")
-        self.verification_info_label.setStyleSheet("font-size: 10px; color: #888888;")
+        self.verification_info_label.setWordWrap(True)
+        self.verification_info_label.setStyleSheet(
+            "font-size: 10px; color: #888888; background: transparent; border: none;"
+        )
         ver_layout.addWidget(self.verification_info_label)
 
         layout.addWidget(self.verification_frame)
 
         layout.addStretch()
+        scroll_area.setWidget(content)
+        main_layout.addWidget(scroll_area, stretch=1)
 
-        # Action Buttons
-        btn_layout = QHBoxLayout()
+        # Action Buttons (fixed footer outside scroll area)
+        footer_bar = QWidget(self)
+        btn_layout = QHBoxLayout(footer_bar)
+        btn_layout.setContentsMargins(16, 10, 16, 14)
         btn_layout.addStretch()
 
         cancel_btn = QPushButton("Cancel")
         cancel_btn.clicked.connect(self.reject)
         btn_layout.addWidget(cancel_btn)
 
-        self.publish_btn = QPushButton("Package and Publish")
+        self.publish_btn = QPushButton("Publish Listing")
         self.publish_btn.setObjectName("SuccessBtn")
         self.publish_btn.clicked.connect(self._on_publish_clicked)
         btn_layout.addWidget(self.publish_btn)
 
-        layout.addLayout(btn_layout)
-        main_layout.addWidget(content)
+        main_layout.addWidget(footer_bar)
 
     def _populate_mods_dropdown(self) -> None:
         self.mod_combo.clear()
@@ -272,6 +335,9 @@ class PublishModDialog(QDialog):
             self.mode_banner.setObjectName("ModeBannerActive")
             self.desc_input.setPlainText(existing_item.description)
             self.icon_url_input.setText(existing_item.icon_url or "")
+            self.repo_url_input.setText(existing_item.repo_url or "")
+            self._verified_repo = None
+            self._verified_repo_input = ""
 
             # Suggest version bump (e.g. 1.0.0 -> 1.0.1)
             old_semver = parse_semver(existing_item.version)
@@ -287,15 +353,22 @@ class PublishModDialog(QDialog):
             self.mode_banner.setText("Publishing Mode: New Mod Listing")
             self.mode_banner.setObjectName("ModeBanner")
             self.icon_url_input.clear()
+            self.repo_url_input.clear()
+            self._verified_repo = None
+            self._verified_repo_input = ""
             self.version_input.setText("1.0.0")
             self.ver_hint_label.setText("(Initial release)")
-            self.publish_btn.setText("Package and Publish")
+            self.publish_btn.setText("Publish Listing")
             self.publish_btn.setObjectName("SuccessBtn")
 
             # New mods start as pending verification
+            self.verification_frame.setObjectName("SecurityWarning")
             self.verification_status_label.setText("Verification Status: Pending")
-            self.verification_status_label.setObjectName("BadgeWarning")
             self.verification_info_label.setText("New submissions require admin review before public visibility.")
+            self.verification_frame.style().unpolish(self.verification_frame)
+            self.verification_frame.style().polish(self.verification_frame)
+            self.verification_status_label.style().unpolish(self.verification_status_label)
+            self.verification_status_label.style().polish(self.verification_status_label)
 
         self.mode_banner.style().unpolish(self.mode_banner)
         self.mode_banner.style().polish(self.mode_banner)
@@ -309,21 +382,18 @@ class PublishModDialog(QDialog):
                 self.security_status_label.setText(
                     "Prohibited: Dangerous operations detected (network or process execution). Cannot publish."
                 )
-                self.security_status_label.setObjectName("BadgeDanger")
                 self.publish_btn.setEnabled(False)
             elif report.risk_level == SecurityRiskLevel.MEDIUM:
                 self.security_frame.setObjectName("SecurityWarning")
                 self.security_status_label.setText(
                     "Warning: File write operations detected. Proceed with caution."
                 )
-                self.security_status_label.setObjectName("BadgeWarning")
                 self.publish_btn.setEnabled(True)
             else:
                 self.security_frame.setObjectName("SecurityClean")
                 self.security_status_label.setText(
                     "Security Verified: Clean AST scan. Approved for community publication."
                 )
-                self.security_status_label.setObjectName("BadgeSuccess")
                 self.publish_btn.setEnabled(True)
 
             self.security_frame.style().unpolish(self.security_frame)
@@ -453,59 +523,156 @@ class PublishModDialog(QDialog):
                 )
                 return
 
-        import tempfile
-        staging_dir: Path = Path(tempfile.gettempdir()) / "pytoningans_publish"
-        staging_dir.mkdir(parents=True, exist_ok=True)
-        zip_path: Path = staging_dir / f"{target_dir.name}_v{version_str}.zip"
-
-        try:
-            export_res = export_mod_or_pack_to_zip(target_dir, zip_path)
-            if not export_res.success or export_res.path is None:
-                QMessageBox.critical(
-                    self, "Export Failed", f"Failed to prepare package: {export_res.message}"
+        repo_url_input: str = self.repo_url_input.text().strip()
+        is_online: bool = self.client.cloud.is_configured
+        verified_repo: Optional[GitHubPackageVerification] = None
+        if is_online:
+            if (
+                self._verified_repo is None or
+                not self._verified_repo.valid or
+                self._verified_repo_input != repo_url_input
+            ):
+                QMessageBox.warning(
+                    self,
+                    "Verify GitHub Repository",
+                    "Please enter a public GitHub repository URL and click "
+                    "'Verify Repo' before publishing online.",
                 )
                 return
+            verified_repo = self._verified_repo
 
-            self.published_package_path = export_res.path
-            size_bytes: int = export_res.path.stat().st_size
+        size_bytes: int = (
+            verified_repo.size_bytes
+            if verified_repo is not None
+            else sum(f.stat().st_size for f in target_dir.rglob("*") if f.is_file())
+        )
+        pub_res = self.client.publish_or_update(
+            mod_id=target_id,
+            name=entity_name,
+            author=author,
+            version=version_str,
+            description=desc or f"{entity_name} created by {author}",
+            entity_type=entity_type,
+            is_pack=is_pack,
+            tags=["pack", "community"] if is_pack else ["custom", entity_type],
+            changelog=changelog,
+            contained_entities=contained_entities,
+            size_bytes=size_bytes,
+            repo_url=verified_repo.repo_url if verified_repo is not None else (repo_url_input or None),
+            package_url=verified_repo.download_url if verified_repo is not None else None,
+            package_hash=verified_repo.package_hash if verified_repo is not None else None,
+            icon_url=icon_url or None,
+        )
+        if not pub_res.success:
+            QMessageBox.warning(self, "Publication Failed", pub_res.message)
+            return
 
-            if self.client is not None:
-                pub_res = self.client.publish_or_update(
-                    mod_id=target_id,
-                    name=entity_name,
-                    author=author,
-                    version=version_str,
-                    description=desc or f"{entity_name} created by {author}",
-                    entity_type=entity_type,
-                    is_pack=is_pack,
-                    tags=["pack", "community"] if is_pack else ["custom", entity_type],
-                    changelog=changelog,
-                    contained_entities=contained_entities,
-                    size_bytes=size_bytes,
-                    zip_path=export_res.path,
-                    icon_url=icon_url or None,
+        ref_note: str = (
+            f"\nPinned archive: {verified_repo.ref_label} "
+            f"({formatted_size(size_bytes)})"
+            if verified_repo is not None
+            else f"\nLocal workspace size: {formatted_size(size_bytes)}"
+        )
+        QMessageBox.information(
+            self,
+            "Publication Success",
+            f"{pub_res.message}{ref_note}\n\nStatus: Pending admin verification.",
+        )
+        self.accept()
+
+    def _on_show_github_guide(self) -> None:
+        QMessageBox.information(
+            self,
+            "Host Your Mod on GitHub",
+            "1. Create a new public repository on GitHub (e.g. my-mod).\n"
+            "2. Place your mod or modpack files directly in the repository root "
+            "(config.json or pack.json at the top level).\n"
+            "3. Commit and push your changes to GitHub.\n"
+            "4. Paste the repository URL (or /tree/<tag>) below and click Verify Repo.\n\n"
+            "PyToNingans pins each release to its exact commit SHA and SHA-256 hash "
+            "so users always download the reviewed version.",
+        )
+
+    def _on_open_mod_folder(self) -> None:
+        target_id: Optional[str] = self.mod_combo.currentData()
+        if not target_id:
+            return
+        resolved = resolve_mod_path(self.mod_manager.mods_dir, target_id)
+        target_dir: Optional[Path] = (
+            (self.mod_manager.mods_dir / resolved.pack_id)
+            if resolved.pack_id is not None else resolved.mod_dir
+        )
+        if target_dir is not None and target_dir.exists():
+            QDesktopServices.openUrl(QUrl.fromLocalFile(str(target_dir)))
+
+    def _on_repo_url_edited(self, _text: str) -> None:
+        self._verified_repo = None
+        self._verified_repo_input = ""
+        self.repo_status_label.setStyleSheet("color: #888888; font-size: 10px;")
+        self.repo_status_label.setText(
+            "Paste a public GitHub repo URL (or /tree/<tag>) and click Verify Repo."
+        )
+
+    def _on_verify_repo_clicked(self) -> None:
+        url: str = self.repo_url_input.text().strip()
+        if not url:
+            self.repo_status_label.setStyleSheet("color: #f87171; font-size: 10px;")
+            self.repo_status_label.setText("Please enter a GitHub repository URL.")
+            return
+
+        target_id: Optional[str] = self.mod_combo.currentData()
+        expected_is_pack: Optional[bool] = None
+        if target_id:
+            resolved = resolve_mod_path(self.mod_manager.mods_dir, target_id)
+            target_dir: Optional[Path] = (
+                (self.mod_manager.mods_dir / resolved.pack_id)
+                if resolved.pack_id is not None else resolved.mod_dir
+            )
+            if target_dir is not None and target_dir.exists():
+                expected_is_pack = (target_dir / "pack.json").exists()
+
+        self.verify_repo_btn.setEnabled(False)
+        self.repo_status_label.setStyleSheet("color: #38bdf8; font-size: 10px;")
+        self.repo_status_label.setText("Resolving and validating GitHub repository archive...")
+
+        worker = GitHubVerifyWorker(
+            url, expected_is_pack=expected_is_pack, parent=None
+        )
+        self._repo_worker = worker
+        track_worker(worker)
+
+        def _on_verified(result: object) -> None:
+            if (
+                not isValid(self)
+                or not isValid(self.verify_repo_btn)
+                or not isValid(self.repo_status_label)
+            ):
+                return
+            self.verify_repo_btn.setEnabled(True)
+            if not isinstance(result, GitHubPackageVerification):
+                return
+            if result.valid:
+                self._verified_repo = result
+                self._verified_repo_input = url
+                self.repo_status_label.setStyleSheet(
+                    "color: #10b981; font-size: 10px;"
                 )
-                if not pub_res.success:
-                    QMessageBox.warning(self, "Publication Conflict", pub_res.message)
-                    return
-
-                QMessageBox.information(
-                    self, "Publication Success",
-                    f"{pub_res.message}\n\nPackage archive prepared ({formatted_size(size_bytes)}).\n\n"
-                    f"Status: Pending admin verification."
-                )
+                self.repo_status_label.setText(result.message)
             else:
-                QMessageBox.information(
-                    self, "Package Prepared",
-                    "Successfully prepared package archive for "
-                    f"'{entity_name}' ({formatted_size(size_bytes)})."
+                self._verified_repo = None
+                self._verified_repo_input = ""
+                self.repo_status_label.setStyleSheet(
+                    "color: #f87171; font-size: 10px;"
                 )
+                self.repo_status_label.setText(result.message)
 
-            self.accept()
+        def _on_finished() -> None:
+            if isValid(self) and self._repo_worker is worker:
+                self._repo_worker = None
 
-        finally:
-            if zip_path.exists():
-                zip_path.unlink(missing_ok=True)
+        worker.verification_completed.connect(_on_verified)
+        worker.finished.connect(_on_finished)
+        worker.start()
 
     def _on_icon_url_edited(self, _text: str) -> None:
         self._verified_icon_url = None
@@ -577,22 +744,24 @@ class PublishModDialog(QDialog):
 
         match status:
             case VerificationStatus.APPROVED:
+                self.verification_frame.setObjectName("SecurityClean")
                 self.verification_status_label.setText("Verification Status: Approved")
-                self.verification_status_label.setObjectName("BadgeSuccess")
                 self.verification_info_label.setText(
                     f"Approved by {verifier_name} on {verified_at or 'unknown date'}."
                 )
             case VerificationStatus.REJECTED:
+                self.verification_frame.setObjectName("SecurityDangerous")
                 self.verification_status_label.setText("Verification Status: Rejected")
-                self.verification_status_label.setObjectName("BadgeDanger")
                 self.verification_info_label.setText(
                     f"Rejected by {verifier_name} on {verified_at or 'unknown date'}."
                 )
             case VerificationStatus.PENDING:
+                self.verification_frame.setObjectName("SecurityWarning")
                 self.verification_status_label.setText("Verification Status: Pending")
-                self.verification_status_label.setObjectName("BadgeWarning")
                 self.verification_info_label.setText("Awaiting admin review before public visibility.")
 
+        self.verification_frame.style().unpolish(self.verification_frame)
+        self.verification_frame.style().polish(self.verification_frame)
         self.verification_status_label.style().unpolish(self.verification_status_label)
         self.verification_status_label.style().polish(self.verification_status_label)
         self.verification_info_label.style().unpolish(self.verification_info_label)

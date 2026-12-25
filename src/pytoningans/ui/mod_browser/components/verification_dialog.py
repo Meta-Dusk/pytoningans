@@ -7,7 +7,8 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING, Any, Literal
 
-from PySide6.QtCore import Qt, QThread, Signal
+from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from shiboken6 import isValid
 from ..async_workers import track_worker
 from PySide6.QtWidgets import (
@@ -18,6 +19,7 @@ from PySide6.QtWidgets import (
 
 from pytoningans.core.constants import VerificationStatus
 from pytoningans.utils import get_main_icon
+from ...theme import UiIcon, apply_button_icon
 from ...title_bar import CustomTitleBar
 from ..auth import AuthManager
 from ...mod_editor.components import CustomSizeGrip
@@ -165,11 +167,23 @@ class VerificationDialog(QDialog):
         self.verification_info = QLabel("")
         self.verification_info.setStyleSheet("font-size: 11px; color: #888888;")
         details_layout.addWidget(self.verification_info)
+
+        self.detail_repo_label = QLabel("")
+        self.detail_repo_label.setStyleSheet("font-size: 11px; color: #89b4fa;")
+        self.detail_repo_label.setWordWrap(True)
+        details_layout.addWidget(self.detail_repo_label)
         
         details_layout.addStretch()
         
         # Action buttons
         action_layout = QHBoxLayout()
+
+        self.open_github_btn = QPushButton("View on GitHub")
+        apply_button_icon(self.open_github_btn, UiIcon.EXTERNAL_LINK, size=12)
+        self.open_github_btn.setEnabled(False)
+        self.open_github_btn.clicked.connect(self._on_open_github_clicked)
+        action_layout.addWidget(self.open_github_btn)
+
         action_layout.addStretch()
         
         self.reject_btn = QPushButton("Reject")
@@ -277,6 +291,8 @@ class VerificationDialog(QDialog):
         self.detail_description.setPlainText("")
         self.detail_changelog.setPlainText("")
         self.verification_info.setText("")
+        self.detail_repo_label.setText("")
+        self.open_github_btn.setEnabled(False)
         self.selected_mod = None
         self.approve_btn.setEnabled(False)
         self.reject_btn.setEnabled(False)
@@ -317,6 +333,25 @@ class VerificationDialog(QDialog):
             f"{kind_text} (v{target_version or '1.0.0'}, {len(releases)} release(s)) "
             f"| Submitted: {date_text}"
         )
+
+        repo_url: str = str(mod.get("repo_url") or "").strip()
+        pkg_hash: str = str((latest or {}).get("package_hash") or "").strip()
+        if repo_url.startswith("https://github.com/"):
+            hash_note: str = f" | SHA-256: {pkg_hash[:12]}..." if pkg_hash else ""
+            self.detail_repo_label.setText(f"Repository: {repo_url}{hash_note}")
+            self.open_github_btn.setEnabled(True)
+        else:
+            self.detail_repo_label.setText(
+                "No GitHub repository linked (legacy listing)."
+            )
+            self.open_github_btn.setEnabled(False)
+
+    def _on_open_github_clicked(self) -> None:
+        if not self.selected_mod:
+            return
+        repo_url: str = str(self.selected_mod.get("repo_url") or "").strip()
+        if repo_url.startswith("https://github.com/"):
+            QDesktopServices.openUrl(QUrl(repo_url))
     
     def _verify_selected(self, status: VerificationStatus) -> None:
         """Verify (approve/reject) the selected mod."""

@@ -36,6 +36,7 @@ create table if not exists public.mods (
   config_version integer not null default 10,
   target_app_version text not null default '0.8.3',
   package_url text,
+  repo_url text,
   icon_url text,
   preview_image_path text,
   downloads integer not null default 0,
@@ -63,6 +64,7 @@ create table if not exists public.mod_releases (
   version text not null,
   changelog text not null default '',
   download_url text,
+  package_hash text,
   size_bytes bigint not null default 0,
   config_version integer not null default 10,
   target_app_version text not null default '0.8.3',
@@ -348,122 +350,11 @@ create policy "Authenticated users can delete their ratings" on public.mod_ratin
 );
 
 -- ==============================================================================
--- STORAGE BUCKET & RLS POLICIES FOR MOD PACKAGES
+-- MOD PACKAGE HOSTING NOTE
 -- ==============================================================================
-insert into
-  storage.buckets (id, name, public)
-values
-  ('mods', 'mods', true)
-on conflict (id) do nothing;
-
--- SELECT Policy: Restricted to file owners/admins to allow x-upsert checks while blocking public listing
-drop policy if exists "Allow reading mod package objects" on storage.objects;
-
-drop policy if exists "Allow owners and admins to select mod packages" on storage.objects;
-
-create policy "Allow owners and admins to select mod packages" on storage.objects for
-select
-  using (
-    bucket_id = 'mods'
-    and (
-      (
-        select
-          auth.uid ()
-      ) = owner
-      or exists (
-        select
-          1
-        from
-          public.admins
-        where
-          user_id = auth.uid ()
-      )
-      or (
-        select
-          auth.role ()
-      ) = 'anon'
-    )
-  );
-
--- INSERT Policy: Allows uploading new zip archives
-drop policy if exists "Authenticated creators can upload mod packages" on storage.objects;
-
-drop policy if exists "Allow uploading mod packages" on storage.objects;
-
-create policy "Allow uploading mod packages" on storage.objects for insert
-with
-  check (
-    bucket_id = 'mods'
-    and (
-      select
-        auth.role ()
-    ) in ('authenticated', 'anon')
-  );
-
--- UPDATE Policy: Required when x-upsert replaces an existing zip package
-drop policy if exists "Creators can update mod packages" on storage.objects;
-
-drop policy if exists "Allow updating mod packages" on storage.objects;
-
-create policy "Allow updating mod packages" on storage.objects
-for update
-  using (
-    bucket_id = 'mods'
-    and (
-      (
-        select
-          auth.uid ()
-      ) = owner
-      or exists (
-        select
-          1
-        from
-          public.admins
-        where
-          user_id = auth.uid ()
-      )
-      or (
-        select
-          auth.role ()
-      ) = 'anon'
-    )
-  )
-with
-  check (
-    bucket_id = 'mods'
-    and (
-      select
-        auth.role ()
-    ) in ('authenticated', 'anon')
-  );
-
--- DELETE Policy: Allows creators/admins to remove packages
-drop policy if exists "Creators can delete mod packages" on storage.objects;
-
-drop policy if exists "Allow deleting mod packages" on storage.objects;
-
-create policy "Allow deleting mod packages" on storage.objects for delete using (
-  bucket_id = 'mods'
-  and (
-    (
-      select
-        auth.uid ()
-    ) = owner
-    or exists (
-      select
-        1
-      from
-        public.admins
-      where
-        user_id = auth.uid ()
-    )
-    or (
-      select
-        auth.role ()
-    ) = 'anon'
-  )
-);
-
+-- Mod and modpack archives are hosted on public GitHub repositories and
+-- downloaded directly from immutable GitHub archive URLs (verified via SHA-256
+-- package_hash). No Supabase Storage bucket is required.
 -- ==============================================================================
 -- EXPLICIT API GRANTS
 -- ==============================================================================

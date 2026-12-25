@@ -51,6 +51,7 @@ class ModRelease:
             "version": self.version,
             "changelog": self.changelog,
             "download_url": self.download_url,
+            "package_hash": self.package_hash,
             "size_bytes": size_bytes,
             "config_version": self.config_version,
             "target_app_version": self.target_app_version,
@@ -104,6 +105,7 @@ class CommunityModItem:
     icon_url: Optional[str] = None
     preview_image_path: Optional[str] = None
     package_url: Optional[str] = None
+    repo_url: Optional[str] = None
     is_installed: bool = False
     installed_version: Optional[str] = None
     created_at: str = ""
@@ -193,6 +195,18 @@ class CommunityModItem:
         return reasons
     
     @property
+    def latest_package_hash(self) -> Optional[str]:
+        """
+        Returns the SHA-256 package hash for the latest catalog release, if recorded.
+        """
+        for release in self.releases:
+            if release.version == self.version and release.package_hash:
+                return release.package_hash
+        if self.releases:
+            return self.releases[0].package_hash
+        return None
+
+    @property
     def formatted_size(self) -> str:
         """Returns human-readable size string (e.g. 1.2 MB)."""
         return formatted_size(self.size_bytes)
@@ -224,6 +238,7 @@ class CommunityModItem:
             "config_version": self.config_version,
             "target_app_version": self.target_app_version,
             "package_url": self.package_url,
+            "repo_url": self.repo_url,
             "icon_url": self.icon_url,
             "preview_image_path": self.preview_image_path,
             "downloads": self.downloads,
@@ -257,6 +272,7 @@ class CommunityModItem:
             "icon_url": self.icon_url,
             "preview_image_path": self.preview_image_path,
             "package_url": self.package_url,
+            "repo_url": self.repo_url,
             "is_installed": self.is_installed,
             "installed_version": self.installed_version,
             "created_at": self.created_at,
@@ -310,6 +326,7 @@ class CommunityModItem:
             icon_url=data.get("icon_url"),
             preview_image_path=data.get("preview_image_path"),
             package_url=data.get("package_url"),
+            repo_url=data.get("repo_url"),
             is_installed=data.get("is_installed", False),
             installed_version=data.get("installed_version"),
             created_at=data.get("created_at", "2026-10-18"),
@@ -317,7 +334,9 @@ class CommunityModItem:
             config_version=int(data.get("config_version", CURRENT_CONFIG_VERSION)),
             target_app_version=data.get("target_app_version", _DEFAULT_APP_VERSION),
             releases=releases,
-            verification_status=data.get("verification_status", VerificationStatus.PENDING.value),
+            verification_status=data.get(
+                "verification_status", VerificationStatus.PENDING.value
+            ),
             verified_by=data.get("verified_by"),
             verified_at=data.get("verified_at"),
         )

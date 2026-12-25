@@ -23,11 +23,12 @@ but around medium effort required.
 
 - [P4] Optional Audio Systems.
 - [P4] Revamp the mod storage, by instead letting modders host theirs in a GitHub repo, and having Supabase link to it instead.
+- [P4] App auto-updater (probably possible by using GitHub as the download mirror). Include the usual options such as "fresh install" in the installer if possible.
+- [P4] Finish all TODO comments in the project.
 - [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 - [P6] Make some unit tests if possible.
-- [P6] App auto-updater (probably possible by using GitHub as the download mirror).
 
 ### [P6] Immersive Conversations Modpack
 

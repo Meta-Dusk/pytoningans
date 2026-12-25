@@ -7,7 +7,6 @@ Integrates user accounts, offline fallback, and git-like release version managem
 """
 from __future__ import annotations
 
-import json, tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional, Any
 
@@ -19,9 +18,8 @@ from PySide6.QtWidgets import (
     QWidget, QMessageBox, QFrame, QMenu, QProgressBar
 )
 
-from ...core.config_schema import CURRENT_CONFIG_VERSION
-from ...core.constants import EntityType
 from ...core.discord_rpc import DiscordRPCManager
+from ...core.mod_manager import resolve_mod_path
 from ...core.settings import SettingsManager
 from ...utils import get_main_icon
 
@@ -164,7 +162,9 @@ class ModBrowserDialog(QDialog):
 
         # Publish Mod button
         self.publish_btn = QPushButton("Publish Mod/Pack")
-        self.publish_btn.setToolTip("Package and publish your local mod or pack to the community")
+        self.publish_btn.setToolTip(
+            "Publish your GitHub-hosted mod or pack to the community"
+        )
         self.publish_btn.setObjectName("PrimaryBtn")
         self.publish_btn.clicked.connect(self._on_publish_clicked)
         primary_layout.addWidget(self.publish_btn)
@@ -645,8 +645,16 @@ class ModBrowserDialog(QDialog):
             QMessageBox.critical(self, "Uninstall Error", message)
 
     def _on_inspect_requested(self, item: CommunityModItem) -> None:
-        """Inspects package file structure, source code, and AST safety audit."""
+        """Inspects locally installed mod/modpack files and runs AST safety audit."""
         target_dir: Path = self.mod_manager.mods_dir / item.id
+        if not target_dir.exists():
+            resolved = resolve_mod_path(self.mod_manager.mods_dir, item.id)
+            if resolved.mod_dir is not None and resolved.mod_dir.exists():
+                target_dir = (
+                    self.mod_manager.mods_dir / resolved.pack_id
+                    if resolved.pack_id else resolved.mod_dir
+                )
+
         if target_dir.exists():
             dialog = ModInspectorDialog(target_dir, self)
             DiscordRPCManager.get().push_context(
@@ -660,64 +668,22 @@ class ModBrowserDialog(QDialog):
             finally:
                 DiscordRPCManager.get().pop_context("mod_browser:inspect")
             return
-        with tempfile.TemporaryDirectory() as temp_dir:
-            preview_dir: Path = Path(temp_dir) / item.id
-            preview_dir.mkdir(parents=True, exist_ok=True)
 
-            if item.is_pack:
-                (preview_dir / "pack.json").write_text(
-                    json.dumps({
-                        "id": item.id,
-                        "name": item.name,
-                        "version": item.version,
-                        "author": item.author,
-                        "description": item.description,
-                    }, indent=2),
-                    encoding="utf-8",
-                )
-                (preview_dir / "pack.py").write_text(
-                    f'"""Shared controller for {item.name}."""\n'
-                    "from pytoningans.core.api import BaseModPack, PackMenuAction\n\n"
-                    "class PackController(BaseModPack):\n"
-                    "    def on_pack_loaded(self) -> None:\n"
-                    "        pass\n",
-                    encoding="utf-8",
-                )
-                for entity_name in item.contained_entities:
-                    slug: str = entity_name.lower().replace(" ", "_")
-                    entity_path: Path = preview_dir / "entities" / slug
-                    entity_path.mkdir(parents=True, exist_ok=True)
-                    (entity_path / "config.json").write_text(
-                        json.dumps({
-                            "name": entity_name,
-                            "entity_type": EntityType.ENTITY.value,
-                            "version": CURRENT_CONFIG_VERSION,
-                        }, indent=2),
-                        encoding="utf-8",
-                    )
-                    self.client._create_placeholder_sprite(entity_path / "sprite_sheet.png")
-            else:
-                (preview_dir / "config.json").write_text(
-                    json.dumps({
-                        "name": item.name,
-                        "entity_type": item.entity_type,
-                        "version": CURRENT_CONFIG_VERSION,
-                    }, indent=2),
-                    encoding="utf-8",
-                )
-                self.client._create_placeholder_sprite(preview_dir / "sprite_sheet.png")
-
-            dialog = ModInspectorDialog(preview_dir, self)
-            DiscordRPCManager.get().push_context(
-                "mod_browser:inspect",
-                details="Browsing Mods",
-                state=f"Inspecting {item.name}",
-                widget=dialog,
+        if item.repo_url:
+            QMessageBox.information(
+                self,
+                "Mod Not Installed",
+                "Mod Inspector audits locally installed mods.\n\n"
+                "Click the 'GitHub' button on this card to inspect the source "
+                "repository online, or install it first.",
             )
-            try:
-                dialog.exec()
-            finally:
-                DiscordRPCManager.get().pop_context("mod_browser:inspect")
+        else:
+            QMessageBox.information(
+                self,
+                "Mod Not Installed",
+                "Mod Inspector audits locally installed mods.\n"
+                "Install this mod first to inspect its files.",
+            )
 
     def _on_rate_requested(self, item: CommunityModItem) -> None:
         """Opens rating dialog to submit a score."""

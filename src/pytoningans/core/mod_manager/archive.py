@@ -20,10 +20,22 @@ IGNORED_ARCHIVE_PATTERNS: set[str] = {
     "Thumbs.db",
 }
 
+IGNORED_REPO_METADATA: set[str] = {
+    ".github",
+    ".gitignore",
+    ".gitattributes",
+    ".venv",
+    ".python-version",
+    "pyproject.toml",
+    "uv.lock",
+}
+
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class ArchiveResult:
-    """Lightweight DTO describing the outcome of exporting or extracting a .zip archive."""
+    """
+    Lightweight DTO describing the outcome of exporting or extracting a .zip archive.
+    """
 
     success: bool
     message: str
@@ -31,11 +43,20 @@ class ArchiveResult:
 
 
 def is_ignored_file(path: Path) -> bool:
-    """Returns True if the file or any parent directory matches ignored archive patterns."""
+    """
+    Returns True if the file or any parent directory matches ignored archive patterns.
+    """
     for part in path.parts:
         if part in IGNORED_ARCHIVE_PATTERNS or part.endswith((".pyc", ".pyo")):
             return True
     return False
+
+
+def _is_ignored_extract_path(rel_path: Path) -> bool:
+    """Skips IDE/cache files and GitHub repo housekeeping files during extraction."""
+    if is_ignored_file(rel_path):
+        return True
+    return any(part in IGNORED_REPO_METADATA for part in rel_path.parts)
 
 
 def export_mod_or_pack_to_zip(
@@ -112,7 +133,8 @@ def extract_mod_or_pack_from_zip(
             # Zip-slip security validation
             for name in namelist:
                 dest: Path = (target_mods_dir / name).resolve()
-                if str(dest).startswith(str(target_mods_dir)): continue
+                if dest.is_relative_to(target_mods_dir):
+                    continue
                 return ArchiveResult(
                     success=False,
                     message=f"Security violation: path traversal detected in '{name}'.",
@@ -135,7 +157,7 @@ def extract_mod_or_pack_from_zip(
             if not resolved_folder_name:
                 # Detect manifest file
                 manifest_candidates: list[str] = [
-                    "mod.json", "modpack.json", "config.json", "pack.json"
+                    "pack.json", "modpack.json", "mod.json", "config.json"
                 ]
                 target_manifest: Optional[str] = None
 
@@ -194,16 +216,22 @@ def extract_mod_or_pack_from_zip(
                 for member in zf.infolist():
                     if has_single_wrapper:
                         # Strip wrapper prefix
-                        relative_parts: list[str] = member.filename.strip("/").split("/")[1:]
+                        relative_parts: list[str] = member.filename.strip(
+                            "/"
+                        ).split("/")[1:]
                         if not relative_parts:
                             continue
                         relative_name: str = "/".join(relative_parts)
-                        target_path: Path = (stage_dir / relative_name).resolve()
+                        rel_path = Path(relative_name)
                     else:
-                        target_path = (stage_dir / member.filename).resolve()
+                        rel_path = Path(member.filename)
 
+                    if _is_ignored_extract_path(rel_path):
+                        continue
+
+                    target_path: Path = (stage_dir / rel_path).resolve()
                     # Verify target_path remains inside stage_dir
-                    if not str(target_path).startswith(str(stage_dir)):
+                    if not target_path.is_relative_to(stage_dir):
                         continue
 
                     if member.is_dir():

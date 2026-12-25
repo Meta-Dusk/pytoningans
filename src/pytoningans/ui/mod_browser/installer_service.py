@@ -15,6 +15,7 @@ from pytoningans.core.constants import EntityType
 from pytoningans.core.mod_manager import (
     resolve_mod_path, extract_mod_or_pack_from_zip, invalidate_mod_list_cache
 )
+from .github_hosting import download_github_package
 
 if TYPE_CHECKING:
     from .supabase_client import SupabaseClient
@@ -118,29 +119,39 @@ def install_catalog_item(
         print(f"[install_catalog_item] Mod folder '{item.id}' already exists locally.")
         return False, f"Mod folder '{item.id}' already exists locally."
 
-    # Case 1: Real package download from Cloud Storage
-    if item.package_url and cloud is not None and cloud.is_configured:
+    # Case 1: Real package download from GitHub archive URL
+    if item.package_url:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_zip: Path = Path(temp_dir) / f"{item.id}.zip"
-            dl_ok, dl_msg = cloud.download_package(item.package_url, temp_zip)
-            print(f"[install_catalog_item] Download Message: {dl_msg}")
-            if dl_ok:
-                ext_res = extract_mod_or_pack_from_zip(
-                    temp_zip, mods_dir, dest_folder_name=item.id
-                )
-                print(f"[install_catalog_item] Extract Message:\n{ext_res.message}")
-                if ext_res.success:
-                    effective_dir: Path = (
-                        ext_res.path if (ext_res.path and ext_res.path.exists()) else target_dir
-                    )
-                    _stamp_installed_manifest(effective_dir, item)
-                    item.is_installed = True
-                    item.installed_version = item.version
-                    item.config_version = CURRENT_CONFIG_VERSION
-                    item.has_update = False
-                    item.downloads += 1
-                    print(f"[install_catalog_item] Successfully downloaded and installed '{item.name}'")
-                    return True, f"Successfully downloaded and installed '{item.name}'."
+            dl_res = download_github_package(
+                item.package_url,
+                temp_zip,
+                expected_sha256=item.latest_package_hash,
+            )
+            print(f"[install_catalog_item] Download Message: {dl_res.message}")
+            if not dl_res.success:
+                return False, f"Failed to download '{item.name}': {dl_res.message}"
+
+            ext_res = extract_mod_or_pack_from_zip(
+                temp_zip, mods_dir, dest_folder_name=item.id
+            )
+            print(f"[install_catalog_item] Extract Message:\n{ext_res.message}")
+            if not ext_res.success:
+                return False, f"Failed to extract '{item.name}': {ext_res.message}"
+
+            effective_dir: Path = (
+                ext_res.path if (ext_res.path and ext_res.path.exists()) else target_dir
+            )
+            _stamp_installed_manifest(effective_dir, item)
+            item.is_installed = True
+            item.installed_version = item.version
+            item.config_version = CURRENT_CONFIG_VERSION
+            item.has_update = False
+            item.downloads += 1
+            print(
+                f"[install_catalog_item] Successfully downloaded and installed '{item.name}'"
+            )
+            return True, f"Successfully downloaded and installed '{item.name}'."
 
     # Case 2: Offline scaffold fallback
     try:
@@ -244,14 +255,21 @@ def update_installed_mod(
         else:
             return False, f"Local installation for '{item.name}' not found."
 
-    # If remote package URL exists, perform clean package update
-    if item.package_url and cloud is not None and cloud.is_configured:
+    # If remote package URL exists, perform clean GitHub archive update
+    if item.package_url:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_zip = Path(temp_dir) / f"{item.id}.zip"
-            dl_ok, dl_msg = cloud.download_package(item.package_url, temp_zip)
-            if not dl_ok:
-                print(f"[update_installed_mod] Failed to download package: {dl_msg}")
-                return False, f"Failed to download update for '{item.name}': {dl_msg}"
+            dl_res = download_github_package(
+                item.package_url,
+                temp_zip,
+                expected_sha256=item.latest_package_hash,
+            )
+            if not dl_res.success:
+                print(f"[update_installed_mod] Failed to download package: {dl_res.message}")
+                return (
+                    False,
+                    f"Failed to download update for '{item.name}': {dl_res.message}"
+                )
 
             ext_res = extract_mod_or_pack_from_zip(
                 temp_zip,
@@ -260,18 +278,21 @@ def update_installed_mod(
                 dest_folder_name=target_dir.name,
             )
             print(f"[update_installed_mod] Extract Message:\n{ext_res.message}")
-            if ext_res.success:
-                effective_dir: Path = (
-                    ext_res.path if (ext_res.path and ext_res.path.exists()) else target_dir
+            if not ext_res.success:
+                return (
+                    False,
+                    f"Failed to extract update for '{item.name}': {ext_res.message}"
                 )
-                _stamp_installed_manifest(effective_dir, item)
-                item.installed_version = item.version
-                item.config_version = CURRENT_CONFIG_VERSION
-                item.has_update = False
-                print(f"[update_installed_mod] Successfully upgraded '{item.name}' to v{item.version}")
-                return True, f"Successfully upgraded '{item.name}' to v{item.version}!"
-            else:
-                return False, f"Failed to extract update for '{item.name}': {ext_res.message}"
+
+            effective_dir: Path = (
+                ext_res.path if (ext_res.path and ext_res.path.exists()) else target_dir
+            )
+            _stamp_installed_manifest(effective_dir, item)
+            item.installed_version = item.version
+            item.config_version = CURRENT_CONFIG_VERSION
+            item.has_update = False
+            print(f"[update_installed_mod] Successfully upgraded '{item.name}' to v{item.version}")
+            return True, f"Successfully upgraded '{item.name}' to v{item.version}!"
 
     # Offline/fallback update: directly stamp manifest on disk
     try:
@@ -293,7 +314,10 @@ def uninstall_installed_mod(
     if not target_dir.exists():
         resolved = resolve_mod_path(mods_dir, item.id)
         if resolved.mod_dir is not None and resolved.mod_dir.exists():
-            target_dir = mods_dir / resolved.pack_id if resolved.pack_id else resolved.mod_dir
+            target_dir = (
+                mods_dir / resolved.pack_id if resolved.pack_id
+                else resolved.mod_dir
+            )
         else:
             return False, f"Could not find installed folder for '{item.id}'."
 
