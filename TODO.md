@@ -47,7 +47,7 @@ None for now.
 
 ## Main Features
 
-None for now.
+- [P2] Update the documentation to reflect all of the changes made so far!
 
 ## Mod Editor Improvements
 

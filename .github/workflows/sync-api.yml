@@ -86,7 +86,7 @@ jobs:
           ## Usage with `uv`
 
           ```powershell
-          uv add --dev git+https://github.com/Meta-Dusk/pytoningans-api.git
+          uv add --dev "pytoningans-api @ https://github.com/Meta-Dusk/pytoningans-api/archive/refs/heads/main.zip"
           ```
           """
           (out / "README.md").write_text(readme, encoding="utf-8")

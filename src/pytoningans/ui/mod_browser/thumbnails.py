@@ -374,7 +374,7 @@ def export_default_icon_png(folder_path: Path, size: int = 128) -> Optional[Path
             Qt.TransformationMode.FastTransformation,
         )
         out_path: Path = folder_path / "icon.png"
-        if frame.save(str(out_path), b"PNG"):
+        if frame.save(str(out_path)):
             return out_path
     return None
 
