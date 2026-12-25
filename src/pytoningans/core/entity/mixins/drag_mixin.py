@@ -94,6 +94,7 @@ class EntityDragMixin(BaseEntityMixin):
             )
             if self.physics_sys is not None:
                 self.physics_sys.rolling_timer_ms = 0.0
+                self.physics_sys.fall_distance = 0.0
                 if self.physics_sys.is_climbing:
                     self.physics_sys.stop_climb()
             self.sprite_rotation = 0.0
@@ -316,7 +317,7 @@ class EntityDragMixin(BaseEntityMixin):
                 if self.anim_sys is not None:
                     self.anim_sys.refresh_frame()
                 if is_living:
-                    entity.state = EntityState.IDLE if can_fly else EntityState.FALLING
+                    entity.state = EntityState.IDLE
                 if not can_fly:
                     entity._check_window_drop_seat()
             event.accept()

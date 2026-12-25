@@ -22,6 +22,7 @@ class IModInfo(Protocol):
     attack_range: int
     jump_height: int
     move_speed: float
+    min_fall_distance: int
     regen_rate: float
     bounciness: float
     is_bouncy: bool

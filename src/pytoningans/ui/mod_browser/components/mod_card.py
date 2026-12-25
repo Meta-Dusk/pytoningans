@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from pytoningans.core.constants import EntityType, VerificationStatus
 from ...mod_browser.auth import AuthManager
 from ...theme import IconLabel, UiIcon, get_active_palette, render_glyph_pixmap
+from ..async_workers import track_worker
 from ..thumbnails import (
     ImageUrlCheckResult,
     RemoteThumbnailWorker,
@@ -214,11 +215,16 @@ class ModCardWidget(QFrame):
         return thumb
 
     def _start_remote_thumb(self, url: str, target_label: QLabel) -> None:
-        worker = RemoteThumbnailWorker(url, size=_MAIN_THUMB_SIZE - 8, parent=self)
+        worker = RemoteThumbnailWorker(url, size=_MAIN_THUMB_SIZE - 8, parent=None)
         self._thumb_worker = worker
+        track_worker(worker)
 
         def _on_loaded(result: object) -> None:
-            if not isValid(target_label) or not isinstance(result, ImageUrlCheckResult):
+            if (
+                not isValid(self) or
+                not isValid(target_label) or
+                not isinstance(result, ImageUrlCheckResult)
+            ):
                 return
             pix: Optional[QPixmap] = resolve_result_pixmap(
                 url, _MAIN_THUMB_SIZE - 8, result
@@ -227,9 +233,8 @@ class ModCardWidget(QFrame):
                 target_label.setPixmap(pix)
 
         def _on_finished() -> None:
-            if self._thumb_worker is worker:
+            if isValid(self) and self._thumb_worker is worker:
                 self._thumb_worker = None
-            worker.deleteLater()
 
         worker.result_ready.connect(_on_loaded)
         worker.finished.connect(_on_finished)

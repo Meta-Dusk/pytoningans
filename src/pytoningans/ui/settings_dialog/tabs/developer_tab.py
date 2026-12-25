@@ -5,7 +5,7 @@ import os, shutil, subprocess, sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QThread, QUrl, Signal
+from PySide6.QtCore import QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
@@ -293,10 +293,15 @@ class DeveloperTab(BaseSettingsTab):
         self.show_fps_cb.setChecked(settings.show_fps)
         self.file_logging_cb.setChecked(settings.enable_file_logging)
         self.max_log_files_spin.setValue(settings.max_log_files)
+        self._is_loading = False
+        QTimer.singleShot(0, self._deferred_refresh)
+
+    def _deferred_refresh(self) -> None:
+        if not self._alive or not isValid(self):
+            return
         self._refresh_logs_storage_label()
         self._refresh_api_version_label()
         self._check_admin_access()
-        self._is_loading = False
 
     def collect_values(self) -> dict[str, Any]:
         return {

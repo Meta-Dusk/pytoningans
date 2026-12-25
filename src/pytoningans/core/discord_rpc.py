@@ -11,7 +11,7 @@ import json, os, platform, queue, socket, struct, threading, time, uuid, weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QEvent, QObject, Signal
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QTimer, Signal
 from PySide6.QtWidgets import QApplication
 
 from .settings import SettingsManager
@@ -250,7 +250,18 @@ class DiscordRPCManager(QObject):
                 },
             ],
         }
-        self._shutdown_flag = False
+        self._shutdown_flag: bool = False
+        self._pending_status: Optional[tuple[str, str]] = None
+        self._status_timer: Optional[QTimer] = None
+        if (
+            threading.current_thread() is threading.main_thread() and
+            QCoreApplication.instance() is not None
+        ):
+            timer = QTimer(self)
+            timer.setInterval(100)
+            timer.timeout.connect(self._flush_pending_status)
+            timer.start()
+            self._status_timer = timer
         self._worker = threading.Thread(
             target=self._worker_loop,
             name="DiscordRPCWorker",
@@ -273,8 +284,22 @@ class DiscordRPCManager(QObject):
         with self._lock:
             self._status_key = key
             self._status_message = message
+            if threading.current_thread() is not threading.main_thread():
+                self._pending_status = (key, message)
+                return
         try:
             self.status_changed.emit(key, message)
+        except RuntimeError:
+            pass
+
+    def _flush_pending_status(self) -> None:
+        with self._lock:
+            pending: Optional[tuple[str, str]] = self._pending_status
+            self._pending_status = None
+        if pending is None:
+            return
+        try:
+            self.status_changed.emit(pending[0], pending[1])
         except RuntimeError:
             pass
 
@@ -631,8 +656,15 @@ class DiscordRPCManager(QObject):
 
     def shutdown(self) -> None:
         """Cleanly disconnects IPC and terminates the background worker."""
+        if (
+            self._status_timer is not None and
+            threading.current_thread() is threading.main_thread()
+        ):
+            self._status_timer.stop()
+            self._status_timer = None
         with self._lock:
             self._desired_enabled = False
+            self._pending_status = None
         self._shutdown_flag = True
         self._queue.put(("shutdown", None))
         if self._worker.is_alive() and threading.current_thread() is not self._worker:

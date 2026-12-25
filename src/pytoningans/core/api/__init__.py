@@ -97,6 +97,8 @@ from .modpack import (
     PackMenuAction,
 )
 
+from .tags import TagContext
+
 from .ui import (
     HUDAnchor,
     IUIWidget,
@@ -193,9 +195,10 @@ __all__ = [
     "BaseItemBehavior",
     "BaseBehavior",
 
-    # Modpacks
+    # Modpacks & Tags
     "BaseModPack",
     "PackMenuAction",
+    "TagContext",
 
     # Custom UI
     "HUDAnchor",

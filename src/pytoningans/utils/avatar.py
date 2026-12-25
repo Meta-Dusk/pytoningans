@@ -7,16 +7,47 @@ and automatic fallback initials badges when offline.
 """
 from __future__ import annotations
 
-import hashlib, threading
+import hashlib
 import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 
-from PySide6.QtCore import Qt, QRectF, QTimer
+from PySide6.QtCore import Qt, QRectF, QThread, Signal
 from PySide6.QtGui import QColor, QPainter, QPainterPath, QPixmap
 from PySide6.QtWidgets import QLabel
+from shiboken6 import isValid
 
 from .paths import get_settings_path, _DEFAULT_APP_VERSION
+
+_ACTIVE_AVATAR_WORKERS: set[QThread] = set()
+
+
+class _AvatarFetchWorker(QThread):
+    """Downloads raw avatar bytes off the GUI thread (never touches QPixmap)."""
+
+    fetched = Signal(bytes)
+
+    def __init__(self, url: str, cache_file: Path) -> None:
+        super().__init__(None)
+        self._url: str = url
+        self._cache_file: Path = cache_file
+
+    def run(self) -> None:
+        try:
+            req = urllib.request.Request(
+                self._url,
+                headers={"User-Agent": f"PyToNingans-Modder/{_DEFAULT_APP_VERSION}"},
+            )
+            with urllib.request.urlopen(req, timeout=10) as resp:
+                content: bytes = resp.read()
+            if content:
+                try:
+                    self._cache_file.write_bytes(content)
+                except OSError:
+                    pass
+                self.fetched.emit(content)
+        except Exception:
+            pass
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QFont
@@ -138,7 +169,7 @@ def load_circular_avatar(
 
     # Web URL (e.g. GitHub or Google avatar_url)
     if source_str.startswith("http://") or source_str.startswith("https://"):
-        cache_file = get_cached_avatar_file(source_str)
+        cache_file: Path = get_cached_avatar_file(source_str)
         if cache_file.is_file() and cache_file.stat().st_size > 0:
             try:
                 pix = QPixmap(str(cache_file))
@@ -147,29 +178,26 @@ def load_circular_avatar(
             except Exception:
                 pass
 
-        # If not cached and callback provided, fetch asynchronously in background
+        # If not cached and callback provided, fetch raw bytes on a detached QThread
+        # and decode/paint QPixmap strictly on the Qt GUI thread.
         if callback is not None:
-            def _worker() -> None:
-                try:
-                    req = urllib.request.Request(
-                        source_str,
-                        headers={
-                            "User-Agent": f"PyToNingans-Modder/{_DEFAULT_APP_VERSION}"
-                        },
-                    )
-                    with urllib.request.urlopen(req, timeout=10) as resp:
-                        content: bytes = resp.read()
-                        cache_file.write_bytes(content)
+            worker = _AvatarFetchWorker(source_str, cache_file)
+            _ACTIVE_AVATAR_WORKERS.add(worker)
 
-                        pix_fetched = QPixmap()
-                        pix_fetched.loadFromData(content)
-                        if not pix_fetched.isNull():
-                            circ: QPixmap = make_circular_pixmap(pix_fetched, size)
-                            QTimer.singleShot(0, lambda: callback(circ))
-                except Exception:
-                    pass
+            def _on_fetched(content: bytes) -> None:
+                pix_fetched = QPixmap()
+                pix_fetched.loadFromData(content)
+                if not pix_fetched.isNull():
+                    circ: QPixmap = make_circular_pixmap(pix_fetched, size)
+                    callback(circ)
 
-            threading.Thread(target=_worker, daemon=True).start()
+            def _on_finished() -> None:
+                _ACTIVE_AVATAR_WORKERS.discard(worker)
+                worker.deleteLater()
+
+            worker.fetched.connect(_on_fetched)
+            worker.finished.connect(_on_finished)
+            worker.start()
 
     return initial_pix
 
@@ -226,6 +254,8 @@ class AvatarLabel(QLabel):
         self.setPixmap(pixmap)
 
     def _on_avatar_downloaded(self, pixmap: QPixmap) -> None:
-        """Invoked when background download finishes."""
+        """Invoked on the GUI thread when background download finishes."""
+        if not isValid(self):
+            return
         self.setPixmap(pixmap)
 

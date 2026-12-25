@@ -36,6 +36,7 @@ class BehaviorConfig:
     attack_range: int = 50
     jump_height: int = 15
     move_speed: float = 2.0
+    min_fall_distance: int = 32
     regen_rate: float = 0.0
     attack_type: str = AttackType.SINGLE
     

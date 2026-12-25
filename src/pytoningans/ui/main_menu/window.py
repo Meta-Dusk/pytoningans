@@ -289,91 +289,123 @@ class MainMenu(QWidget):
             self.height() - self.grip.height(),
         )
 
+    def _on_external_mods_updated(self) -> None:
+        self.spawn_panel.refresh_spawn_list(force_refresh=False)
+        if self.hub_window is not None:
+            self.hub_window.mark_dirty()
+
     def _open_hub(self) -> None:
-        if self.hub_window is None or not self.hub_window.isVisible():
+        if self.hub_window is None:
             self.hub_window = ModManagerHub(self)
-            self.hub_window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-            self.hub_window.destroyed.connect(self._on_hub_destroyed)
             self.hub_window.mods_updated.connect(
                 lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
             )
             self.hub_window.show()
+        elif not self.hub_window.isVisible():
+            self.hub_window.prepare_for_show(refresh_if_dirty=True)
+            self.hub_window.show()
         else:
+            self.hub_window.raise_()
             self.hub_window.activateWindow()
 
     def _on_hub_destroyed(self) -> None:
         self.hub_window = None
 
     def open_mod_settings(self) -> None:
-        if self.mod_settings_dialog is None or not self.mod_settings_dialog.isVisible():
+        if self.mod_settings_dialog is None:
             self.mod_settings_dialog = ModSettingsDialog(self.manager, self)
-            self.mod_settings_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-            self.mod_settings_dialog.destroyed.connect(self._on_mod_settings_destroyed)
+            self.mod_settings_dialog.show()
+        elif not self.mod_settings_dialog.isVisible():
+            self.mod_settings_dialog.refresh_panels(rescan=False)
             self.mod_settings_dialog.show()
         else:
-            self.mod_settings_dialog.refresh_panels()
+            self.mod_settings_dialog.refresh_panels(rescan=False)
+            self.mod_settings_dialog.raise_()
             self.mod_settings_dialog.activateWindow()
 
     def _on_mod_settings_destroyed(self) -> None:
         self.mod_settings_dialog = None
 
     def open_settings(self) -> None:
-        if self.settings_dialog is None or not self.settings_dialog.isVisible():
+        if self.settings_dialog is None:
             self.settings_dialog = SettingsDialog(self)
-            self.settings_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
             self.settings_dialog.open_console_requested.connect(self.open_console)
-            self.settings_dialog.destroyed.connect(self._on_settings_destroyed)
+            self.settings_dialog.show()
+        elif not self.settings_dialog.isVisible():
+            self.settings_dialog.prepare_for_show()
             self.settings_dialog.show()
         else:
+            self.settings_dialog.raise_()
             self.settings_dialog.activateWindow()
 
     def _on_settings_destroyed(self) -> None:
         self.settings_dialog = None
 
     def open_browser(self) -> None:
-        if self.browser_dialog is None or not self.browser_dialog.isVisible():
+        if self.browser_dialog is None:
             self.browser_dialog = ModBrowserDialog(
                 self.manager.mod_manager, main_menu=self
             )
-            self.browser_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-            self.browser_dialog.destroyed.connect(self._on_browser_destroyed)
-            self.browser_dialog.mods_updated.connect(
-                lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
-            )
+            self.browser_dialog.mods_updated.connect(self._on_external_mods_updated)
+            self.browser_dialog.show()
+        elif not self.browser_dialog.isVisible():
+            self.browser_dialog.prepare_for_show()
             self.browser_dialog.show()
         else:
+            self.browser_dialog.raise_()
             self.browser_dialog.activateWindow()
 
     def _on_browser_destroyed(self) -> None:
         self.browser_dialog = None
 
     def open_console(self) -> None:
-        if self.console_dialog is None or not self.console_dialog.isVisible():
+        if self.console_dialog is None:
             self.console_dialog = DeveloperConsoleDialog(self.manager, self)
-            self.console_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-            self.console_dialog.destroyed.connect(self._on_console_destroyed)
+            self.console_dialog.show()
+        elif not self.console_dialog.isVisible():
             self.console_dialog.show()
         else:
+            self.console_dialog.raise_()
             self.console_dialog.activateWindow()
 
     def open_notifications(self) -> None:
         self.notification_indicator.mark_all_read()
-        if (
-            self.notifications_dialog is None
-            or not self.notifications_dialog.isVisible()
-        ):
+        if self.notifications_dialog is None:
             self.notifications_dialog = NotificationsDialog(
                 self,
                 on_mark_read=self.notification_indicator.mark_all_read,
             )
-            self.notifications_dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-            self.notifications_dialog.destroyed.connect(self._on_notifications_destroyed)
+            self.notifications_dialog.show()
+        elif not self.notifications_dialog.isVisible():
+            self.notifications_dialog.prepare_for_show()
             self.notifications_dialog.show()
         else:
+            self.notifications_dialog.raise_()
             self.notifications_dialog.activateWindow()
 
     def _on_notifications_destroyed(self) -> None:
         self.notifications_dialog = None
+
+    def shutdown_dialogs(self) -> None:
+        """Permanently closes all cached dialogs and cleans up child resources."""
+        for child in (
+            self.hub_window,
+            self.browser_dialog,
+            self.mod_settings_dialog,
+            self.settings_dialog,
+            self.console_dialog,
+            self.notifications_dialog,
+        ):
+            if child is not None:
+                child.force_close()
+                child.deleteLater()
+        self.hub_window = None
+        self.browser_dialog = None
+        self.mod_settings_dialog = None
+        self.settings_dialog = None
+        self.console_dialog = None
+        self.notifications_dialog = None
+        self.spawn_panel.cleanup()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.notification_indicator.cleanup()

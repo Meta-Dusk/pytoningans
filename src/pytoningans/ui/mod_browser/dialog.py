@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Optional, Any
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QIcon
+from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QScrollArea,
     QWidget, QMessageBox, QFrame, QMenu, QProgressBar
@@ -33,7 +34,12 @@ from ...ui.settings_dialog import SettingsDialog, SettingsTab
 from .auth import AuthManager, UserProfile
 from .client import ModBrowserClient
 from .models import CommunityModItem
-from .async_workers import AdminCheckWorker, CatalogSyncWorker, ModInstallWorker
+from .async_workers import (
+    AdminCheckWorker,
+    CatalogSyncWorker,
+    ModInstallWorker,
+    track_worker,
+)
 
 from .components import (
     AuthDialog, ModCardWidget, FilterBarWidget, RatingDialog,
@@ -47,7 +53,7 @@ if TYPE_CHECKING:
     from ...core.mod_manager import ModManager
     from ...core.settings import AppSettings
 
-
+# TODO: Refactor ModBrowserDialog into different modules
 class ModBrowserDialog(QDialog):
     """Full-featured community mod browser dialog window."""
 
@@ -64,11 +70,15 @@ class ModBrowserDialog(QDialog):
         self.auth: AuthManager = AuthManager.get()
         self.settings_manager: SettingsManager = SettingsManager.get()
         self._active_workers: list[Any] = []
+        self._force_close: bool = False
+        self._render_generation: int = 0
+        self._pending_render_items: list[CommunityModItem] = []
+        self._pending_render_installed: int = 0
+        self._pending_render_total: int = 0
 
         self.setWindowTitle("Community Mod Browser")
         self.setWindowIcon(get_main_icon())
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.resize(940, 700); self.setMinimumSize(800, 540)
 
         self._cards: list[ModCardWidget] = []
@@ -346,13 +356,40 @@ class ModBrowserDialog(QDialog):
             self.height() - self.grip.height()
         )
 
+    def prepare_for_show(self) -> None:
+        """Restores RPC context when re-showing the cached Mod Browser dialog."""
+        DiscordRPCManager.get().push_context(
+            "mod_browser",
+            details="Browsing Mods",
+            state="Just Browsing",
+            widget=self,
+        )
+
+    def force_close(self) -> None:
+        """Permanently closes the cached Mod Browser without destroying live workers."""
+        self._force_close = True
+        self._render_generation += 1
+        self._pending_render_items.clear()
+        self.close()
+
     def closeEvent(self, event: QCloseEvent) -> None:
-        """Ensures all background workers terminate safely when dialog is closed."""
+        """Hides when cached; detaches tracked workers cleanly on permanent shutdown."""
         DiscordRPCManager.get().pop_context("mod_browser")
+        if not self._force_close:
+            self.hide()
+            event.ignore()
+            return
+        self._render_generation += 1
+        self._pending_render_items.clear()
         for worker in list(self._active_workers):
-            if worker.isRunning():
-                worker.quit()
-                worker.wait(500)
+            for sig_name in ("sync_completed", "install_completed", "check_completed"):
+                sig = getattr(worker, sig_name, None)
+                if sig is None:
+                    continue
+                try:
+                    sig.disconnect()
+                except (RuntimeError, TypeError):
+                    pass
         self._active_workers.clear()
         super().closeEvent(event)
 
@@ -420,14 +457,17 @@ class ModBrowserDialog(QDialog):
     def _start_cloud_sync(self) -> None:
         """Asynchronously syncs community catalog from Supabase via background worker."""
         self._show_loading("Connecting to Supabase Cloud and syncing catalog...")
-        worker = CatalogSyncWorker(self.client, self)
+        worker = CatalogSyncWorker(self.client, parent=None)
         self._active_workers.append(worker)
+        track_worker(worker)
         worker.sync_completed.connect(self._on_sync_completed)
         worker.finished.connect(lambda: self._cleanup_worker(worker))
         worker.start()
 
     def _on_sync_completed(self, success: bool, message: str, count: int) -> None:
         """Callback invoked when catalog synchronization completes."""
+        if not isValid(self) or not isValid(self.loading_widget):
+            return
         self._hide_loading()
         self._update_status_indicator()
         self._apply_filters()
@@ -462,6 +502,10 @@ class ModBrowserDialog(QDialog):
             installed_only=installed_only,
         )
 
+        self._render_generation += 1
+        gen: int = self._render_generation
+        self._pending_render_items = []
+
         self.cards_container.setUpdatesEnabled(False)
         try:
             for card in self._cards:
@@ -483,41 +527,75 @@ class ModBrowserDialog(QDialog):
                 return
 
             self.empty_label.setVisible(False)
-            for mod_item in mod_items:
-                card = ModCardWidget(
-                    mod_item,
-                    parent=self.cards_container,
-                    online_mode=self._settings.online_mode,
-                    mods_dir=self.mod_manager.mods_dir,
-                )
-                card.install_requested.connect(self._on_install_requested)
-                card.uninstall_requested.connect(self._on_uninstall_requested)
-                card.update_requested.connect(self._on_update_requested)
-                card.inspect_requested.connect(self._on_inspect_requested)
-                card.rate_requested.connect(self._on_rate_requested)
-                card.publish_requested.connect(self._on_card_publish_requested)
-                card.unpublish_requested.connect(self._on_unpublish_requested)
-
-                self.cards_layout.addWidget(card)
-                self._cards.append(card)
-
-            installed_count: int = sum(1 for item in mod_items if item.is_installed)
-            self.count_label.setText(f"Showing {len(mod_items)} mods ({installed_count} installed)")
+            self._pending_render_items = list(mod_items)
+            self._pending_render_total = len(mod_items)
+            self._pending_render_installed = sum(
+                1 for item in mod_items if item.is_installed
+            )
+            self.count_label.setText(
+                f"Loading {self._pending_render_total} mods..."
+            )
         finally:
             self.cards_container.setUpdatesEnabled(True)
+
+        self._render_cards_batch(gen)
+
+    def _render_cards_batch(self, gen: int, batch_size: int = 6) -> None:
+        if (
+            gen != self._render_generation or
+            not isValid(self) or
+            not isValid(self.cards_container)
+        ):
+            return
+
+        chunk: list[CommunityModItem] = self._pending_render_items[:batch_size]
+        del self._pending_render_items[:batch_size]
+        if chunk:
+            self.cards_container.setUpdatesEnabled(False)
+            try:
+                for mod_item in chunk:
+                    card = ModCardWidget(
+                        mod_item,
+                        parent=self.cards_container,
+                        online_mode=self._settings.online_mode,
+                        mods_dir=self.mod_manager.mods_dir,
+                    )
+                    card.install_requested.connect(self._on_install_requested)
+                    card.uninstall_requested.connect(self._on_uninstall_requested)
+                    card.update_requested.connect(self._on_update_requested)
+                    card.inspect_requested.connect(self._on_inspect_requested)
+                    card.rate_requested.connect(self._on_rate_requested)
+                    card.publish_requested.connect(self._on_card_publish_requested)
+                    card.unpublish_requested.connect(self._on_unpublish_requested)
+
+                    self.cards_layout.addWidget(card)
+                    self._cards.append(card)
+            finally:
+                self.cards_container.setUpdatesEnabled(True)
+
+        if self._pending_render_items:
+            QTimer.singleShot(0, lambda g=gen: self._render_cards_batch(g))
+        else:
+            self.count_label.setText(
+                f"Showing {self._pending_render_total} mods "
+                f"({self._pending_render_installed} installed)"
+            )
 
     def _on_card_publish_requested(self, item: CommunityModItem) -> None:
         """Opens publish dialog with this specific local mod/modpack preselected."""
         print(f"Attempting to publish mod: {item.id}")
-        publish_dlg = PublishModDialog(self.mod_manager, self.client, self, selected_mod_id=item.id)
+        publish_dlg = PublishModDialog(
+            self.mod_manager, self.client, self, selected_mod_id=item.id
+        )
         if publish_dlg.exec() == QDialog.DialogCode.Accepted:
             self._apply_filters()
 
     def _on_install_requested(self, item: CommunityModItem) -> None:
         """Asynchronously installs a community mod or modpack package."""
         self._show_loading(f"Downloading and installing '{item.name}'...")
-        worker = ModInstallWorker(self.client, item, action="install", parent=self)
+        worker = ModInstallWorker(self.client, item, action="install", parent=None)
         self._active_workers.append(worker)
+        track_worker(worker)
         worker.install_completed.connect(self._on_install_completed)
         worker.finished.connect(lambda: self._cleanup_worker(worker))
         worker.start()
@@ -525,14 +603,17 @@ class ModBrowserDialog(QDialog):
     def _on_update_requested(self, item: CommunityModItem) -> None:
         """Asynchronously updates an installed mod or modpack to the latest catalog release."""
         self._show_loading(f"Updating '{item.name}' to version {item.version}...")
-        worker = ModInstallWorker(self.client, item, action="update", parent=self)
+        worker = ModInstallWorker(self.client, item, action="update", parent=None)
         self._active_workers.append(worker)
+        track_worker(worker)
         worker.install_completed.connect(self._on_install_completed)
         worker.finished.connect(lambda: self._cleanup_worker(worker))
         worker.start()
 
     def _on_install_completed(self, success: bool, message: str, item: CommunityModItem) -> None:
         """Callback invoked when background download/install/update finishes."""
+        if not isValid(self) or not isValid(self.loading_widget):
+            return
         self._hide_loading()
         if success:
             QMessageBox.information(self, "Installation Complete", message)
@@ -670,9 +751,16 @@ class ModBrowserDialog(QDialog):
     
     def _update_admin_verify_visibility(self) -> None:
         """Asynchronously checks admin status and updates the admin verify button."""
-        worker = AdminCheckWorker(self.client.cloud, self)
+        worker = AdminCheckWorker(self.client.cloud, parent=None)
         self._active_workers.append(worker)
-        worker.check_completed.connect(self.admin_verify_btn.setVisible)
+        track_worker(worker)
+
+        def _on_admin_checked(is_admin: bool) -> None:
+            if not isValid(self) or not isValid(self.admin_verify_btn):
+                return
+            self.admin_verify_btn.setVisible(is_admin)
+
+        worker.check_completed.connect(_on_admin_checked)
         worker.finished.connect(lambda: self._cleanup_worker(worker))
         worker.start()
 

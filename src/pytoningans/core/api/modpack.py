@@ -11,6 +11,7 @@ from dataclasses import asdict, dataclass, field
 
 if TYPE_CHECKING:
     from .protocol import IBaseEntity, IEntityManager
+    from .tags import TagContext
     from .ui import IUIContainer
 
 
@@ -74,3 +75,10 @@ class BaseModPack:
         **Mod Settings** window with custom buttons, toggles, sliders, and inputs.
         """
         pass
+
+    def get_tag_contexts(self) -> list[TagContext]:
+        """
+        Optional hook returning descriptions for custom tags introduced by this
+        modpack, shown in the Mod Editor with automatic conflict detection.
+        """
+        return []

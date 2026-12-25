@@ -55,7 +55,6 @@ class ModPickerPopup(QDialog):
 
         self.setWindowTitle("Select Mod to Spawn")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.resize(960, 540)
         self.setMinimumSize(680, 400)
 
@@ -187,13 +186,18 @@ class ModPickerPopup(QDialog):
         )
         self.grip.raise_()
 
-    def _on_refresh_clicked(self) -> None:
-        clear_mod_preview_cache()
+    def refresh_from_manager(self, force_refresh: bool = False) -> None:
+        """Refreshes picker entries while preserving current folder and selection."""
+        if force_refresh:
+            clear_mod_preview_cache()
         self.catalog_table.populate(
-            self.mod_manager.get_detailed_mod_list(force_refresh=True),
+            self.mod_manager.get_detailed_mod_list(force_refresh=force_refresh),
             packs=self.mod_manager.get_available_packs(),
         )
         self._update_preview()
+
+    def _on_refresh_clicked(self) -> None:
+        self.refresh_from_manager(force_refresh=True)
 
     def _update_preview(self) -> None:
         folder: Optional[CatalogFolderInfo] = self.catalog_table.get_selected_folder()

@@ -22,6 +22,7 @@ but around medium effort required.
 ## Planned Features
 
 - [P4] Optional Audio Systems.
+- [P4] Revamp the mod storage, by instead letting modders host theirs in a GitHub repo, and having Supabase link to it instead.
 - [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.

@@ -28,17 +28,8 @@ from pytoningans.utils import (
 
 
 def _close_open_windows(menu: MainMenu) -> None:
-    """Closes any open child dialogs and the main control panel window."""
-    for child in (
-        menu.hub_window,
-        menu.browser_dialog,
-        menu.mod_settings_dialog,
-        menu.settings_dialog,
-        menu.console_dialog,
-        menu.notifications_dialog,
-    ):
-        if child is not None:
-            child.close()
+    """Closes all cached child dialogs and the main control panel window."""
+    menu.shutdown_dialogs()
     menu.close()
 
 

@@ -27,9 +27,12 @@ from ...title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon, formatted_size
 from ..auth import AuthManager
 from ..models import parse_semver
+from shiboken6 import isValid
+from ..async_workers import track_worker
 from ..thumbnails import (
     ImageUrlCheckResult,
     RemoteThumbnailWorker,
+    resolve_result_pixmap,
     validate_image_url_syntax,
 )
 from .auth_dialog import AuthDialog
@@ -523,16 +526,24 @@ class PublishModDialog(QDialog):
         self.verify_url_btn.setEnabled(False)
         self.icon_url_status.setStyleSheet("color: #38bdf8; font-size: 10px;")
         self.icon_url_status.setText("Checking image link...")
-        worker = RemoteThumbnailWorker(url, size=32, parent=self)
+        worker = RemoteThumbnailWorker(url, size=32, parent=None)
         self._thumb_worker = worker
+        track_worker(worker)
 
         def _on_done(result: object) -> None:
+            if (
+                not isValid(self) or
+                not isValid(self.verify_url_btn) or
+                not isValid(self.icon_url_preview)
+            ):
+                return
             self.verify_url_btn.setEnabled(True)
             if not isinstance(result, ImageUrlCheckResult):
                 return
-            if result.valid and result.pixmap is not None:
+            pix = resolve_result_pixmap(url, 32, result) if result.valid else None
+            if result.valid and pix is not None and not pix.isNull():
                 self._verified_icon_url = url
-                self.icon_url_preview.setPixmap(result.pixmap)
+                self.icon_url_preview.setPixmap(pix)
                 self.icon_url_status.setStyleSheet(
                     "color: #10b981; font-size: 10px;"
                 )
@@ -546,9 +557,8 @@ class PublishModDialog(QDialog):
                 self.icon_url_status.setText(result.message)
 
         def _on_finished() -> None:
-            if self._thumb_worker is worker:
+            if isValid(self) and self._thumb_worker is worker:
                 self._thumb_worker = None
-            worker.deleteLater()
 
         worker.result_ready.connect(_on_done)
         worker.finished.connect(_on_finished)

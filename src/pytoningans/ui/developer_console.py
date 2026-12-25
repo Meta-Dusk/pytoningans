@@ -163,6 +163,7 @@ class DeveloperConsoleDialog(QWidget):
         )
         self.entity_manager: EntityManager = entity_manager
         self.log_manager: LogManager = LogManager.get()
+        self._force_close: bool = False
         self.registry: CommandRegistry = build_default_command_registry(entity_manager)
         self._records: list[LogRecord] = []
         self._setup_ui()
@@ -362,7 +363,16 @@ class DeveloperConsoleDialog(QWidget):
             self.height() - self.grip.height(),
         )
 
+    def force_close(self) -> None:
+        """Performs permanent shutdown and disconnects log signals."""
+        self._force_close = True
+        self.close()
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._force_close:
+            self.hide()
+            event.ignore()
+            return
         try:
             self.log_manager.record_emitted.disconnect(self._on_record_emitted)
         except (RuntimeError, TypeError):

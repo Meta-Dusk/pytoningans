@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
@@ -38,9 +38,11 @@ class ModManagerHub(QWidget):
         self.main_menu: MainMenu = main_menu
         self.mod_manager: ModManager = main_menu.manager.mod_manager
         self.editor_window: Optional[ModEditorWindow] = None
+        self._force_close: bool = False
+        self._is_dirty: bool = False
 
         self._setup_ui()
-        self._refresh_list()
+        QTimer.singleShot(0, self._refresh_list)
         DiscordRPCManager.get().push_context(
             "mod_manager_hub",
             details="Managing Mods",
@@ -155,7 +157,6 @@ class ModManagerHub(QWidget):
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setMinimumSize(760, 480)
 
         main_layout = QVBoxLayout(self)
@@ -315,13 +316,6 @@ class ModManagerHub(QWidget):
         self.editor_window.raise_()
         self.editor_window.activateWindow()
 
-    def closeEvent(self, event: QCloseEvent) -> None:
-        DiscordRPCManager.get().pop_context("mod_manager_hub")
-        if self.editor_window is not None:
-            self.editor_window.close()
-            self.editor_window = None
-        super().closeEvent(event)
-
     def _on_editor_saved(self) -> None:
         """Refreshes the hub's list when the editor saves, preserving selection."""
         actions.refresh_hub_after_change(self, select_mod_id=self._get_selected_folder())
@@ -370,3 +364,37 @@ class ModManagerHub(QWidget):
 
     def _on_remove_pack_controller(self, pack_dir: Path, pack_name: str) -> None:
         actions.remove_pack_controller(self, pack_dir, pack_name)
+
+    def mark_dirty(self) -> None:
+        """Marks cached catalog stale so it refreshes on next show."""
+        self._is_dirty = True
+
+    def prepare_for_show(self, *, refresh_if_dirty: bool = True) -> None:
+        """Restores RPC context and refreshes only if invalidated."""
+        DiscordRPCManager.get().push_context(
+            "mod_manager_hub",
+            details="Managing Mods",
+            state="Viewing Mod List",
+            widget=self,
+        )
+        if refresh_if_dirty and self._is_dirty:
+            self._is_dirty = False
+            self._refresh_list(force_refresh=False)
+
+    def force_close(self) -> None:
+        """Performs permanent shutdown of the cached hub window."""
+        self._force_close = True
+        if self.editor_window is not None:
+            self.editor_window.close()
+        self.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        DiscordRPCManager.get().pop_context("mod_manager_hub")
+        if not self._force_close:
+            self.hide()
+            event.ignore()
+            return
+        if self.editor_window is not None:
+            self.editor_window.close()
+            self.editor_window = None
+        super().closeEvent(event)

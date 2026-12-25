@@ -8,6 +8,8 @@ from __future__ import annotations
 from typing import Optional, TYPE_CHECKING, Any, Literal
 
 from PySide6.QtCore import Qt, QThread, Signal
+from shiboken6 import isValid
+from ..async_workers import track_worker
 from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QPushButton,
     QMessageBox, QWidget, QFrame, QListWidget,
@@ -215,11 +217,14 @@ class VerificationDialog(QDialog):
         self.refresh_btn.setEnabled(False)
         
         self.worker = VerificationWorker(self.client, action="fetch")
+        track_worker(self.worker)
         self.worker.finished.connect(self._on_pending_loaded)
         self.worker.start()
     
     def _on_pending_loaded(self, ok: bool, msg: str, data: list) -> None:
         """Handle loaded pending mods."""
+        if not isValid(self) or not isValid(self.mod_list):
+            return
         self.refresh_btn.setEnabled(True)
         self.mod_list.clear()
         
@@ -335,12 +340,17 @@ class VerificationDialog(QDialog):
         self.approve_btn.setEnabled(False)
         self.reject_btn.setEnabled(False)
         
-        self.worker = VerificationWorker(self.client, action="verify", mod_id=mod_id, status=status)
+        self.worker = VerificationWorker(
+            self.client, action="verify", mod_id=mod_id, status=status
+        )
+        track_worker(self.worker)
         self.worker.verify_finished.connect(self._on_verify_finished)
         self.worker.start()
     
     def _on_verify_finished(self, ok: bool, msg: str) -> None:
         """Handle verification result."""
+        if not isValid(self) or not isValid(self.approve_btn):
+            return
         self.approve_btn.setEnabled(True)
         self.reject_btn.setEnabled(True)
         

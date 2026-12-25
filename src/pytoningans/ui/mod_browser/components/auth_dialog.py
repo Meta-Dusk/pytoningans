@@ -20,7 +20,8 @@ from PySide6.QtWidgets import (
 from pytoningans.ui.title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon, get_google_icon, get_github_icon, AvatarLabel
 from ..auth import AuthManager
-from ..async_workers import AuthWorker
+from shiboken6 import isValid
+from ..async_workers import AuthWorker, track_worker
 
 if TYPE_CHECKING:
     from ..auth import UserProfile
@@ -273,8 +274,9 @@ class AuthDialog(QDialog):
             email,
             pwd,
             remember_me=self.si_remember_check.isChecked(),
-            parent=self,
+            parent=None,
         )
+        track_worker(self._auth_worker)
         self._auth_worker.auth_completed.connect(self._on_auth_completed)
         self._auth_worker.start()
 
@@ -304,14 +306,17 @@ class AuthDialog(QDialog):
         self.su_submit_btn.setText("Creating Account...")
 
         self._auth_worker = AuthWorker(
-            self.auth, "signup", email, pwd, username=username, parent=self
+            self.auth, "signup", email, pwd, username=username, parent=None
         )
+        track_worker(self._auth_worker)
         self._auth_worker.auth_completed.connect(self._on_auth_completed)
         self._auth_worker.start()
 
     def _on_auth_completed(
         self, success: bool, msg: str, user: Optional[UserProfile]
     ) -> None:
+        if not isValid(self) or not isValid(self.si_submit_btn):
+            return
         self.si_submit_btn.setEnabled(True)
         self.si_submit_btn.setText("Sign In")
         self.su_submit_btn.setEnabled(True)

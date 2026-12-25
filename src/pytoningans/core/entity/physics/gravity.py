@@ -64,6 +64,13 @@ def _get_slipperiness(entity: BaseEntity) -> float:
     return 0.0
 
 
+def _get_min_fall_distance(entity: BaseEntity) -> float:
+    mm: Optional[ModManager] = entity.mod_manager
+    if entity._is_living_entity and mm is not None:
+        return max(0.0, float(mm.min_fall_distance))
+    return 4.0
+
+
 def _can_entity_roll(entity: BaseEntity, is_dead: bool) -> bool:
     mm: Optional[ModManager] = entity.mod_manager
     if mm is None or is_dead or mm.can_fly or not mm.can_roll:
@@ -274,6 +281,8 @@ def _update_grounded_state(
     was_grounded: bool = system.is_grounded
     system.is_grounded = now_grounded
     system._ground_state_initialized = True
+    if now_grounded:
+        system.fall_distance = 0.0
 
     if not was_initialized or is_dead:
         return
@@ -407,16 +416,35 @@ def tick_gravity_and_collisions(
 
     if is_airborne:
         entity.velocity_y += current_gravity
+        prev_y: float = entity.y()
+        new_y: float = prev_y + entity.velocity_y
+        new_y, bounced_c = _ceiling_collision_check(entity, new_y, bounciness)
+        new_y, landed_grounded, bounced_f = _landing_collision_check(
+            entity, is_dead, hitbox_bottom_offset, effective_ground_y, new_y, bounciness,
+            can_roll=can_roll, slipperiness=slipperiness,
+            rolling_timer_ms=system.rolling_timer_ms,
+        )
+
+        if landed_grounded or entity.velocity_y <= 0.0:
+            system.fall_distance = 0.0
+        elif new_y > prev_y:
+            system.fall_distance += new_y - prev_y
 
         if not is_dead:
-            if entity.state == EntityState.JUMPING and entity.velocity_y > 0:
-                entity.anim_sys.set_state(EntityState.FALLING)
-            elif (
-                entity.state in (EntityState.IDLE, EntityState.MOVING) and
-                entity_bottom < effective_ground_y - 4
-            ):
-                entity._clear_target_pos()
-                entity.anim_sys.set_state(EntityState.FALLING)
+            min_fall_dist: float = _get_min_fall_distance(entity)
+            if not landed_grounded and entity.velocity_y > 0.0:
+                if (
+                    entity.state == EntityState.JUMPING and
+                    system.fall_distance >= min_fall_dist
+                ):
+                    entity.anim_sys.set_state(EntityState.FALLING)
+                elif (
+                    entity.state in (EntityState.IDLE, EntityState.MOVING) and
+                    entity_bottom < effective_ground_y - 4 and
+                    system.fall_distance >= min_fall_dist
+                ):
+                    entity._clear_target_pos()
+                    entity.anim_sys.set_state(EntityState.FALLING)
 
             if can_roll:
                 _update_rolling_timer_and_state(
@@ -441,14 +469,6 @@ def tick_gravity_and_collisions(
                     if abs(entity.sprite_rotation) < 0.5:
                         entity.sprite_rotation = 0.0
 
-        new_y: float = entity.y() + entity.velocity_y
-        new_y, bounced_c = _ceiling_collision_check(entity, new_y, bounciness)
-        new_y, landed_grounded, bounced_f = _landing_collision_check(
-            entity, is_dead, hitbox_bottom_offset, effective_ground_y, new_y, bounciness,
-            can_roll=can_roll, slipperiness=slipperiness,
-            rolling_timer_ms=system.rolling_timer_ms,
-        )
-
         entity.setPos(entity.x(), new_y)
         if (bounced_h or bounced_c or bounced_f) and not is_dead:
             entity._on_bounce()
@@ -461,6 +481,7 @@ def tick_gravity_and_collisions(
         )
     else:
         entity.velocity_y = 0.0
+        system.fall_distance = 0.0
         if entity_bottom > effective_ground_y and not is_dead:
             entity.setPos(entity.x(), effective_ground_y - hitbox_bottom_offset)
         if not is_dead:
