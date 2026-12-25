@@ -1,0 +1,12 @@
+[project]
+name = "my-pytoningans-mod"
+version = "1.0.0"
+description = "A custom mod or modpack for PyToNingans."
+readme = "README.md"
+requires-python = ">=3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "pytoningans-api @ git+https://github.com/Meta-Dusk/pytoningans-api.git",
+]

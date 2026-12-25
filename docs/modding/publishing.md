@@ -1,7 +1,8 @@
-# Community Hub & Cloud Publishing
+# Community Hub & GitHub Publishing
 
 The **Community Mod Browser** connects players with creators.
-You can discover, install, update, rate, and publish community creations seamlessly.
+You can discover, install, update, rate, and publish community creations hosted
+directly on public **GitHub** repositories.
 
 ---
 
@@ -11,18 +12,67 @@ PyToNingans operates **offline-first**:
 
 * You do not need an account or internet connection to use the app, manage local mods, or test custom entities.
 * The browser launches instantly into **Offline Catalog** mode using local disk cache.
-* Click **Connect to Cloud** at any time to sync live releases from the community Supabase database.
+* Click **Connect to Cloud** at any time to sync live listings from the community Supabase catalog.
 * Click **Work Offline** to immediately revert to local cache.
 
 ---
 
 ## Creator Accounts & Authentication
 
-To publish mods or submit ratings, creators authenticate to prevent impersonation and spam uploads:
+To publish mods or submit ratings, creators authenticate to prevent impersonation and spam listings:
 
 * **Email & Password**: Standard account registration with client confirmation.
-* **Continue with Google**: Secure OAuth 2.0 login in your default browser.
+* **Continue with Google / GitHub**: Secure OAuth 2.0 login in your default browser.
 * **Continue in Offline Mode**: For offline testing, set up a local creator profile (`@LocalCreator`) without cloud credentials.
+
+---
+
+## GitHub-Hosted Mod Repositories
+
+Community mod and modpack files are hosted directly in **public GitHub repositories**
+(one repository per mod or modpack). Supabase stores only catalog metadata, ratings,
+verification status, and links to the pinned GitHub archive.
+
+### Repository Layout
+
+Place your mod or modpack files **directly at the repository root**:
+
+* **Standalone mod**: `config.json`, `sprite_sheet.png`, optional `behavior.py` / `animations.py`
+* **Modpack**: `pack.json`, optional `pack.py`, and subfolders (`entities/`, `items/`, `structures/`)
+* **Thumbnail (recommended)**: `icon.png` (or `icon.webp` / `icon.jpg`) at the repo root — automatically detected when verifying the repository and used as the card thumbnail (up to 5 MB).
+
+Dev-only repository files (`.github/`, `.gitignore`, `.gitattributes`, `.venv/`,
+`.python-version`, `pyproject.toml`, `uv.lock`) are automatically skipped when
+PyToNingans extracts a GitHub download into a user's `mods/` folder.
+
+### Prepare / Upgrade an Existing Local Folder
+
+In **Mod Browser → Publish Mod/Pack**, click **Prepare / Upgrade** to non-destructively:
+
+1. Create missing GitHub repo files (`.gitignore`, `pyproject.toml`, `README.md`, and a default `icon.png` exported from frame 0 of your sprite sheet).
+2. Upgrade legacy `pack.json` / `config.json` manifests to the current `app_version` and config schema `version`.
+3. Keep all existing custom files untouched.
+
+### IDE Typing with `pytoningans-api`
+
+Standalone mod repositories can install the mirrored modding API as a dev dependency
+using `uv`:
+
+```powershell
+uv add --dev git+https://github.com/Meta-Dusk/pytoningans-api.git
+```
+
+Or run `uv sync` if your repo already includes a generated `pyproject.toml` (or the
+starter files from `templates/mod-repo-template/`).
+
+### Commit SHA Pinning & Integrity Verification
+
+When you paste a repository URL (or `/tree/<tag>`) and click **Verify Repo**:
+
+* Both **SHA-1** and **SHA-256** GitHub repositories are supported.
+* PyToNingans resolves the ref to its exact immutable commit SHA and builds a pinned `codeload.github.com` zip download URL.
+* It validates the root manifest (`pack.json` or `config.json`), detects any root `icon.*` thumbnail, and records a **SHA-256 `package_hash`**.
+* On install or update, PyToNingans verifies the downloaded archive against the recorded `package_hash` and aborts if there is a mismatch.
 
 ---
 
@@ -36,7 +86,8 @@ flowchart LR
     v2 --> v3["Release v1.2.0\n(Dual Duet Routine)"]
 ```
 
-* **No Duplicate Uploads**: Publishing a mod with an existing ID automatically appends a new entry to that mod's `mod_releases` table.
-* **Changelogs**: Each release tracks its own version notes and target compatibility (`target_app_version`, `config_version`).
-* **One-Click Update**: Users with an installed older version see an **Update** button on the mod card, automatically downloading and replacing older files.
+* **No Duplicate Listings**: Publishing a mod with an existing ID automatically appends a new entry to that mod's `mod_releases` table.
+* **Changelogs**: Each release tracks its own version notes, pinned download URL, `package_hash`, and compatibility metadata (`target_app_version`, `config_version`).
+* **One-Click Update**: Users with an installed older version see an **Update** button on the mod card, automatically downloading and verifying the new pinned archive.
+* **Admin Review**: Submissions start as **Pending**; admins review source code directly via the **View on GitHub** button before approving or rejecting.
 * **Rating System**: Community scores range from 1.0 to 10.0, averaged in real time.

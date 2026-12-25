@@ -34,6 +34,7 @@ from ...theme import (
     render_glyph_pixmap,
 )
 from ..async_workers import track_worker
+from ..github_hosting import default_github_icon_url
 from ..thumbnails import (
     ImageUrlCheckResult,
     RemoteThumbnailWorker,
@@ -216,7 +217,10 @@ class ModCardWidget(QFrame):
             render_glyph_pixmap(fallback_icon, size=26, color="#89b4fa")
         )
 
-        icon_url: str = (self.mod_item.icon_url or "").strip()
+        icon_url: str = (
+            (self.mod_item.icon_url or "").strip()
+            or (default_github_icon_url(self.mod_item.repo_url) or "")
+        )
         if icon_url:
             self._start_remote_thumb(icon_url, thumb)
         return thumb

@@ -30,6 +30,7 @@ from pytoningans.utils import get_main_icon, formatted_size
 from ..auth import AuthManager
 from ..github_hosting import GitHubPackageVerification, GitHubVerifyWorker
 from ..models import parse_semver
+from ..repo_prep import prepare_or_upgrade_mod_folder
 from shiboken6 import isValid
 from ..async_workers import track_worker
 from ..thumbnails import (
@@ -46,7 +47,7 @@ if TYPE_CHECKING:
     from ..client import ModBrowserClient
     from ..models import CommunityModItem
 
-
+# TODO: Refactor PublishModDialog to be more modular!
 class PublishModDialog(QDialog):
     """Modal dialog allowing users to package and publish a local mod/pack to the community."""
 
@@ -181,12 +182,13 @@ class PublishModDialog(QDialog):
         layout.addLayout(thumb_row)
 
         self.icon_url_status = QLabel(
-            "Direct HTTP/HTTPS image link (PNG/JPG/WebP, max 2 MB)."
+            "Auto-detected from repo icon.png on Verify Repo, or paste a custom image link (max 5 MB)."
         )
         self.icon_url_status.setStyleSheet("color: #888888; font-size: 10px;")
         self.icon_url_status.setWordWrap(True)
         layout.addWidget(self.icon_url_status)
         self._verified_icon_url: Optional[str] = None
+        self._icon_auto_filled: bool = False
         self._thumb_worker: Optional[RemoteThumbnailWorker] = None
 
         # GitHub Repository Hosting Section
@@ -194,6 +196,15 @@ class PublishModDialog(QDialog):
         repo_header.setSpacing(6)
         repo_header.addWidget(QLabel("GitHub Repository URL:"))
         repo_header.addStretch()
+
+        self.prepare_folder_btn = QPushButton("Prepare / Upgrade")
+        self.prepare_folder_btn.setObjectName("CompactSecondaryBtn")
+        self.prepare_folder_btn.setToolTip(
+            "Create missing GitHub repo files (.gitignore, pyproject.toml, README.md, "
+            "icon.png) and upgrade legacy manifests in this local folder"
+        )
+        self.prepare_folder_btn.clicked.connect(self._on_prepare_mod_folder)
+        repo_header.addWidget(self.prepare_folder_btn)
 
         self.setup_guide_btn = QPushButton("Setup Guide")
         self.setup_guide_btn.setObjectName("CompactSecondaryBtn")
@@ -584,14 +595,50 @@ class PublishModDialog(QDialog):
         QMessageBox.information(
             self,
             "Host Your Mod on GitHub",
-            "1. Create a new public repository on GitHub (e.g. my-mod).\n"
-            "2. Place your mod or modpack files directly in the repository root "
-            "(config.json or pack.json at the top level).\n"
-            "3. Commit and push your changes to GitHub.\n"
+            "1. Click 'Prepare / Upgrade' to add .gitignore, pyproject.toml, README.md, "
+            "and a default icon.png (and upgrade legacy manifests).\n"
+            "2. Create a new public repository on GitHub (e.g. my-mod).\n"
+            "3. Push your mod or modpack folder so config.json or pack.json sits at the repo root.\n"
             "4. Paste the repository URL (or /tree/<tag>) below and click Verify Repo.\n\n"
             "PyToNingans pins each release to its exact commit SHA and SHA-256 hash "
             "so users always download the reviewed version.",
         )
+
+    def _on_prepare_mod_folder(self) -> None:
+        target_id: Optional[str] = self.mod_combo.currentData()
+        if not target_id:
+            return
+        resolved = resolve_mod_path(self.mod_manager.mods_dir, target_id)
+        target_dir: Optional[Path] = (
+            (self.mod_manager.mods_dir / resolved.pack_id)
+            if resolved.pack_id is not None else resolved.mod_dir
+        )
+        if target_dir is None or not target_dir.exists():
+            return
+
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Prepare / Upgrade Folder for GitHub",
+            f"Prepare '{target_dir.name}' for GitHub hosting?\n\n"
+            "This adds missing repo files (.gitignore, pyproject.toml, README.md, "
+            "icon.png) and upgrades legacy manifest version fields.\n"
+            "Existing custom files will NOT be overwritten.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.Yes,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+
+        author: str = self.author_input.text().strip()
+        res = prepare_or_upgrade_mod_folder(
+            target_dir, mod_id=target_id, author=author
+        )
+        if not res.success:
+            QMessageBox.warning(self, "Prepare Failed", res.message)
+            return
+
+        self._on_target_changed()
+        QMessageBox.information(self, "Folder Ready for GitHub", res.message)
 
     def _on_open_mod_folder(self) -> None:
         target_id: Optional[str] = self.mod_combo.currentData()
@@ -658,6 +705,21 @@ class PublishModDialog(QDialog):
                     "color: #10b981; font-size: 10px;"
                 )
                 self.repo_status_label.setText(result.message)
+                if result.detected_icon_url and (
+                    not self.icon_url_input.text().strip() or self._icon_auto_filled
+                ):
+                    self.icon_url_input.blockSignals(True)
+                    self.icon_url_input.setText(result.detected_icon_url)
+                    self.icon_url_input.blockSignals(False)
+                    self._verified_icon_url = result.detected_icon_url
+                    self._icon_auto_filled = True
+                    self.icon_url_status.setStyleSheet(
+                        "color: #10b981; font-size: 10px;"
+                    )
+                    self.icon_url_status.setText(
+                        "Using repo icon file (auto-detected)."
+                    )
+                    self._load_auto_detected_icon_preview(result.detected_icon_url)
             else:
                 self._verified_repo = None
                 self._verified_repo_input = ""
@@ -674,12 +736,37 @@ class PublishModDialog(QDialog):
         worker.finished.connect(_on_finished)
         worker.start()
 
+    def _load_auto_detected_icon_preview(self, url: str) -> None:
+        worker = RemoteThumbnailWorker(url, size=32, parent=None)
+        self._thumb_worker = worker
+        track_worker(worker)
+
+        def _on_loaded(result: object) -> None:
+            if (
+                not isValid(self) or
+                not isValid(self.icon_url_preview) or
+                not isinstance(result, ImageUrlCheckResult)
+            ):
+                return
+            pix = resolve_result_pixmap(url, 32, result) if result.valid else None
+            if pix is not None and not pix.isNull():
+                self.icon_url_preview.setPixmap(pix)
+
+        def _on_done() -> None:
+            if isValid(self) and self._thumb_worker is worker:
+                self._thumb_worker = None
+
+        worker.result_ready.connect(_on_loaded)
+        worker.finished.connect(_on_done)
+        worker.start()
+
     def _on_icon_url_edited(self, _text: str) -> None:
         self._verified_icon_url = None
+        self._icon_auto_filled = False
         self.icon_url_preview.clear()
         self.icon_url_status.setStyleSheet("color: #888888; font-size: 10px;")
         self.icon_url_status.setText(
-            "Direct HTTP/HTTPS image link (PNG/JPG/WebP, max 2 MB)."
+            "Auto-detected from repo icon.png on Verify Repo, or paste a custom image link (max 5 MB)."
         )
 
     def _on_verify_icon_url(self) -> None:

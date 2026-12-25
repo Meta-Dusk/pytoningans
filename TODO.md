@@ -22,7 +22,6 @@ but around medium effort required.
 ## Planned Features
 
 - [P4] Optional Audio Systems.
-- [P4] Revamp the mod storage, by instead letting modders host theirs in a GitHub repo, and having Supabase link to it instead.
 - [P4] App auto-updater (probably possible by using GitHub as the download mirror). Include the usual options such as "fresh install" in the installer if possible.
 - [P4] Finish all TODO comments in the project.
 - [P6] Make a GitHub banner for the repo.

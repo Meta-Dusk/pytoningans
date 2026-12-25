@@ -39,6 +39,7 @@ _REPO_PARSE_HOSTS: frozenset[str] = frozenset(
 _GITHUB_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 _COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$")
+_ICON_CANDIDATES: tuple[str, ...] = ("icon.png", "icon.webp", "icon.jpg", "icon.jpeg")
 _CHUNK_SIZE: int = 65536
 
 
@@ -80,6 +81,18 @@ class GitHubPackageVerification:
     size_bytes: int = 0
     is_pack: bool = False
     detected_id: Optional[str] = None
+    detected_icon_url: Optional[str] = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _ArchiveManifestInspection:
+    """Internal result of validating a downloaded archive manifest and root icon."""
+
+    valid: bool
+    message: str
+    is_pack: bool = False
+    detected_id: Optional[str] = None
+    detected_icon_file: Optional[str] = None
 
 
 class _SafeGitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -316,36 +329,60 @@ def _find_root_manifest(
     return None, False
 
 
-def _inspect_archive_manifest(
-    zip_path: Path,
-) -> tuple[bool, str, bool, Optional[str]]:
-    """Validates zip safety and checks for a root-level `pack.json` or `config.json`."""
+def _find_root_icon(
+    namelist: list[str],
+    *,
+    has_single_wrapper: bool,
+    wrapper_prefix: str,
+) -> Optional[str]:
+    for fname in _ICON_CANDIDATES:
+        if fname in namelist:
+            return fname
+        if has_single_wrapper and f"{wrapper_prefix}/{fname}" in namelist:
+            return fname
+    return None
+
+
+def default_github_icon_url(repo_url: Optional[str]) -> Optional[str]:
+    """Returns the default raw GitHub `icon.png` URL for a valid repository URL."""
+    if not repo_url:
+        return None
+    parsed, _ = parse_github_url(repo_url)
+    if parsed is None:
+        return None
+    return f"https://raw.githubusercontent.com/{parsed.owner}/{parsed.repo}/HEAD/icon.png"
+
+
+def _inspect_archive_manifest(zip_path: Path) -> _ArchiveManifestInspection:
+    """Validates zip safety, root manifest (`pack.json`/`config.json`), and root icon."""
     if not zipfile.is_zipfile(zip_path):
-        return False, "Downloaded file is not a valid ZIP archive.", False, None
+        return _ArchiveManifestInspection(
+            valid=False, message="Downloaded file is not a valid ZIP archive."
+        )
 
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
             namelist: list[str] = zf.namelist()
             if not namelist:
-                return False, "Repository archive is empty.", False, None
+                return _ArchiveManifestInspection(
+                    valid=False, message="Repository archive is empty."
+                )
 
             for entry in namelist:
                 normalized: str = entry.replace("\\", "/")
                 parts: list[str] = [p for p in normalized.split("/") if p]
                 if normalized.startswith("/") or ".." in parts:
-                    return (
-                        False,
-                        f"Security violation: unsafe path '{entry}' in archive.",
-                        False,
-                        None,
+                    return _ArchiveManifestInspection(
+                        valid=False,
+                        message=f"Security violation: unsafe path '{entry}' in archive.",
                     )
 
             root_items: set[str] = {
                 n.strip("/").split("/")[0] for n in namelist if n.strip("/")
             }
             has_single_wrapper: bool = (
-                len(root_items) == 1
-                and any("/" in n.strip("/") for n in namelist)
+                len(root_items) == 1 and
+                any("/" in n.strip("/") for n in namelist)
             )
             wrapper_prefix: str = next(iter(root_items)) if has_single_wrapper else ""
 
@@ -355,23 +392,39 @@ def _inspect_archive_manifest(
                 wrapper_prefix=wrapper_prefix,
             )
             if manifest_name is None:
-                return (
-                    False,
-                    "No pack.json or config.json found at the repository root. "
-                    "Place your mod or modpack files directly in the root folder.",
-                    False,
-                    None,
+                return _ArchiveManifestInspection(
+                    valid=False,
+                    message=(
+                        "No pack.json or config.json found at the repository root. "
+                        "Place your mod or modpack files directly in the root folder."
+                    ),
                 )
 
             raw_manifest: bytes = zf.read(manifest_name)
             manifest_data: Any = json.loads(raw_manifest.decode("utf-8"))
             if not isinstance(manifest_data, dict):
-                return False, f"Manifest '{manifest_name}' must be a JSON object.", False, None
+                return _ArchiveManifestInspection(
+                    valid=False,
+                    message=f"Manifest '{manifest_name}' must be a JSON object.",
+                )
             raw_id = manifest_data.get("id")
             detected_id: Optional[str] = str(raw_id) if raw_id else None
-            return True, "", is_pack, detected_id
+            detected_icon: Optional[str] = _find_root_icon(
+                namelist,
+                has_single_wrapper=has_single_wrapper,
+                wrapper_prefix=wrapper_prefix,
+            )
+            return _ArchiveManifestInspection(
+                valid=True,
+                message="",
+                is_pack=is_pack,
+                detected_id=detected_id,
+                detected_icon_file=detected_icon,
+            )
     except Exception as e:
-        return False, f"Failed to inspect archive manifest: {e}", False, None
+        return _ArchiveManifestInspection(
+            valid=False, message=f"Failed to inspect archive manifest: {e}"
+        )
 
 
 def _resolve_repo_archive(
@@ -437,11 +490,11 @@ def verify_github_package(
                 ref_label=ref_label,
             )
 
-        ok, inspect_err, is_pack, detected_id = _inspect_archive_manifest(temp_zip)
-        if not ok:
+        inspection = _inspect_archive_manifest(temp_zip)
+        if not inspection.valid:
             return GitHubPackageVerification(
                 valid=False,
-                message=inspect_err,
+                message=inspection.message,
                 repo_url=parsed.canonical_repo_url,
                 download_url=download_url,
                 commit_sha=commit_sha,
@@ -450,15 +503,26 @@ def verify_github_package(
                 size_bytes=dl_res.size_bytes,
             )
 
+    is_pack: bool = inspection.is_pack
+    detected_id: Optional[str] = inspection.detected_id
+    detected_icon_url: Optional[str] = None
+    if inspection.detected_icon_file:
+        ref_seg: str = commit_sha or parsed.ref or "HEAD"
+        detected_icon_url = (
+            f"https://raw.githubusercontent.com/{parsed.owner}/{parsed.repo}/"
+            f"{ref_seg}/{inspection.detected_icon_file}"
+        )
+
     if expected_is_pack is not None and is_pack != expected_is_pack:
         actual_kind: str = (
             "modpack (pack.json)" if is_pack
             else "standalone mod (config.json)"
         )
         want_kind: str = (
-            "modpack (pack.json)" if expected_is_pack 
-            else "standalone mod (config.json)")
-    
+            "modpack (pack.json)" if expected_is_pack
+            else "standalone mod (config.json)"
+        )
+
         return GitHubPackageVerification(
             valid=False,
             message=f"Type mismatch: repo contains a {actual_kind}, expected a {want_kind}.",
@@ -470,6 +534,7 @@ def verify_github_package(
             size_bytes=dl_res.size_bytes,
             is_pack=is_pack,
             detected_id=detected_id,
+            detected_icon_url=detected_icon_url,
         )
 
     kind_text: str = "modpack" if is_pack else "mod"
@@ -488,6 +553,7 @@ def verify_github_package(
         size_bytes=dl_res.size_bytes,
         is_pack=is_pack,
         detected_id=detected_id,
+        detected_icon_url=detected_icon_url,
     )
 
 

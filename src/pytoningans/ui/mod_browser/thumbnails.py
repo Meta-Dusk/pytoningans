@@ -20,8 +20,9 @@ if TYPE_CHECKING:
     from .models import CommunityModItem
 
 
-_MAX_REMOTE_IMAGE_BYTES: int = 2 * 1024 * 1024
+_MAX_REMOTE_IMAGE_BYTES: int = 5 * 1024 * 1024
 _DEFAULT_TIMEOUT_SEC: float = 5.0
+ICON_FILENAMES: tuple[str, ...] = ("icon.png", "icon.webp", "icon.jpg", "icon.jpeg")
 _LOCAL_THUMB_CACHE: dict[tuple[str, int, int], QPixmap] = {}
 _REMOTE_THUMB_CACHE: dict[tuple[str, int], QPixmap] = {}
 
@@ -305,10 +306,86 @@ def _iter_pack_submod_dirs(pack_dir: Path) -> list[tuple[Path, EntityType]]:
     return pairs
 
 
+def _load_icon_file(folder_path: Path, size: int) -> QPixmap:
+    """Loads a root-level icon file (e.g. `icon.png`) if present."""
+    for fname in ICON_FILENAMES:
+        icon_path: Path = folder_path / fname
+        if not icon_path.is_file():
+            continue
+        try:
+            mtime_ns: int = icon_path.stat().st_mtime_ns
+        except OSError:
+            mtime_ns = 0
+        key: tuple[str, int, int] = (str(icon_path), size, mtime_ns)
+        cached: Optional[QPixmap] = _LOCAL_THUMB_CACHE.get(key)
+        if cached is not None:
+            return cached
+        pix = QPixmap(str(icon_path))
+        if pix.isNull():
+            continue
+        scaled: QPixmap = pix.scaled(
+            size,
+            size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.SmoothTransformation,
+        )
+        _LOCAL_THUMB_CACHE[key] = scaled
+        return scaled
+    return QPixmap()
+
+
+def export_default_icon_png(folder_path: Path, size: int = 128) -> Optional[Path]:
+    """Exports frame 0 of a mod's sprite sheet as `icon.png` if no root icon exists."""
+    if not folder_path.is_dir():
+        return None
+    if any((folder_path / fname).is_file() for fname in ICON_FILENAMES):
+        return None
+
+    source_dirs: list[Path] = (
+        [sub_dir for sub_dir, _ in _iter_pack_submod_dirs(folder_path)]
+        if (folder_path / "pack.json").is_file()
+        else [folder_path]
+    )
+
+    for src_dir in source_dirs:
+        sheet_path: Path = src_dir / "sprite_sheet.png"
+        if not sheet_path.is_file():
+            continue
+        img = QImage(str(sheet_path))
+        if img.isNull():
+            continue
+
+        rows, cols = 1, 1
+        cfg_path: Path = src_dir / "config.json"
+        if cfg_path.is_file():
+            try:
+                data: dict[str, Any] = json.loads(cfg_path.read_text(encoding="utf-8"))
+                rows = max(1, int(data.get("rows", 1) or 1))
+                cols = max(1, int(data.get("columns", 1) or 1))
+            except Exception:
+                rows, cols = 1, 1
+
+        frame_w: int = max(1, img.width() // cols)
+        frame_h: int = max(1, img.height() // rows)
+        frame: QImage = img.copy(0, 0, frame_w, frame_h).scaled(
+            size,
+            size,
+            Qt.AspectRatioMode.KeepAspectRatio,
+            Qt.TransformationMode.FastTransformation,
+        )
+        out_path: Path = folder_path / "icon.png"
+        if frame.save(str(out_path), b"PNG"):
+            return out_path
+    return None
+
+
 def load_local_mod_thumbnail(folder_path: Path, size: int = 64) -> QPixmap:
-    """Loads frame-0 thumbnail for a local mod or the first valid sub-mod in a pack."""
+    """Loads root icon file if present, otherwise frame 0 from a mod or pack sub-mod."""
     if not folder_path.is_dir():
         return QPixmap()
+    icon_pix: QPixmap = _load_icon_file(folder_path, size)
+    if not icon_pix.isNull():
+        return icon_pix
     if (folder_path / "pack.json").is_file():
         for sub_dir, _ in _iter_pack_submod_dirs(folder_path):
             pix: QPixmap = _load_single_sprite_frame(sub_dir, size)
