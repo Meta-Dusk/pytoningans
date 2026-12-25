@@ -59,8 +59,10 @@ Standalone mod repositories can install the mirrored modding API as a dev depend
 using `uv`:
 
 ```powershell
-uv add --dev git+https://github.com/Meta-Dusk/pytoningans-api.git
+uv add --dev "pytoningans-api @ https://github.com/Meta-Dusk/pytoningans-api/archive/refs/heads/main.zip"
 ```
+
+> (Using the HTTP archive URL works with both SHA-1 and SHA-256 GitHub repositories and does not require Git to be installed.)
 
 Or run `uv sync` if your repo already includes a generated `pyproject.toml` (or the
 starter files from `templates/mod-repo-template/`).

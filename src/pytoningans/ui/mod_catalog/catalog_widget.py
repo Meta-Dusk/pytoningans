@@ -1,4 +1,4 @@
-"""Catalogue-style mod & modpack browser widget with flat and folder views."""
+"""Catalogue-style mod and modpack browser widget with flat and folder views."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
@@ -37,7 +37,7 @@ if TYPE_CHECKING:
     from ...core.mod_manager.discovery import ModEntryInfo
     from ...core.mod_manager.modpack import ModPack
 
-# TODO: Refactor; cleanup large methods
+
 class ModCatalogTableWidget(QWidget):
     """
     Searchable, filterable, sortable Catalogue-style viewer for installed mods and packs.
@@ -71,7 +71,16 @@ class ModCatalogTableWidget(QWidget):
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(8)
 
-        # Header Row 1: Search + View Mode Toggle + Refresh Button
+        layout.addLayout(self._build_search_row())
+        layout.addLayout(self._build_filter_row())
+        layout.addWidget(self._build_folder_bar())
+        layout.addWidget(self._build_mod_list(), stretch=1)
+
+        self.status_label = QLabel("0 mods installed")
+        self.status_label.setObjectName("HelperText")
+        layout.addWidget(self.status_label)
+
+    def _build_search_row(self) -> QHBoxLayout:
         search_row = QHBoxLayout()
         search_row.setSpacing(6)
 
@@ -95,9 +104,9 @@ class ModCatalogTableWidget(QWidget):
         search_row.addWidget(self.search_input, stretch=1)
         search_row.addWidget(self.view_mode_btn)
         search_row.addWidget(self.refresh_btn)
-        layout.addLayout(search_row)
+        return search_row
 
-        # Header Row 2: Type Filter + Persistent Sort Controls
+    def _build_filter_row(self) -> QHBoxLayout:
         filter_row = QHBoxLayout()
         filter_row.setSpacing(6)
 
@@ -106,14 +115,17 @@ class ModCatalogTableWidget(QWidget):
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.type_filter.setMinimumContentsLength(10)
-        self.type_filter.addItem("All Types", "all")
-        self.type_filter.addItem("Entities Only", EntityType.ENTITY)
-        self.type_filter.addItem("Structures Only", EntityType.STRUCTURE)
-        self.type_filter.addItem("Items Only", EntityType.ITEM)
-        self.type_filter.addItem("Packs Only", "pack")
-        self.type_filter.addItem("Standalone Only", "standalone")
-        self.type_filter.addItem("Enabled Only", "enabled")
-        self.type_filter.addItem("Disabled Only", "disabled")
+        for label, key in (
+            ("All Types", "all"),
+            ("Entities Only", EntityType.ENTITY),
+            ("Structures Only", EntityType.STRUCTURE),
+            ("Items Only", EntityType.ITEM),
+            ("Packs Only", "pack"),
+            ("Standalone Only", "standalone"),
+            ("Enabled Only", "enabled"),
+            ("Disabled Only", "disabled"),
+        ):
+            self.type_filter.addItem(label, key)
         self.type_filter.currentIndexChanged.connect(lambda _i: self._rebuild_list())
 
         self.sort_combo = QComboBox()
@@ -121,10 +133,13 @@ class ModCatalogTableWidget(QWidget):
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.sort_combo.setMinimumContentsLength(10)
-        self.sort_combo.addItem("Sort: Name", "name")
-        self.sort_combo.addItem("Sort: Type", "type")
-        self.sort_combo.addItem("Sort: Pack", "pack")
-        self.sort_combo.addItem("Sort: Folder / ID", "id")
+        for label, key in (
+            ("Sort: Name", "name"),
+            ("Sort: Type", "type"),
+            ("Sort: Pack", "pack"),
+            ("Sort: Folder / ID", "id"),
+        ):
+            self.sort_combo.addItem(label, key)
         sort_idx: int = self.sort_combo.findData(self._sort_by)
         if sort_idx >= 0:
             self.sort_combo.setCurrentIndex(sort_idx)
@@ -133,16 +148,16 @@ class ModCatalogTableWidget(QWidget):
         self.sort_combo.currentIndexChanged.connect(self._on_sort_combo_changed)
 
         self.sort_order_btn = QPushButton()
-        self.sort_order_btn.setToolTip("Toggle sort direction (A–Z / Z–A)")
+        self.sort_order_btn.setToolTip("Toggle sort direction (A-Z / Z-A)")
         self._update_sort_order_btn()
         self.sort_order_btn.clicked.connect(self._on_sort_order_toggled)
 
         filter_row.addWidget(self.type_filter, stretch=1)
         filter_row.addWidget(self.sort_combo, stretch=1)
         filter_row.addWidget(self.sort_order_btn)
-        layout.addLayout(filter_row)
+        return filter_row
 
-        # Collapsible Folder Breadcrumb & Description Banner
+    def _build_folder_bar(self) -> QFrame:
         self.folder_bar = QFrame()
         self.folder_bar.setObjectName("ActionRow")
         fb_layout = QVBoxLayout(self.folder_bar)
@@ -168,9 +183,9 @@ class ModCatalogTableWidget(QWidget):
         fb_layout.addWidget(self.folder_desc_lbl)
 
         self.folder_bar.hide()
-        layout.addWidget(self.folder_bar)
+        return self.folder_bar
 
-        # Catalogue Card List
+    def _build_mod_list(self) -> QListWidget:
         self.mod_list = QListWidget()
         self.mod_list.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
         self.mod_list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -182,11 +197,7 @@ class ModCatalogTableWidget(QWidget):
         self.mod_list.itemSelectionChanged.connect(self.selection_changed.emit)
         self.mod_list.itemDoubleClicked.connect(self._on_item_double_clicked)
         self.mod_list.customContextMenuRequested.connect(self._on_list_context_menu)
-        layout.addWidget(self.mod_list, stretch=1)
-
-        self.status_label = QLabel("0 mods installed")
-        self.status_label.setObjectName("HelperText")
-        layout.addWidget(self.status_label)
+        return self.mod_list
 
     def _on_list_context_menu(self, local_pos: QPoint) -> None:
         clicked_item: Optional[QListWidgetItem] = self.mod_list.itemAt(local_pos)
@@ -294,7 +305,7 @@ class ModCatalogTableWidget(QWidget):
         return self._entries_by_id.get(mod_id) if mod_id is not None else None
 
     def get_selected_folder(self) -> Optional[CatalogFolderInfo]:
-        """Returns the CatalogFolderInfo if a folder row is currently selected, else None."""
+        """Returns the CatalogFolderInfo if a folder row is currently selected."""
         item: Optional[QListWidgetItem] = self.mod_list.currentItem()
         if item is None:
             selected: list[QListWidgetItem] = self.mod_list.selectedItems()
@@ -304,7 +315,7 @@ class ModCatalogTableWidget(QWidget):
         return item.data(ROLE_FOLDER)
 
     def get_current_pack_folder(self) -> Optional[CatalogFolderInfo]:
-        """Returns the active modpack folder info when navigated inside one, else None."""
+        """Returns the active modpack folder info when navigated inside one."""
         if self._view_mode != "folders" or not self._current_folder:
             return None
         if self._current_folder == STANDALONE_FOLDER_KEY:
@@ -355,10 +366,11 @@ class ModCatalogTableWidget(QWidget):
         self._packs_by_id = dict(packs) if packs is not None else {}
         if not self._packs_by_id:
             for e in entries:
-                if e.pack_id is None or e.pack_id in self._packs_by_id: continue
+                if e.pack_id is None or e.pack_id in self._packs_by_id:
+                    continue
                 pack_obj: Optional[ModPack] = ModPackRegistry.get_pack(e.pack_id)
-                if pack_obj is None: continue
-                self._packs_by_id[e.pack_id] = pack_obj
+                if pack_obj is not None:
+                    self._packs_by_id[e.pack_id] = pack_obj
         self._rebuild_list()
 
     def _entry_matches_filters(
@@ -367,22 +379,16 @@ class ModCatalogTableWidget(QWidget):
         raw_type: str = entry.entity_type.lower()
         pack_id: str = (entry.pack_id or "").strip()
 
-        if selected_type == "all":
-            matches_type = True
-        elif selected_type == "pack":
-            matches_type = bool(pack_id)
-        elif selected_type == "standalone":
-            matches_type = not bool(pack_id)
-        elif selected_type == "enabled":
-            matches_type = not entry.is_disabled
-        elif selected_type == "disabled":
-            matches_type = entry.is_disabled
-        else:
-            matches_type = raw_type == selected_type
-
+        type_checks: dict[str, bool] = {
+            "all": True,
+            "pack": bool(pack_id),
+            "standalone": not bool(pack_id),
+            "enabled": not entry.is_disabled,
+            "disabled": entry.is_disabled,
+        }
+        matches_type: bool = type_checks.get(selected_type, raw_type == selected_type)
         if not matches_type:
             return False
-
         if not query:
             return True
 
@@ -396,65 +402,62 @@ class ModCatalogTableWidget(QWidget):
             query in tags_text
         )
 
+    def _build_pack_folder_info(
+        self, pack_id: str, children: list[ModEntryInfo]
+    ) -> CatalogFolderInfo:
+        pack_obj: Optional[ModPack] = self._packs_by_id.get(pack_id)
+        if pack_obj is not None:
+            name = pack_obj.name
+            version = pack_obj.version
+            app_version = pack_obj.app_version
+            folder_path = pack_obj.folder_path
+            author = pack_obj.author
+            description = pack_obj.description
+            tags = list(pack_obj.manifest.tags)
+        else:
+            name = (children[0].pack_name if children else None) or pack_id
+            version = ""
+            app_version = ""
+            folder_path = None
+            author = ""
+            description = ""
+            tags = []
+
+        pack_compat = get_pack_compatibility(
+            app_version,
+            [(c.app_version, c.config_version) for c in children],
+        )
+        return CatalogFolderInfo(
+            folder_key=pack_id,
+            name=name,
+            is_standalone=False,
+            pack_id=pack_id,
+            folder_path=folder_path,
+            version=version,
+            app_version=pack_compat.effective_app_version,
+            author=author,
+            description=description,
+            tags=tags,
+            entries=children,
+            is_outdated=pack_compat.is_outdated,
+            outdated_reason=pack_compat.reason,
+            is_disabled=SettingsManager.get().is_pack_disabled(pack_id),
+        )
+
     def _build_folder_infos(self) -> list[CatalogFolderInfo]:
         pack_entries: dict[str, list[ModEntryInfo]] = {}
         standalone_entries: list[ModEntryInfo] = []
-
         for entry in self._entries:
             if entry.pack_id:
                 pack_entries.setdefault(entry.pack_id, []).append(entry)
             else:
                 standalone_entries.append(entry)
 
-        folders: list[CatalogFolderInfo] = []
         all_pack_ids: set[str] = set(pack_entries.keys()) | set(self._packs_by_id.keys())
-        for pack_id in all_pack_ids:
-            pack_obj: Optional[ModPack] = self._packs_by_id.get(pack_id)
-            children: list[ModEntryInfo] = pack_entries.get(pack_id, [])
-            if pack_obj is not None:
-                name = pack_obj.name
-                version = pack_obj.version
-                app_version = pack_obj.app_version
-                folder_path = pack_obj.folder_path
-                author = pack_obj.author
-                description = pack_obj.description
-                tags = list(pack_obj.manifest.tags)
-            else:
-                name = (children[0].pack_name if children else None) or pack_id
-                version = ""
-                app_version = ""
-                folder_path = None
-                author = ""
-                description = ""
-                tags = []
-
-            pack_compat = get_pack_compatibility(
-                app_version,
-                [(c.app_version, c.config_version) for c in children],
-            )
-            app_version = pack_compat.effective_app_version
-            is_outdated = pack_compat.is_outdated
-            outdated_reason = pack_compat.reason
-
-            folders.append(
-                CatalogFolderInfo(
-                    folder_key=pack_id,
-                    name=name,
-                    is_standalone=False,
-                    pack_id=pack_id,
-                    folder_path=folder_path,
-                    version=version,
-                    app_version=app_version,
-                    author=author,
-                    description=description,
-                    tags=tags,
-                    entries=children,
-                    is_outdated=is_outdated,
-                    outdated_reason=outdated_reason,
-                    is_disabled=SettingsManager.get().is_pack_disabled(pack_id),
-                )
-            )
-
+        folders: list[CatalogFolderInfo] = [
+            self._build_pack_folder_info(pid, pack_entries.get(pid, []))
+            for pid in all_pack_ids
+        ]
         if standalone_entries:
             folders.append(
                 CatalogFolderInfo(
@@ -468,8 +471,163 @@ class ModCatalogTableWidget(QWidget):
             )
         return folders
 
+    def _folder_matches_filters(
+        self, folder: CatalogFolderInfo, query: str, selected_type: str
+    ) -> Optional[CatalogFolderInfo]:
+        if selected_type == "pack" and folder.is_standalone:
+            return None
+        if selected_type == "standalone" and not folder.is_standalone:
+            return None
+        if selected_type == "enabled" and folder.is_disabled:
+            return None
+
+        if selected_type == "disabled" and folder.is_disabled:
+            matching_children = list(folder.entries)
+        else:
+            matching_children = [
+                e for e in folder.entries
+                if self._entry_matches_filters(e, query, selected_type)
+            ]
+
+        is_broad_type: bool = selected_type in ("all", "pack", "standalone")
+        folder_meta_match: bool = bool(query) and (
+            query in folder.name.lower() or
+            query in (folder.pack_id or "").lower() or
+            query in folder.description.lower() or
+            query in " ".join(folder.tags).lower()
+        )
+        if query or not is_broad_type:
+            if not matching_children and not (folder_meta_match and is_broad_type):
+                return None
+            display_entries = matching_children
+        else:
+            display_entries = folder.entries
+
+        return CatalogFolderInfo(
+            folder_key=folder.folder_key,
+            name=folder.name,
+            is_standalone=folder.is_standalone,
+            pack_id=folder.pack_id,
+            folder_path=folder.folder_path,
+            version=folder.version,
+            app_version=folder.app_version,
+            author=folder.author,
+            description=folder.description,
+            tags=folder.tags,
+            entries=display_entries,
+            is_outdated=folder.is_outdated,
+            outdated_reason=folder.outdated_reason,
+            is_disabled=folder.is_disabled,
+        )
+
+    def _rebuild_folder_root_view(self, query: str, selected_type: str) -> None:
+        self.folder_bar.hide()
+        sorted_folders: list[CatalogFolderInfo] = sorted(
+            self._build_folder_infos(),
+            key=lambda f: (0 if not f.is_standalone else 1, f.name.lower()),
+            reverse=not self._sort_ascending,
+        )
+        shown_folders: int = 0
+        for folder in sorted_folders:
+            display_folder = self._folder_matches_filters(folder, query, selected_type)
+            if display_folder is None:
+                continue
+            item = QListWidgetItem(display_folder.name)
+            item.setData(ROLE_KIND, "folder")
+            item.setData(ROLE_FOLDER, display_folder)
+            tip: str = display_folder.description or display_folder.name
+            if display_folder.is_outdated and display_folder.outdated_reason:
+                tip = f"{tip}\nWarning: {display_folder.outdated_reason}"
+            item.setToolTip(tip)
+            self.mod_list.addItem(item)
+            shown_folders += 1
+
+        word: str = "folder" if shown_folders == 1 else "folders"
+        self.status_label.setText(
+            f"{shown_folders} {word} ({len(self._entries)} total mods)"
+        )
+
+    def _rebuild_entries_view(self, query: str, selected_type: str) -> bool:
+        if self._view_mode == "folders" and self._current_folder is not None:
+            folder_lookup = {f.folder_key: f for f in self._build_folder_infos()}
+            cur_info: Optional[CatalogFolderInfo] = folder_lookup.get(
+                self._current_folder
+            )
+            if cur_info is None:
+                self._current_folder = None
+                return False
+
+            title_text: str = (
+                f"{cur_info.name} (v{cur_info.version})"
+                if cur_info.version
+                else cur_info.name
+            )
+            self.folder_title_lbl.setText(title_text)
+            if cur_info.description.strip():
+                self.folder_desc_lbl.setText(cur_info.description.strip())
+                self.folder_desc_lbl.show()
+            else:
+                self.folder_desc_lbl.hide()
+            self.folder_bar.show()
+            pool = cur_info.entries
+        else:
+            self.folder_bar.hide()
+            pool = self._entries
+
+        sorted_entries = sorted(
+            pool, key=self._sort_key, reverse=not self._sort_ascending
+        )
+        shown_count: int = 0
+        for entry in sorted_entries:
+            if not self._entry_matches_filters(entry, query, selected_type):
+                continue
+            item = QListWidgetItem(entry.display_name)
+            item.setData(ROLE_KIND, "mod")
+            item.setData(ROLE_ENTRY, entry)
+            item.setData(ROLE_MOD_ID, entry.mod_id)
+            mod_tip: str = f"{entry.display_name} ({entry.mod_id})"
+            if entry.is_outdated and entry.outdated_reason:
+                mod_tip = f"{mod_tip}\nWarning: {entry.outdated_reason}"
+            item.setToolTip(mod_tip)
+            self.mod_list.addItem(item)
+            shown_count += 1
+
+        if query or selected_type != "all":
+            self.status_label.setText(f"Showing {shown_count} of {len(pool)} mods")
+        else:
+            self.status_label.setText(f"{len(pool)} mods")
+        return True
+
+    def _restore_selection(
+        self, prev_mod_id: Optional[str], prev_folder_key: Optional[str]
+    ) -> bool:
+        if prev_mod_id is not None:
+            for row in range(self.mod_list.count()):
+                item: Optional[QListWidgetItem] = self.mod_list.item(row)
+                if (
+                    item is not None
+                    and item.data(ROLE_KIND) == "mod"
+                    and item.data(ROLE_MOD_ID) == prev_mod_id
+                ):
+                    self.mod_list.setCurrentItem(item)
+                    return True
+            return False
+
+        if prev_folder_key is not None:
+            for row in range(self.mod_list.count()):
+                item = self.mod_list.item(row)
+                if item is None or item.data(ROLE_KIND) != "folder":
+                    continue
+                f_info: Optional[CatalogFolderInfo] = item.data(ROLE_FOLDER)
+                if f_info is not None and f_info.folder_key == prev_folder_key:
+                    self.mod_list.setCurrentItem(item)
+                    return True
+        return False
+
     def _rebuild_list(self, *, preserve_selection: bool = True) -> None:
-        prev_mod_id: Optional[str] = self.get_selected_mod_id() if preserve_selection else None
+        prev_mod_id: Optional[str] = (
+            self.get_selected_mod_id() if preserve_selection else None
+        )
         prev_folder: Optional[CatalogFolderInfo] = (
             self.get_selected_folder() if preserve_selection else None
         )
@@ -482,158 +640,14 @@ class ModCatalogTableWidget(QWidget):
         self.mod_list.clear()
 
         if self._view_mode == "folders" and self._current_folder is None:
-            self.folder_bar.hide()
-            all_folders: list[CatalogFolderInfo] = self._build_folder_infos()
-            sorted_folders: list[CatalogFolderInfo] = sorted(
-                all_folders,
-                key=lambda f: (0 if not f.is_standalone else 1, f.name.lower()),
-                reverse=not self._sort_ascending,
-            )
+            self._rebuild_folder_root_view(query, selected_type)
+        elif not self._rebuild_entries_view(query, selected_type):
+            self.mod_list.blockSignals(False)
+            self._rebuild_list(preserve_selection=False)
+            return
 
-            shown_folders: int = 0
-            for folder in sorted_folders:
-                if selected_type == "pack" and folder.is_standalone:
-                    continue
-                if selected_type == "standalone" and not folder.is_standalone:
-                    continue
-
-                matching_children = [
-                    e for e in folder.entries
-                    if self._entry_matches_filters(e, query, selected_type)
-                ]
-                folder_meta_match: bool = bool(query) and (
-                    query in folder.name.lower() or
-                    query in (folder.pack_id or "").lower() or
-                    query in folder.description.lower() or
-                    query in " ".join(folder.tags).lower()
-                )
-                if selected_type == "disabled" and folder.is_disabled:
-                    matching_children = list(folder.entries)
-                elif selected_type == "enabled" and folder.is_disabled:
-                    continue
-
-                if query or selected_type not in ("all", "pack", "standalone"):
-                    if not matching_children and not (
-                        folder_meta_match and selected_type in (
-                            "all", "pack", "standalone"
-                        )
-                    ):
-                        continue
-
-                display_entries = (
-                    matching_children
-                    if (query or selected_type not in ("all", "pack", "standalone"))
-                    else folder.entries
-                )
-                display_folder = CatalogFolderInfo(
-                    folder_key=folder.folder_key,
-                    name=folder.name,
-                    is_standalone=folder.is_standalone,
-                    pack_id=folder.pack_id,
-                    folder_path=folder.folder_path,
-                    version=folder.version,
-                    app_version=folder.app_version,
-                    author=folder.author,
-                    description=folder.description,
-                    tags=folder.tags,
-                    entries=display_entries,
-                    is_outdated=folder.is_outdated,
-                    outdated_reason=folder.outdated_reason,
-                    is_disabled=folder.is_disabled,
-                )
-                item = QListWidgetItem(display_folder.name)
-                item.setData(ROLE_KIND, "folder")
-                item.setData(ROLE_FOLDER, display_folder)
-                tip: str = display_folder.description or display_folder.name
-                if display_folder.is_outdated and display_folder.outdated_reason:
-                    tip = f"{tip}\nWarning: {display_folder.outdated_reason}"
-                item.setToolTip(tip)
-                self.mod_list.addItem(item)
-                shown_folders += 1
-
-            self.status_label.setText(
-                f"{shown_folders} {'folder' if shown_folders == 1 else 'folders'} "
-                f"({len(self._entries)} total mods)"
-            )
-        else:
-            if self._view_mode == "folders" and self._current_folder is not None:
-                folder_lookup = {f.folder_key: f for f in self._build_folder_infos()}
-                cur_info: Optional[CatalogFolderInfo] = folder_lookup.get(
-                    self._current_folder
-                )
-                if cur_info is None:
-                    self._current_folder = None
-                    self.mod_list.blockSignals(False)
-                    self._rebuild_list(preserve_selection=False)
-                    return
-
-                title_text: str = (
-                    f"{cur_info.name} (v{cur_info.version})"
-                    if cur_info.version
-                    else cur_info.name
-                )
-                self.folder_title_lbl.setText(title_text)
-                if cur_info.description.strip():
-                    self.folder_desc_lbl.setText(cur_info.description.strip())
-                    self.folder_desc_lbl.show()
-                else:
-                    self.folder_desc_lbl.hide()
-                self.folder_bar.show()
-                pool = cur_info.entries
-            else:
-                self.folder_bar.hide()
-                pool = self._entries
-
-            sorted_entries = sorted(
-                pool,
-                key=self._sort_key,
-                reverse=not self._sort_ascending,
-            )
-            shown_count: int = 0
-            for entry in sorted_entries:
-                if not self._entry_matches_filters(entry, query, selected_type):
-                    continue
-                item = QListWidgetItem(entry.display_name)
-                item.setData(ROLE_KIND, "mod")
-                item.setData(ROLE_ENTRY, entry)
-                item.setData(ROLE_MOD_ID, entry.mod_id)
-                mod_tip: str = f"{entry.display_name} ({entry.mod_id})"
-                if entry.is_outdated and entry.outdated_reason:
-                    mod_tip = f"{mod_tip}\nWarning: {entry.outdated_reason}"
-                item.setToolTip(mod_tip)
-                self.mod_list.addItem(item)
-                shown_count += 1
-
-            total_pool: int = len(pool)
-            if query or selected_type != "all":
-                self.status_label.setText(f"Showing {shown_count} of {total_pool} mods")
-            else:
-                self.status_label.setText(f"{total_pool} mods")
-
-        restored: bool = False
-        if prev_mod_id is not None:
-            for row in range(self.mod_list.count()):
-                i: QListWidgetItem = self.mod_list.item(row)
-                if (
-                    i is not None and
-                    i.data(ROLE_KIND) == "mod" and
-                    i.data(ROLE_MOD_ID) == prev_mod_id
-                ):
-                    self.mod_list.setCurrentItem(i)
-                    restored = True
-                    break
-        elif prev_folder_key is not None:
-            for row in range(self.mod_list.count()):
-                i: QListWidgetItem = self.mod_list.item(row)
-                if i is not None and i.data(ROLE_KIND) == "folder":
-                    f_info: Optional[CatalogFolderInfo] = i.data(ROLE_FOLDER)
-                    if f_info is not None and f_info.folder_key == prev_folder_key:
-                        self.mod_list.setCurrentItem(i)
-                        restored = True
-                        break
-
+        restored: bool = self._restore_selection(prev_mod_id, prev_folder_key)
         self.mod_list.blockSignals(False)
         if not restored:
             self.mod_list.setCurrentRow(-1)
         self.selection_changed.emit()
-

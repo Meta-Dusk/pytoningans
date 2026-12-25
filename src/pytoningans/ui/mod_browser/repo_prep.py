@@ -53,7 +53,7 @@ dependencies = []
 
 [dependency-groups]
 dev = [
-    "pytoningans-api @ git+https://github.com/Meta-Dusk/pytoningans-api.git",
+    "pytoningans-api @ https://github.com/Meta-Dusk/pytoningans-api/archive/refs/heads/main.zip",
 ]
 """
 
