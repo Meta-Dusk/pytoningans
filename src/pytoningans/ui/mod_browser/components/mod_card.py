@@ -10,7 +10,8 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QDesktopServices
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QFrame,
@@ -25,7 +26,15 @@ from PySide6.QtWidgets import (
 
 from pytoningans.core.constants import EntityType, VerificationStatus
 from ...mod_browser.auth import AuthManager
-from ...theme import IconLabel, UiIcon, get_active_palette, render_glyph_pixmap
+from ...theme import (
+    IconLabel,
+    UiIcon,
+    apply_button_icon,
+    get_active_palette,
+    render_glyph_pixmap,
+)
+from ..async_workers import track_worker
+from ..github_hosting import default_github_icon_url
 from ..thumbnails import (
     ImageUrlCheckResult,
     RemoteThumbnailWorker,
@@ -208,17 +217,25 @@ class ModCardWidget(QFrame):
             render_glyph_pixmap(fallback_icon, size=26, color="#89b4fa")
         )
 
-        icon_url: str = (self.mod_item.icon_url or "").strip()
+        icon_url: str = (
+            (self.mod_item.icon_url or "").strip()
+            or (default_github_icon_url(self.mod_item.repo_url) or "")
+        )
         if icon_url:
             self._start_remote_thumb(icon_url, thumb)
         return thumb
 
     def _start_remote_thumb(self, url: str, target_label: QLabel) -> None:
-        worker = RemoteThumbnailWorker(url, size=_MAIN_THUMB_SIZE - 8, parent=self)
+        worker = RemoteThumbnailWorker(url, size=_MAIN_THUMB_SIZE - 8, parent=None)
         self._thumb_worker = worker
+        track_worker(worker)
 
         def _on_loaded(result: object) -> None:
-            if not isValid(target_label) or not isinstance(result, ImageUrlCheckResult):
+            if (
+                not isValid(self) or
+                not isValid(target_label) or
+                not isinstance(result, ImageUrlCheckResult)
+            ):
                 return
             pix: Optional[QPixmap] = resolve_result_pixmap(
                 url, _MAIN_THUMB_SIZE - 8, result
@@ -227,9 +244,8 @@ class ModCardWidget(QFrame):
                 target_label.setPixmap(pix)
 
         def _on_finished() -> None:
-            if self._thumb_worker is worker:
+            if isValid(self) and self._thumb_worker is worker:
                 self._thumb_worker = None
-            worker.deleteLater()
 
         worker.result_ready.connect(_on_loaded)
         worker.finished.connect(_on_finished)
@@ -531,12 +547,12 @@ class ModCardWidget(QFrame):
         icon_lbl.setFixedSize(_SUB_THUMB_SIZE, _SUB_THUMB_SIZE)
         icon_lbl.setAlignment(Qt.AlignmentFlag.AlignCenter)
         icon_lbl.setStyleSheet("border: none; background: transparent;")
-        pix: QPixmap = (
+        pix: Optional[QPixmap] = (
             load_local_mod_thumbnail(preview.folder_path, size=_SUB_THUMB_SIZE)
             if preview.folder_path is not None
-            else QPixmap()
+            else None
         )
-        if not pix.isNull():
+        if pix is not None and not pix.isNull():
             icon_lbl.setPixmap(pix)
         else:
             fallback = _fallback_icon_for_type(str(preview.entity_type).lower())
@@ -654,15 +670,27 @@ class ModCardWidget(QFrame):
         footer_layout.addWidget(rate_btn)
         rate_btn.setVisible(self.online_mode)
 
-        inspect_btn = QPushButton("Inspect")
-        inspect_btn.setToolTip(
-            "View files, source code, and run AST security audit"
-        )
-        inspect_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
-        inspect_btn.clicked.connect(
-            lambda: self.inspect_requested.emit(self.mod_item)
-        )
-        footer_layout.addWidget(inspect_btn)
+        repo_url: str = (self.mod_item.repo_url or "").strip()
+        if repo_url.startswith("https://github.com/"):
+            gh_btn = QPushButton("GitHub")
+            apply_button_icon(gh_btn, UiIcon.EXTERNAL_LINK, size=11)
+            gh_btn.setToolTip("Open source repository on GitHub")
+            gh_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
+            gh_btn.clicked.connect(
+                lambda: QDesktopServices.openUrl(QUrl(repo_url))
+            )
+            footer_layout.addWidget(gh_btn)
+
+        if self.mod_item.is_installed:
+            inspect_btn = QPushButton("Inspect")
+            inspect_btn.setToolTip(
+                "View local files, source code, and run AST security audit"
+            )
+            inspect_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
+            inspect_btn.clicked.connect(
+                lambda: self.inspect_requested.emit(self.mod_item)
+            )
+            footer_layout.addWidget(inspect_btn)
 
         if self.mod_item.is_installed:
             if self.mod_item.has_update:

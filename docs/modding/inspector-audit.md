@@ -8,7 +8,7 @@ security and sandboxing are critical. PyToNingans provides an automated
 
 ## The Mod Inspector
 
-Before installing or running any mod, you can inspect it directly inside the Mod Browser by clicking the **Inspect** button:
+For any **locally installed** or local workspace mod, you can inspect it inside PyToNingans by clicking the **Inspect** button (for uninstalled community mods, click **GitHub** on the card to review the public source repository before installing):
 
 * **File Hierarchy**: Browse package assets, sprites, audio files, and scripts before extracting.
 * **Manifest Viewer**: Review configuration parameters, required engine versions, and authors.

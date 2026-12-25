@@ -1,12 +1,19 @@
 """Thread-safe log manager with timestamped terminal teeing and rotating log files."""
 from __future__ import annotations
 
-import sys, threading, traceback
+import faulthandler, sys, threading, traceback
 from typing import TYPE_CHECKING, Optional, TextIO
 from collections import deque
 from datetime import datetime
 
-from PySide6.QtCore import QObject, QtMsgType, Signal, qInstallMessageHandler
+from PySide6.QtCore import (
+    QCoreApplication,
+    QObject,
+    QTimer,
+    QtMsgType,
+    Signal,
+    qInstallMessageHandler,
+)
 
 from ...utils.paths import get_logs_directory
 from .types import LogLevel, LogRecord, LogsStorageStats
@@ -134,6 +141,8 @@ class LogManager(QObject):
         super().__init__()
         self._lock = threading.RLock()
         self._buffer: deque[LogRecord] = deque(maxlen=_MAX_BUFFER_RECORDS)
+        self._pending_records: deque[LogRecord] = deque(maxlen=_MAX_BUFFER_RECORDS)
+        self._flush_timer: Optional[QTimer] = None
         self._installed: bool = False
         self._in_emit: bool = False
         self._file_logging_enabled: bool = False
@@ -141,8 +150,10 @@ class LogManager(QObject):
         self._logs_dir: Optional[Path] = None
         self._session_log_path: Optional[Path] = None
         self._latest_log_path: Optional[Path] = None
+        self._fault_log_path: Optional[Path] = None
         self._session_fh: Optional[TextIO] = None
         self._latest_fh: Optional[TextIO] = None
+        self._fault_fh: Optional[TextIO] = None
         self._orig_stdout: Optional[TextIO] = sys.stdout
         self._orig_stderr: Optional[TextIO] = sys.stderr
         self._stdout_tee: Optional[_StreamTee] = None
@@ -205,6 +216,33 @@ class LogManager(QObject):
                 self._logs_dir = logs_dir
             self.set_file_logging_enabled(enable_file_logging)
 
+        self._ensure_flush_timer()
+
+    def _ensure_flush_timer(self) -> None:
+        if self._flush_timer is not None:
+            return
+        if threading.current_thread() is not threading.main_thread():
+            return
+        if QCoreApplication.instance() is None:
+            return
+        timer = QTimer(self)
+        timer.setInterval(50)
+        timer.timeout.connect(self._flush_pending_records)
+        timer.start()
+        self._flush_timer = timer
+
+    def _flush_pending_records(self) -> None:
+        with self._lock:
+            if not self._pending_records:
+                return
+            batch: list[LogRecord] = list(self._pending_records)
+            self._pending_records.clear()
+        for record in batch:
+            try:
+                self.record_emitted.emit(record)
+            except RuntimeError:
+                break
+
     def set_file_logging_enabled(
         self, enabled: bool, *, logs_dir: Optional[Path] = None
     ) -> None:
@@ -250,10 +288,37 @@ class LogManager(QObject):
         except OSError:
             self._latest_fh = None
 
+        try:
+            self._fault_log_path = target_dir / f"crash_native_{stamp}.log"
+            self._fault_fh = open(self._fault_log_path, "w", encoding="utf-8")
+            faulthandler.enable(file=self._fault_fh, all_threads=True)
+        except (OSError, RuntimeError, ValueError):
+            self._fault_fh = None
+            self._fault_log_path = None
+
         if self._session_fh is not None or self._latest_fh is not None:
             self._prune_old_logs(target_dir)
 
     def _close_log_files(self) -> None:
+        if self._fault_fh is not None:
+            try:
+                faulthandler.disable()
+            except Exception:
+                pass
+            try:
+                self._fault_fh.flush()
+                self._fault_fh.close()
+            except Exception:
+                pass
+            fault_path: Optional[Path] = self._fault_log_path
+            self._fault_fh = None
+            self._fault_log_path = None
+            if fault_path is not None:
+                try:
+                    if fault_path.is_file() and fault_path.stat().st_size == 0:
+                        fault_path.unlink(missing_ok=True)
+                except OSError:
+                    pass
         for fh in (self._session_fh, self._latest_fh):
             if fh is None:
                 continue
@@ -271,7 +336,7 @@ class LogManager(QObject):
         """Updates max kept session logs and immediately prunes excess archives."""
         with self._lock:
             self._max_log_files = max(1, min(100, int(limit)))
-            target_dir = logs_dir or self._logs_dir or get_logs_directory()
+            target_dir: Path = logs_dir or self._logs_dir or get_logs_directory()
             if target_dir.is_dir():
                 self._prune_old_logs(target_dir)
 
@@ -279,7 +344,7 @@ class LogManager(QObject):
         self, logs_dir: Optional[Path] = None
     ) -> LogsStorageStats:
         """Counts files and byte sizes separately for session and crash logs."""
-        target_dir = logs_dir or self._logs_dir or get_logs_directory()
+        target_dir: Path = logs_dir or self._logs_dir or get_logs_directory()
         if not target_dir.is_dir():
             return LogsStorageStats(
                 session_count=0, session_bytes=0, crash_count=0, crash_bytes=0
@@ -317,7 +382,7 @@ class LogManager(QObject):
     def clear_session_logs(self, logs_dir: Optional[Path] = None) -> int:
         """Deletes session and `latest.log` files, preserving crash logs."""
         with self._lock:
-            target_dir = logs_dir or self._logs_dir or get_logs_directory()
+            target_dir: Path = logs_dir or self._logs_dir or get_logs_directory()
             if not target_dir.is_dir():
                 return 0
             self._close_log_files()
@@ -462,10 +527,14 @@ class LogManager(QObject):
             finally:
                 self._in_emit = False
 
-        try:
-            self.record_emitted.emit(record)
-        except RuntimeError:
-            pass
+        if threading.current_thread() is threading.main_thread():
+            try:
+                self.record_emitted.emit(record)
+            except RuntimeError:
+                pass
+        else:
+            with self._lock:
+                self._pending_records.append(record)
         return record
 
     def _write_original_stream(self, record: LogRecord, *, is_stderr: bool) -> None:
@@ -498,10 +567,17 @@ class LogManager(QObject):
 
     def shutdown(self) -> None:
         """Flushes buffers, closes log files, and restores original streams."""
+        if (
+            self._flush_timer is not None and
+            threading.current_thread() is threading.main_thread()
+        ):
+            self._flush_timer.stop()
+            self._flush_timer = None
         with self._lock:
             if not self._installed:
                 self._close_log_files()
                 return
+            self._pending_records.clear()
             if self._stdout_tee is not None:
                 self._stdout_tee.flush()
             if self._stderr_tee is not None:

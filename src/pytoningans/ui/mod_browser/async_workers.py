@@ -20,6 +20,19 @@ if TYPE_CHECKING:
 type _InstallWorkerAction = Literal["install", "update", "uninstall"]
 type _AuthWorkerAction = Literal["signin", "signup"]
 
+_ACTIVE_WORKERS: set[QThread] = set()
+
+
+def track_worker(worker: QThread) -> None:
+    """Keeps a detached QThread alive until `finished`, then schedules `deleteLater`."""
+    _ACTIVE_WORKERS.add(worker)
+
+    def _release() -> None:
+        _ACTIVE_WORKERS.discard(worker)
+        worker.deleteLater()
+
+    worker.finished.connect(_release)
+
 
 class CatalogSyncWorker(QThread):
     """Background worker for querying and synchronizing community catalog from Supabase."""
@@ -41,7 +54,9 @@ class CatalogSyncWorker(QThread):
 
 
 class ModInstallWorker(QThread):
-    """Background worker for non-blocking mod package downloading, extraction, or updates."""
+    """
+    Background worker for non-blocking mod package downloading, extraction, or updates.
+    """
 
     install_completed = Signal(bool, str, object)
     """
@@ -132,7 +147,8 @@ class AuthWorker(QThread):
 
     def run(self) -> None:
         """
-        Attempts a request for the user to either sign-in or sign-up with the Supabase Auth.\n
+        Attempts a request for the user to either sign-in or sign-up
+        with the Supabase Auth.\n
         Emits `auth_completed` Signal.
         """
         try:
@@ -144,7 +160,8 @@ class AuthWorker(QThread):
                     self.auth_completed.emit(res.success, res.message, res.profile)
                 case "signup":
                     res = self.auth.sign_up(
-                        self.email, self.password, self.username, remember_me=self.remember_me
+                        self.email, self.password, self.username,
+                        remember_me=self.remember_me
                     )
                     self.auth_completed.emit(res.success, res.message, res.profile)
                 case _:
@@ -169,20 +186,3 @@ class AdminCheckWorker(QThread):
             self.check_completed.emit(self.cloud.is_admin())
         except Exception:
             self.check_completed.emit(False)
-
-
-class StoragePurgeWorker(QThread):
-    """Background worker for admin-only purging of old mod archives from Supabase Storage."""
-
-    purge_completed = Signal(bool, str, dict)
-
-    def __init__(self, cloud: SupabaseClient, parent: Optional[QObject] = None) -> None:
-        super().__init__(parent)
-        self.cloud: SupabaseClient = cloud
-
-    def run(self) -> None:
-        try:
-            res = self.cloud.purge_all_old_packages()
-            self.purge_completed.emit(res.success, res.message, res.data)
-        except Exception as e:
-            self.purge_completed.emit(False, f"Storage purge failed: {e}", {})

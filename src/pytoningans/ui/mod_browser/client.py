@@ -416,7 +416,9 @@ class ModBrowserClient:
         return results
 
     def sync_installed_status(self, items: list[CommunityModItem]) -> None:
-        """Updates is_installed, installed_version, and has_update flags on catalog items."""
+        """
+        Updates is_installed, installed_version, and has_update flags on catalog items.
+        """
         if not self.mods_dir.exists():
             for item in items:
                 item.is_installed = False
@@ -543,12 +545,14 @@ class ModBrowserClient:
         changelog: str = "",
         contained_entities: Optional[list[str]] = None,
         size_bytes: int = 0,
-        zip_path: Optional[Path] = None,
+        repo_url: Optional[str] = None,
+        package_url: Optional[str] = None,
+        package_hash: Optional[str] = None,
         icon_url: Optional[str] = None,
     ) -> PublishResult:
         """
-        Publishes a new mod or updates an existing publication.
-        Uploads package to Supabase Storage and records metadata in database if cloud is connected.
+        Publishes a new mod or updates an existing publication using a verified
+        GitHub repository URL and immutable archive download URL.
         """
         contained_entities = contained_entities or []
         today: str = time.strftime("%Y-%m-%d")
@@ -561,28 +565,68 @@ class ModBrowserClient:
             )
             return PublishResult(success=False, message=msg, item=existing_item)
 
-        previous_urls: list[Optional[str]] = []
-        if existing_item is not None:
-            previous_urls.append(existing_item.package_url)
-            previous_urls.extend(r.download_url for r in existing_item.releases)
+        if self.cloud.is_configured and (not repo_url or not package_url):
+            placeholder: CommunityModItem = existing_item or CommunityModItem(
+                id=mod_id,
+                name=name,
+                entity_type=entity_type,
+                version=version,
+                author=author,
+                description=description,
+                is_pack=is_pack,
+            )
+            return PublishResult(
+                success=False,
+                message="A verified GitHub repository URL is required to publish online.",
+                item=placeholder,
+            )
 
-        new_filename: str = f"{mod_id}_v{version}.zip"
-        package_url: Optional[str] = None
-        if zip_path is not None and zip_path.exists() and self.cloud.is_configured:
-            up_res = self.cloud.upload_package(zip_path, new_filename)
-            print(f"[publish_or_update] Upload Message:\n{up_res.message}")
-            if up_res.success:
-                package_url = up_res.data
-
         if existing_item is not None:
+            resolved_repo: Optional[str] = repo_url or existing_item.repo_url
+            resolved_pkg: Optional[str] = package_url or existing_item.package_url
             new_release = ModRelease(
                 version=version,
                 changelog=changelog or f"Updated to v{version}.",
                 created_at=today,
                 target_app_version=get_app_version(),
                 config_version=CURRENT_CONFIG_VERSION,
-                download_url=package_url or existing_item.package_url,
+                download_url=resolved_pkg,
+                package_hash=package_hash,
             )
+
+            if self.cloud.is_configured:
+                mod_update: dict[str, Any] = {
+                    "version": version,
+                    "description": description,
+                    "size_bytes": size_bytes or existing_item.size_bytes,
+                    "updated_at": "now()",
+                    "repo_url": resolved_repo,
+                    "package_url": resolved_pkg,
+                    "icon_url": (icon_url or None) if icon_url is not None else existing_item.icon_url,
+                    "config_version": CURRENT_CONFIG_VERSION,
+                    "target_app_version": get_app_version(),
+                    "verification_status": VerificationStatus.PENDING,
+                    "verified_by": None,
+                    "verified_at": None,
+                }
+                release_data: dict[str, Any] = {
+                    "mod_id": mod_id,
+                    "version": version,
+                    "changelog": changelog or f"Updated to v{version}.",
+                    "download_url": resolved_pkg,
+                    "package_hash": package_hash,
+                    "size_bytes": size_bytes or existing_item.size_bytes,
+                    "config_version": CURRENT_CONFIG_VERSION,
+                    "target_app_version": get_app_version(),
+                }
+                pub_ok, pub_msg = self.cloud.publish_release_update(
+                    mod_id, mod_update, release_data
+                )
+                if not pub_ok:
+                    return PublishResult(
+                        success=False, message=pub_msg, item=existing_item
+                    )
+
             existing_item.releases.insert(0, new_release)
             existing_item.version = version
             existing_item.description = description
@@ -596,48 +640,16 @@ class ModBrowserClient:
             if existing_item.is_installed:
                 existing_item.installed_version = version
                 existing_item.has_update = False
-            if package_url is not None:
-                existing_item.package_url = package_url
+            if resolved_repo is not None:
+                existing_item.repo_url = resolved_repo
+            if resolved_pkg is not None:
+                existing_item.package_url = resolved_pkg
             if tags:
                 existing_item.tags = list(set(existing_item.tags + tags))
             if contained_entities:
                 existing_item.contained_entities = contained_entities
             if icon_url is not None:
                 existing_item.icon_url = icon_url or None
-
-            if self.cloud.is_configured:
-                mod_update: dict[str, Any] = {
-                    "version": version,
-                    "description": description,
-                    "size_bytes": existing_item.size_bytes,
-                    "updated_at": "now()",
-                    "package_url": existing_item.package_url,
-                    "icon_url": existing_item.icon_url,
-                    "config_version": CURRENT_CONFIG_VERSION,
-                    "target_app_version": get_app_version(),
-                    "verification_status": VerificationStatus.PENDING,
-                    "verified_by": None,
-                    "verified_at": None,
-                }
-                release_data: dict[str, Any] = {
-                    "mod_id": mod_id,
-                    "version": version,
-                    "changelog": changelog or f"Updated to v{version}.",
-                    "download_url": existing_item.package_url,
-                    "size_bytes": existing_item.size_bytes,
-                    "config_version": CURRENT_CONFIG_VERSION,
-                    "target_app_version": get_app_version(),
-                }
-                pub_ok, _ = self.cloud.publish_release_update(mod_id, mod_update, release_data)
-                if pub_ok and package_url is not None:
-                    deleted_count, cleanup_errors = self.cloud.cleanup_old_packages(
-                        mod_id, new_filename, extra_urls=previous_urls
-                    )
-                    if deleted_count > 0 or cleanup_errors:
-                        print(
-                            f"[publish_or_update] Storage cleanup: removed {deleted_count} old "
-                            f"package(s) (errors={len(cleanup_errors)})."
-                        )
 
             self._save_cache()
             return PublishResult(
@@ -671,6 +683,7 @@ class ModBrowserClient:
             target_app_version=get_app_version(),
             config_version=CURRENT_CONFIG_VERSION,
             download_url=package_url,
+            package_hash=package_hash,
         )
         new_item = CommunityModItem(
             id=mod_id,
@@ -691,21 +704,24 @@ class ModBrowserClient:
             contained_entities=contained_entities,
             icon_url=icon_url or None,
             package_url=package_url,
+            repo_url=repo_url,
             created_at=today,
             updated_at=today,
             config_version=CURRENT_CONFIG_VERSION,
             target_app_version=get_app_version(),
             releases=[initial_release],
         )
-        self._catalog_items.insert(0, new_item)
 
         if self.cloud.is_configured:
             mod_data: dict[str, Any] = new_item.to_dict_cloud()
-            release_data: dict[str, Any] = initial_release.to_dict_cloud(
+            release_data = initial_release.to_dict_cloud(
                 mod_id=mod_id, size_bytes=size_bytes
             )
-            self.cloud.publish_new_mod(mod_data, release_data)
+            pub_ok, pub_msg = self.cloud.publish_new_mod(mod_data, release_data)
+            if not pub_ok:
+                return PublishResult(success=False, message=pub_msg, item=new_item)
 
+        self._catalog_items.insert(0, new_item)
         self._save_cache()
         return PublishResult(
             success=True,

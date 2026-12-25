@@ -3,7 +3,7 @@ from __future__ import annotations
 import ctypes, os
 from ctypes import Array, wintypes
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Optional, cast, Union
+from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QObject, QRect
 from PySide6.QtGui import QRegion
@@ -42,7 +42,13 @@ SWP_NOZORDER = 0x0004
 SWP_NOACTIVATE = 0x0010
 SWP_ASYNCWINDOWPOS = 0x4000
 
+_DESKTOP_READOBJECTS = 0x0001
+
 WNDENUMPROC = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+user32.OpenInputDesktop.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+user32.OpenInputDesktop.restype = wintypes.HDESK
+user32.CloseDesktop.argtypes = [wintypes.HDESK]
+user32.CloseDesktop.restype = wintypes.BOOL
 user32.EnumDesktopWindows.argtypes = [wintypes.HDESK, WNDENUMPROC, wintypes.LPARAM]
 user32.EnumDesktopWindows.restype = wintypes.BOOL
 user32.EnumWindows.argtypes = [WNDENUMPROC, wintypes.LPARAM]
@@ -152,13 +158,6 @@ def query_interactive_windows(
     Queries all visible, non-maximized, interactive application
     windows in virtual screen coordinates, ignoring or clipping occluded regions.
     """
-    try:
-        hdesk = user32.OpenInputDesktop(0, False, 0x10000000)
-        if hdesk:
-            user32.SetThreadDesktop(hdesk)
-    except Exception:
-        hdesk = 0
-
     my_pid: int = os.getpid()
     raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]] = []
 
@@ -247,10 +246,22 @@ def query_interactive_windows(
         return True
 
     cb: ctypes._CFunctionType = WNDENUMPROC(enum_cb)
-    if hdesk:
-        user32.EnumDesktopWindows(hdesk, cb, 0)
-    else:
-        user32.EnumWindows(cb, 0)
+    hdesk: Optional[int] = None
+    try:
+        try:
+            hdesk = user32.OpenInputDesktop(0, False, _DESKTOP_READOBJECTS)
+        except Exception:
+            hdesk = None
+        if hdesk:
+            user32.EnumDesktopWindows(hdesk, cb, 0)
+        else:
+            user32.EnumWindows(cb, 0)
+    finally:
+        if hdesk:
+            try:
+                user32.CloseDesktop(hdesk)
+            except Exception:
+                pass
 
     return resolve_occluded_windows(raw_windows, collision_mode=collision_mode)
 

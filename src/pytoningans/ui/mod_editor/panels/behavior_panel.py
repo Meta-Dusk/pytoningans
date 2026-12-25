@@ -96,15 +96,28 @@ class BehaviorStatsPanel(BasePanel):
         move_group, move_form = _make_group_box("Movement and Flight")
         self.move_speed_spin = create_double_spinbox(0.1, 50.0, step=0.5, decimals=1)
         self.jump_height_spin = create_spinbox(0, 100)
+        self.min_fall_distance_spin = create_spinbox(0, 500)
+        self.min_fall_distance_spin.setValue(32)
         self.can_fly_check = QCheckBox("Enable Flight (Ignores Gravity)")
 
         move_form.addRow(
-            create_info_label("Move Speed (px):", "Base movement speed in pixels per tick."),
+            create_info_label(
+                "Move Speed (px):", "Base movement speed in pixels per tick."
+            ),
             self.move_speed_spin,
         )
         move_form.addRow(
             create_info_label("Jump Height:", "Initial vertical velocity."),
             self.jump_height_spin,
+        )
+        move_form.addRow(
+            create_info_label(
+                "Min Fall Distance (px):",
+                "Minimum downward distance (in pixels) this living entity must fall "
+                "while airborne before switching to the Falling animation "
+                "(prevents flicker on small drops or moving taskbars).",
+            ),
+            self.min_fall_distance_spin,
         )
         move_form.addRow("", self.can_fly_check)
         self.section.content_layout.addWidget(move_group)
@@ -206,7 +219,8 @@ class BehaviorStatsPanel(BasePanel):
         self.window_move_mode_combo.currentIndexChanged.connect(self._on_edited)
         for spin in (
             self.max_health_spin, self.atk_dmg_spin, self.atk_range_spin,
-            self.jump_height_spin, self.move_speed_spin, self.regen_rate_spin
+            self.jump_height_spin, self.move_speed_spin,
+            self.min_fall_distance_spin, self.regen_rate_spin,
         ):
             spin.valueChanged.connect(self._on_edited)
 
@@ -282,6 +296,7 @@ class BehaviorStatsPanel(BasePanel):
             "attack_range": self.atk_range_spin.value(),
             "jump_height": self.jump_height_spin.value(),
             "move_speed": self.move_speed_spin.value(),
+            "min_fall_distance": self.min_fall_distance_spin.value(),
             "regen_rate": self.regen_rate_spin.value(),
             "attack_type": self.atk_type_combo.currentData(),
         }
@@ -316,6 +331,7 @@ class BehaviorStatsPanel(BasePanel):
         self.atk_range_spin.setValue(stats["attack_range"])
         self.jump_height_spin.setValue(stats["jump_height"])
         self.move_speed_spin.setValue(float(stats.get("move_speed", 2.0)))
+        self.min_fall_distance_spin.setValue(int(stats.get("min_fall_distance", 32)))
         self.regen_rate_spin.setValue(float(stats.get("regen_rate", 0.0)))
 
         current_type: str = stats.get("type", BehaviorType.NEUTRAL)

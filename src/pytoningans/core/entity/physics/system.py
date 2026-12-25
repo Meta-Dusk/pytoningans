@@ -26,7 +26,9 @@ class PhysicsSystem:
     def __init__(self, entity: Optional[BaseEntity] = None) -> None:
         self.entity = entity
         self.gravity: float = 0.8
-        mod_manager: Optional[ModManager] = entity.mod_manager if entity is not None else None
+        mod_manager: Optional[ModManager] = (
+            entity.mod_manager if entity is not None else None
+        )
         if mod_manager is not None:
             self.move_speed: float = mod_manager.move_speed
         self.current_platform_rect: Optional[QRect] = None
@@ -37,8 +39,11 @@ class PhysicsSystem:
         self.is_grounded: bool = False
         self._ground_state_initialized: bool = False
         self.rolling_timer_ms: float = 0.0
+        self.fall_distance: float = 0.0
 
-    def update(self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None) -> None:
+    def update(
+        self, dt: int, centers: Optional[dict[BaseEntity, QPointF]] = None
+    ) -> None:
         """Processes physics calculations based on elapsed time."""
         if self.entity is None or self.entity.world is None:
             return
@@ -46,6 +51,7 @@ class PhysicsSystem:
             if self.is_climbing:
                 self.stop_climb()
             self.rolling_timer_ms = 0.0
+            self.fall_distance = 0.0
             self.entity.velocity_x = 0.0
             self.entity.velocity_y = 0.0
             return
@@ -53,6 +59,7 @@ class PhysicsSystem:
         is_dead: bool = getattr(self.entity, "is_dead", False)
         if is_dead:
             self.rolling_timer_ms = 0.0
+            self.fall_distance = 0.0
             if self.is_climbing:
                 self.stop_climb()
 
@@ -92,6 +99,7 @@ class PhysicsSystem:
         self.is_grounded = False
         self._ground_state_initialized = True
         self.rolling_timer_ms = 0.0
+        self.fall_distance = 0.0
         self.entity.velocity_y = 0.0
         self.entity._clear_target_pos()
 
@@ -114,6 +122,7 @@ class PhysicsSystem:
         self.climbing_window = None
         self.climbing_side = ""
         self.climbing_solid = None
+        self.fall_distance = 0.0
         if self.entity is None: return
         
         self.entity.sprite_rotation = 0.0

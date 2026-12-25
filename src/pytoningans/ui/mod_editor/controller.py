@@ -183,6 +183,7 @@ class ModEditorController:
             "attack_range": self.manager.attack_range,
             "jump_height": self.manager.jump_height,
             "move_speed": self.manager.move_speed,
+            "min_fall_distance": self.manager.min_fall_distance,
             "regen_rate": self.manager.regen_rate,
             "attack_type": self.manager.attack_type,
             "auto_close_on_death": self.manager.auto_close_on_death,
@@ -224,6 +225,10 @@ class ModEditorController:
         self.manager.attack_range = stats.get("attack_range", self.manager.attack_range)
         self.manager.jump_height = stats.get("jump_height", self.manager.jump_height)
         self.manager.move_speed = float(stats.get("move_speed", self.manager.move_speed))
+        if "min_fall_distance" in stats:
+            self.manager.min_fall_distance = max(
+                0, min(500, int(stats["min_fall_distance"]))
+            )
         self.manager.regen_rate = float(stats.get("regen_rate", self.manager.regen_rate))
         self.manager.attack_type = stats.get("attack_type", self.manager.attack_type)
         self.manager.auto_close_on_death = bool(stats.get("auto_close_on_death", self.manager.auto_close_on_death))

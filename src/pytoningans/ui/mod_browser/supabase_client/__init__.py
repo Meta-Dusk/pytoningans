@@ -1,8 +1,8 @@
 """
 PyToNingans Mod Browser - Supabase Cloud REST Client
 ===================================================
-Provides PostgREST API operations and Storage bucket management for community mods,
-releases, package archives, and ratings.
+Provides PostgREST API operations for community mods, releases, and ratings.
+Package archives are hosted on public GitHub repositories and downloaded directly.
 Designed with timeouts and graceful error handling for robust offline/online resilience.
 """
 from __future__ import annotations

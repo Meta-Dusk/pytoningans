@@ -88,6 +88,7 @@ class SupabaseCatalogMixin(SupabaseBase):
             "contained_entities": list(row.get("contained_entities") or []),
             "icon_url": row.get("icon_url"),
             "package_url": row.get("package_url"),
+            "repo_url": row.get("repo_url"),
             "config_version": effective_config_version,
             "target_app_version": effective_target_app_version,
             "created_at": str(row.get("created_at", ""))[:10],
@@ -105,6 +106,7 @@ class SupabaseCatalogMixin(SupabaseBase):
                     "config_version": int(r.get("config_version", CURRENT_CONFIG_VERSION)),
                     "target_app_version": r.get("target_app_version", _DEFAULT_APP_VERSION),
                     "download_url": r.get("download_url"),
+                    "package_hash": r.get("package_hash"),
                 }
                 for r in releases_list
             ],

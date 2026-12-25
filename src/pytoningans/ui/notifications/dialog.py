@@ -77,6 +77,7 @@ class NotificationsDialog(QWidget):
             windowIcon=get_main_icon(),
         )
         self._alive: bool = True
+        self._force_close: bool = False
         self._on_mark_read = on_mark_read
         self._error_count: int = 0
         self._warn_count: int = 0
@@ -371,7 +372,20 @@ class NotificationsDialog(QWidget):
             self.height() - self.grip.height(),
         )
 
+    def prepare_for_show(self) -> None:
+        """Refreshes log badge and marks unread notifications read on reopen."""
+        self._handle_mark_read()
+
+    def force_close(self) -> None:
+        """Performs permanent shutdown and disconnects log signals."""
+        self._force_close = True
+        self.close()
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._force_close:
+            self.hide()
+            event.ignore()
+            return
         self._alive = False
         try:
             LogManager.get().record_emitted.disconnect(self._on_record_emitted)

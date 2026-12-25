@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Optional, cast
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -25,7 +25,7 @@ from .title_bar import CustomTitleBar
 from .theme import get_main_icon
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QResizeEvent
+    from PySide6.QtGui import QCloseEvent, QResizeEvent
     from ..core.api import IEntityManager
     from ..core.entity_manager import EntityManager
 
@@ -45,8 +45,9 @@ class ModSettingsDialog(QWidget):
         )
         self.entity_manager: EntityManager = entity_manager
         self._entries: list[tuple[str, str, Callable[[IUIContainer], object]]] = []
+        self._force_close: bool = False
         self._setup_ui()
-        self.refresh_panels()
+        QTimer.singleShot(0, self.refresh_panels)
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
@@ -73,7 +74,7 @@ class ModSettingsDialog(QWidget):
 
         self.refresh_btn = QPushButton("Refresh")
         self.refresh_btn.setObjectName("CompactSecondaryBtn")
-        self.refresh_btn.clicked.connect(self.refresh_panels)
+        self.refresh_btn.clicked.connect(lambda: self.refresh_panels(rescan=True))
         header.addWidget(self.refresh_btn)
         body_layout.addLayout(header)
 
@@ -112,7 +113,7 @@ class ModSettingsDialog(QWidget):
         self.grip = CustomSizeGrip(self)
         self.grip.setFixedSize(16, 16)
 
-    def _collect_entries(self) -> list[ModEntry]:
+    def _collect_entries(self, *, rescan: bool = False) -> list[ModEntry]:
         entries: list[ModEntry] = []
         seen_ids: set[str] = set()
 
@@ -121,7 +122,8 @@ class ModSettingsDialog(QWidget):
             seen_ids.add(panel.mod_id)
 
         ModPackRegistry.set_entity_manager(self.entity_manager)
-        get_available_packs(self.entity_manager.mod_manager.mods_dir)
+        if rescan or not ModPackRegistry.get_all_packs():
+            get_available_packs(self.entity_manager.mod_manager.mods_dir)
 
         for pack_id, pack in ModPackRegistry.get_all_packs().items():
             controller = pack.controller
@@ -137,8 +139,8 @@ class ModSettingsDialog(QWidget):
 
         return entries
 
-    def refresh_panels(self) -> None:
-        self._entries = self._collect_entries()
+    def refresh_panels(self, *, rescan: bool = False) -> None:
+        self._entries = self._collect_entries(rescan=rescan)
         self.panel_list.blockSignals(True)
         self.panel_list.clear()
         for _, title, _ in self._entries:
@@ -178,6 +180,18 @@ class ModSettingsDialog(QWidget):
                 )
         finally:
             self.content_container.widget.setUpdatesEnabled(True)
+
+    def force_close(self) -> None:
+        """Performs permanent shutdown of the cached Mod Settings window."""
+        self._force_close = True
+        self.close()
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._force_close:
+            self.hide()
+            event.ignore()
+            return
+        super().closeEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)

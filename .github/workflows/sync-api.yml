@@ -1,0 +1,142 @@
+name: Sync Modding API Mirror
+
+on:
+  push:
+    branches:
+      - stable
+    paths:
+      - "src/pytoningans/core/api/**"
+      - "pyproject.toml"
+      - ".github/workflows/sync-api.yml"
+  workflow_dispatch:
+    inputs:
+      create_tag:
+        description: "Create a v<version> git tag in the mirror repo if missing"
+        type: boolean
+        required: false
+        default: true
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout main repository
+        uses: actions/checkout@v4
+
+      - name: Verify mirror push token secret
+        env:
+          PYTONINGANS_API_PUSH_TOKEN: ${{ secrets.PYTONINGANS_API_PUSH_TOKEN }}
+        run: |
+          if [ -z "$PYTONINGANS_API_PUSH_TOKEN" ]; then
+            echo "::error::Missing PYTONINGANS_API_PUSH_TOKEN repository secret."
+            echo "Create a fine-grained PAT with Contents Read/Write on Meta-Dusk/pytoningans-api and save it as PYTONINGANS_API_PUSH_TOKEN."
+            exit 1
+          fi
+
+      - name: Stage mirror package
+        id: stage
+        run: |
+          python3 - <<'PY'
+          import os, shutil, tomllib
+          from pathlib import Path
+
+          data = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
+          project = data.get("project", {})
+          version = str(project.get("version", "0.0.0"))
+          requires_py = str(project.get("requires-python", ">=3.14"))
+
+          out = Path("_api_mirror")
+          if out.exists():
+              shutil.rmtree(out)
+          out.mkdir(parents=True)
+
+          shutil.copytree(
+              Path("src/pytoningans/core/api"),
+              out / "api",
+              ignore=shutil.ignore_patterns("__pycache__", "*.pyc", "*.pyo"),
+          )
+          (out / "api" / "py.typed").write_text("", encoding="utf-8")
+
+          pyproject = f"""[project]
+          name = "pytoningans-api"
+          version = "{version}"
+          description = "Standalone typing and protocol package for PyToNingans mods and modpacks."
+          readme = "README.md"
+          requires-python = "{requires_py}"
+          dependencies = []
+
+          [build-system]
+          requires = ["hatchling>=1.25.0"]
+          build-backend = "hatchling.build"
+
+          [tool.hatch.build.targets.wheel]
+          packages = ["api"]
+          """
+          (out / "pyproject.toml").write_text(pyproject, encoding="utf-8")
+
+          readme = f"""# pytoningans-api
+
+          Automated mirror of the **PyToNingans Modding API** (`v{version}`) for
+          standalone mod and modpack repositories.
+
+          > **Note:** This repository is automatically mirrored from the `stable`
+          > branch of [Meta-Dusk/PyToNingans](https://github.com/Meta-Dusk/PyToNingans).
+          > Please open issues and pull requests in the main repository.
+
+          ## Usage with `uv`
+
+          ```powershell
+          uv add --dev git+https://github.com/Meta-Dusk/pytoningans-api.git
+          ```
+          """
+          (out / "README.md").write_text(readme, encoding="utf-8")
+
+          lic = Path("LICENSE")
+          if lic.is_file():
+              shutil.copy2(lic, out / "LICENSE")
+
+          gh_out = os.environ.get("GITHUB_OUTPUT")
+          if gh_out:
+              with open(gh_out, "a", encoding="utf-8") as f:
+                  f.write(f"version={version}\n")
+          PY
+
+      - name: Push to Meta-Dusk/pytoningans-api
+        env:
+          PYTONINGANS_API_PUSH_TOKEN: ${{ secrets.PYTONINGANS_API_PUSH_TOKEN }}
+          VERSION: ${{ steps.stage.outputs.version }}
+          CREATE_TAG: ${{ inputs.create_tag }}
+        run: |
+          git config --global user.name "github-actions[bot]"
+          git config --global user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          REMOTE_URL="https://x-access-token:${PYTONINGANS_API_PUSH_TOKEN}@github.com/Meta-Dusk/pytoningans-api.git"
+          git clone "$REMOTE_URL" _mirror_repo
+          cd _mirror_repo
+
+          # Handle brand-new empty mirror repository cleanly
+          if ! git rev-parse --verify HEAD >/dev/null 2>&1; then
+            git checkout -B main
+          fi
+
+          # Remove existing tracked files except .git
+          find . -mindepth 1 -maxdepth 1 ! -name '.git' -exec rm -rf {} +
+          cp -R ../_api_mirror/. .
+
+          git add -A
+          if [ -n "$(git status --porcelain)" ]; then
+            git commit -m "Sync PyToNingans Modding API v${VERSION} (${GITHUB_SHA::7})"
+            git push origin HEAD:main
+          else
+            echo "Mirror is already up to date."
+          fi
+
+          if [ "${CREATE_TAG:-true}" != "false" ]; then
+            TAG="v${VERSION}"
+            if ! git ls-remote --tags origin "refs/tags/${TAG}" | grep -q "$TAG"; then
+              git tag -a "$TAG" -m "PyToNingans Modding API ${TAG}"
+              git push origin "$TAG"
+            else
+              echo "Tag ${TAG} already exists on mirror remote."
+            fi
+          fi

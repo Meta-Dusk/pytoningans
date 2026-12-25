@@ -101,6 +101,7 @@ class ModManager:
         self.attack_range: int = 50
         self.jump_height: int = 150
         self.move_speed: float = 2.0
+        self.min_fall_distance: int = 32
         self.regen_rate: float = 0.0
         self.behavior_type: BehaviorType = BehaviorType.NEUTRAL
         self.attack_type: AttackType = AttackType.SINGLE
@@ -323,6 +324,12 @@ class ModManager:
         self.attack_range = behavior_data.get("attack_range", 50)
         self.jump_height = behavior_data.get("jump_height", 15)
         self.move_speed = float(behavior_data.get("move_speed", 2.0))
+        try:
+            self.min_fall_distance = max(
+                0, min(500, int(behavior_data.get("min_fall_distance", 32)))
+            )
+        except (TypeError, ValueError):
+            self.min_fall_distance = 32
         self.regen_rate = float(behavior_data.get("regen_rate", 0.0))
 
         raw_behavior_type: str = behavior_data.get("type", "neutral")
@@ -453,6 +460,7 @@ class ModManager:
                 attack_range=self.attack_range,
                 jump_height=self.jump_height,
                 move_speed=self.move_speed,
+                min_fall_distance=self.min_fall_distance,
                 regen_rate=self.regen_rate,
                 attack_type=self.attack_type,
                 max_targets=self.max_targets,

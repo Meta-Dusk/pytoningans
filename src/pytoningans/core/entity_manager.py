@@ -88,8 +88,14 @@ class EntityManager:
 
     def _on_vision_ready(self, titles: list[str]) -> None:
         self.active_window_titles = titles
-        self._vision_in_progress = False
+        worker: Optional[VisionWorker] = self._vision_worker
         self._vision_worker = None
+        self._vision_in_progress = False
+        if worker is not None:
+            try:
+                worker.signals.finished.disconnect(self._on_vision_ready)
+            except (RuntimeError, TypeError):
+                pass
 
     def set_time_scale(self, scale: float) -> None:
         """Sets simulation speed multiplier clamped to [0.1, 3.0]."""
@@ -389,4 +395,6 @@ class EntityManager:
         for world in list(self.active_worlds):
             world.close()
         self.active_worlds.clear()
-        QThreadPool.globalInstance().waitForDone(1000)
+        QThreadPool.globalInstance().waitForDone(2000)
+        self._vision_worker = None
+        self._vision_in_progress = False

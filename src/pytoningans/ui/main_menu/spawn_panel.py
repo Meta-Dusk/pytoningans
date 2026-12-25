@@ -9,7 +9,6 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal, Qt
 from PySide6.QtGui import QGuiApplication, QScreen, QPixmap
 
-from ...core.constants import EntityType
 from ...core.world import WorldOverlay
 from ...core.settings import SettingsManager
 from ...core.spawning import SpawnAreaMode
@@ -36,6 +35,8 @@ class SpawnPanel(QWidget):
         self._selected_mod_id: Optional[str] = None
         self._entries_by_id: dict[str, ModEntryInfo] = {}
         self._acknowledged_outdated_ids: set[str] = set()
+        self._picker_popup: Optional[ModPickerPopup] = None
+        self._picker_dirty: bool = True
         self._setup_ui()
         self._connect_signals()
 
@@ -46,20 +47,6 @@ class SpawnPanel(QWidget):
         spawn_label = QLabel("Spawn Objects:")
         spawn_label.setObjectName("SectionHeader")
         layout.addWidget(spawn_label)
-
-        # Category Filter Row
-        filter_layout = QHBoxLayout()
-        filter_layout.addWidget(QLabel("Category:"))
-        self.category_combo = QComboBox()
-        self.category_combo.addItem("All Entities", "all")
-        self.category_combo.addItem("Entities Only", EntityType.ENTITY)
-        self.category_combo.addItem("Structures Only", EntityType.STRUCTURE)
-        self.category_combo.addItem("Items Only", EntityType.ITEM)
-        self.category_combo.currentIndexChanged.connect(
-            lambda _idx: self.refresh_spawn_list(force_refresh=False)
-        )
-        filter_layout.addWidget(self.category_combo, stretch=1)
-        layout.addLayout(filter_layout)
 
         # Monitor Selection Row (Shown only if multiple monitors exist)
         self.monitor_layout = QHBoxLayout()
@@ -242,28 +229,23 @@ class SpawnPanel(QWidget):
         self.monitor_combo.addItem("Random Monitor", userData="random")
 
     def refresh_spawn_list(self, force_refresh: bool = False) -> None:
-        """Refreshes available mods for the active category and updates the inline preview."""
-        selected_category: str = str(self.category_combo.currentData() or "all")
-
+        """Refreshes available mods and updates the inline preview."""
         if force_refresh:
             clear_mod_preview_cache()
+        self._picker_dirty = True
 
         entries: list[ModEntryInfo] = self.manager.mod_manager.get_detailed_mod_list(
             force_refresh=force_refresh
         )
         self._entries_by_id = {e.mod_id: e for e in entries}
-        filtered: list[ModEntryInfo] = [
-            e for e in entries
-            if selected_category == "all" or e.entity_type == selected_category
-        ]
 
-        if not filtered:
+        if not entries:
             self._selected_mod_id = None
             self._update_selected_preview(None)
             return
 
-        if self._selected_mod_id not in {e.mod_id for e in filtered}:
-            self._selected_mod_id = filtered[0].mod_id
+        if self._selected_mod_id not in self._entries_by_id:
+            self._selected_mod_id = entries[0].mod_id
 
         self._update_selected_preview(self._entries_by_id.get(self._selected_mod_id))
 
@@ -321,23 +303,37 @@ class SpawnPanel(QWidget):
         return False
 
     def _on_browse_mods_clicked(self) -> None:
-        """Opens the searchable, sortable mod picker popup."""
-        initial_cat: str = str(self.category_combo.currentData() or "all")
-        popup = ModPickerPopup(
-            self.manager.mod_manager,
-            initial_category=initial_cat,
-            current_mod_id=self._selected_mod_id,
-            parent=self,
-        )
-        if popup.exec() == QDialog.DialogCode.Accepted and popup.selected_mod_id:
-            self._selected_mod_id = popup.selected_mod_id
-            if popup.outdated_confirmed:
-                self._acknowledged_outdated_ids.add(popup.selected_mod_id)
-            entry: Optional[ModEntryInfo] = self._entries_by_id.get(self._selected_mod_id)
+        """Opens the cached searchable, sortable mod picker popup."""
+        if self._picker_popup is None:
+            self._picker_popup = ModPickerPopup(
+                self.manager.mod_manager,
+                current_mod_id=self._selected_mod_id,
+                parent=self,
+            )
+            self._picker_dirty = False
+        elif self._picker_dirty:
+            self._picker_popup.refresh_from_manager(force_refresh=False)
+            self._picker_dirty = False
+
+        if self._picker_popup.exec() == QDialog.DialogCode.Accepted:
+            chosen_id: Optional[str] = self._picker_popup.selected_mod_id
+            if not chosen_id:
+                return
+            self._selected_mod_id = chosen_id
+            if self._picker_popup.outdated_confirmed:
+                self._acknowledged_outdated_ids.add(chosen_id)
+            entry: Optional[ModEntryInfo] = self._entries_by_id.get(chosen_id)
             if entry is None:
                 self.refresh_spawn_list()
             else:
                 self._update_selected_preview(entry)
+
+    def cleanup(self) -> None:
+        """Destroys cached child dialogs on application shutdown."""
+        if self._picker_popup is not None:
+            self._picker_popup.close()
+            self._picker_popup.deleteLater()
+            self._picker_popup = None
 
     def _on_area_changed(self, _: int) -> None:
         mode: str = self.area_combo.currentData()

@@ -69,6 +69,7 @@ class SettingsDialog(QDialog):
         super().__init__(parent)
         self.settings_manager: SettingsManager = SettingsManager.get()
         self._is_loading: bool = True
+        self._force_close: bool = False
         self._tab_widgets: list[BaseSettingsTab] = []
         self._setup_ui()
         self._load_current_values()
@@ -78,7 +79,6 @@ class SettingsDialog(QDialog):
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.setMinimumSize(480, 440)
 
         main_layout = QVBoxLayout(self)
@@ -191,11 +191,21 @@ class SettingsDialog(QDialog):
         window_geom.moveCenter(screen_geom.center())
         self.move(window_geom.topLeft())
 
+    def prepare_for_show(self) -> None:
+        """Reloads settings state before re-showing the cached dialog."""
+        self._load_current_values()
+
+    def force_close(self) -> None:
+        """Performs permanent shutdown and signal cleanup."""
+        self._force_close = True
+        self.close()
+
     def closeEvent(self, event: QCloseEvent) -> None:
-        """
-        Disconnects external signals across tabs to prevent
-        callbacks on deleted C++ objects.
-        """
+        """Hides when cached; disconnects external signals on permanent close."""
+        if not self._force_close:
+            self.hide()
+            event.ignore()
+            return
         for tab in self._tab_widgets:
             tab.cleanup()
         super().closeEvent(event)

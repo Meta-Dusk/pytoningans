@@ -23,11 +23,22 @@ class AuthConfig:
     4. User documents override (if customized via Advanced Server settings)
     """
 
+    _cached_loaded: bool = False
+    _cached_url: str = ""
+    _cached_key: str = ""
+
     def __init__(self) -> None:
         self._config_path: Path = get_settings_path().parent / "supabase_config.json"
-        self.supabase_url: str = os.environ.get("SUPABASE_URL", "")
-        self.supabase_pub_key: str = os.environ.get("SUPABASE_PUB_KEY", "")
+        if AuthConfig._cached_loaded:
+            self.supabase_url: str = AuthConfig._cached_url
+            self.supabase_pub_key: str = AuthConfig._cached_key
+            return
+        self.supabase_url = os.environ.get("SUPABASE_URL", "")
+        self.supabase_pub_key = os.environ.get("SUPABASE_PUB_KEY", "")
         self._load()
+        AuthConfig._cached_url = self.supabase_url
+        AuthConfig._cached_key = self.supabase_pub_key
+        AuthConfig._cached_loaded = True
 
     # ------------------------------------------------------------------
     # Public API
@@ -64,6 +75,9 @@ class AuthConfig:
         """Persists Supabase credentials to the user documents override file."""
         self.supabase_url = url.strip()
         self.supabase_pub_key = anon_key.strip()
+        AuthConfig._cached_url = self.supabase_url
+        AuthConfig._cached_key = self.supabase_pub_key
+        AuthConfig._cached_loaded = True
         try:
             payload: dict[str, str] = {
                 "supabase_url": self.supabase_url,

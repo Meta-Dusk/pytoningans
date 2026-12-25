@@ -272,16 +272,34 @@ QFrame#SecurityClean {{
     border-radius: 4px;
 }}
 
+QFrame#SecurityClean QLabel#StatusTitle {{
+    color: {p.badge_success_text};
+    background: transparent;
+    border: none;
+}}
+
 QFrame#SecurityWarning {{
     background-color: {p.badge_warning_bg};
     border: 1px solid {p.badge_warning_border};
     border-radius: 4px;
 }}
 
+QFrame#SecurityWarning QLabel#StatusTitle {{
+    color: {p.badge_warning_text};
+    background: transparent;
+    border: none;
+}}
+
 QFrame#SecurityDangerous {{
     background-color: {p.badge_danger_bg};
     border: 1px solid {p.badge_danger_border};
     border-radius: 4px;
+}}
+
+QFrame#SecurityDangerous QLabel#StatusTitle {{
+    color: {p.badge_danger_text};
+    background: transparent;
+    border: none;
 }}
 
 /* --- Progress Bar / Loading Indicator --- */
