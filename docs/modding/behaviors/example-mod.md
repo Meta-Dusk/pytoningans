@@ -15,6 +15,8 @@ and the same goes for `Structures`.
 
 ![Behavior AI Options](../../assets/images/pyto_behavior_ai_options.png)
 
+_Note: Screenshot from an earlier UI layout — pending updated capture._
+
 ---
 
 ## Starting Script
@@ -59,7 +61,8 @@ class MiguBehavior(BaseEntityBehavior):
 ```
 
 !!! info
-    The unified `on_collision()` hook triggers whenever an entity's **effective physics hitbox** overlaps
+    The unified `on_collision()` hook triggers whenever **any** of an entity's active hitboxes
+    (primary `"body"` or custom-tagged extra hitboxes such as `"hoop"` or `"shield"`) overlaps
     another living entity, item, or structure. Returning `True` marks the collision as handled
     (and suppresses default item pickup/use logic).
 
@@ -299,7 +302,6 @@ class CounterBehavior(BaseEntityBehavior):
         )
 ```
 
-
 ---
 
 ## AI Range Interactions (`on_interact`)
@@ -343,4 +345,27 @@ class FetchBehavior(BaseEntityBehavior):
                     stop_distance=0.0,  # Align hitbox centers to trigger pickup
                 )
         return None
+```
+
+---
+
+## Full AI Override & Decision Interval (`ai_override`)
+
+When running a minigame or scripted sequence where an entity shouldn't wander off or enter idle
+mode on its own, enable `entity.ai_override` and optionally shorten `ai_decision_interval_ms`
+(default `2500` ms, minimum `100` ms). You can also chain follow-up actions with
+`entity.say(..., animation=..., on_finished=...)`:
+
+```python
+from api import BaseEntityBehavior, IEntity
+
+class ActivePlayerBehavior(BaseEntityBehavior):
+    def on_spawn(self, entity: IEntity) -> None:
+        entity.ai_override = True
+        entity.ai_decision_interval_ms = 250
+        entity.say(
+            "Game on!",
+            duration_ms=1200,
+            on_finished=entity.jump,
+        )
 ```

@@ -8,12 +8,14 @@ security and sandboxing are critical. PyToNingans provides an automated
 
 ## The Mod Inspector
 
-For any **locally installed** or local workspace mod, you can inspect it inside PyToNingans by clicking the **Inspect** button (for uninstalled community mods, click **GitHub** on the card to review the public source repository before installing):
+For any **locally installed** or local workspace mod, you can inspect it inside PyToNingans by clicking the **Inspect** button (for uninstalled community mods, click **GitHub** on the card to review the public source repository before installing).
 
-* **File Hierarchy**: Browse package assets, sprites, audio files, and scripts before extracting.
-* **Manifest Viewer**: Review configuration parameters, required engine versions, and authors.
-* **Source Code Viewer**: Inspect Python script contents with syntax highlighting.
-* **AST Security Audit**: Review automated safety verdicts and audit reports.
+The reworked **VS Code-style** read-only inspector includes:
+
+* **Searchable Explorer Tree**: Browse mod assets, sprites, manifests, and multi-file/subfolder Python scripts with a live filename filter.
+* **Tabbed Read-Only Viewer**: Open multiple manifests and syntax-highlighted Python source files side by side with line numbers.
+* **Collapsible Problems Panel**: Displays issue counters right on the tab — stays collapsed when no issues are found, opens automatically when warnings or errors exist, and jumps straight to the offending line when clicked.
+* **Context Toolbar Actions**: Use **Re-scan** to re-run the static AST audit after edits, or **Open Folder** to inspect files in your file manager.
 
 ---
 
@@ -42,7 +44,7 @@ Attempts to import or invoke dangerous system modules:
 flowchart TD
     Mod[Community Mod Package] --> Parser[AST Static Analysis]
     Parser --> CheckImports{Dangerous Imports?}
-    CheckImports -->|Yes: subprocess, socket, etc.| Block[Flagged as Dangerous / Blocked]
+    CheckImports -->|Yes: subprocess, socket, etc.| Block["Flagged as Dangerous / Blocked"]
     CheckImports -->|No| CheckCalls{Suspicious Reflection?}
     CheckCalls -->|Yes: eval, exec| Warn[Audit Warning]
     CheckCalls -->|No| Pass[Audit Passed]

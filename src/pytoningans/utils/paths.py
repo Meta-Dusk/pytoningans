@@ -70,7 +70,7 @@ def get_thumbnail_cache_directory() -> Path:
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir
 
-_DEFAULT_APP_VERSION: str = "0.12.1"
+_DEFAULT_APP_VERSION: str = "0.12.2"
 _CACHED_APP_VERSION: Optional[str] = None
 
 def get_app_version() -> str:

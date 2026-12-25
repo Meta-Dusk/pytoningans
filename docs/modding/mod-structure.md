@@ -44,78 +44,103 @@ mods/
 
 ## The `config.json` Manifest
 
-Below is an example:
+Below is a simplified example matching the current schema (`v12`):
 
 ```json
 {
   "name": "Bouncing Slime Knight",
-  "version": "1.0.4",
-  "author": "RetroGamer",
-  "description": "A brave tiny slime equipped with a sword and shield.",
   "entity_type": "entity",
-  "config_version": 11,
-  "stats": {
-    "max_hp": 100,
-    "speed": 3.5,
-    "attack_power": 15,
-    "gravity": 0.4
-  },
-  "spritesheet": {
-    "path": "sprite_sheet.png",
-    "frame_width": 32,
-    "frame_height": 32,
-    "columns": 4,
-    "rows": 4
+  "is_static": false,
+  "tags": ["friendly"],
+  "version": 12,
+  "app_version": "0.12.2",
+  "columns": 4,
+  "rows": 4,
+  "scale": 1.0,
+  "smooth_scaling": false,
+  "behavior_script": "",
+  "behavior": {
+    "type": "neutral",
+    "can_drag": true,
+    "rotate_on_drag": true,
+    "drag_rotation_angle": 22.0,
+    "rotate_hitboxes": false,
+    "rotate_flying_hitboxes": false,
+    "bounciness": 0.4,
+    "can_roll": false,
+    "slipperiness": 0.0,
+    "solid_collision": false,
+    "allow_wall_climb": true,
+    "repeatable_use": false,
+    "min_fall_distance": 32,
+    "max_health": 100,
+    "attack_damage": 10,
+    "attack_range": 50,
+    "move_speed": 2.0,
+    "fade_in_on_spawn": false,
+    "instance_names": []
   },
   "animations": {
     "idle": {
       "row": 0,
-      "frames": 4,
-      "frame_rate_ms": 150,
-      "loop": true
-    },
-    "walk": {
-      "row": 1,
-      "frames": 4,
-      "frame_rate_ms": 120,
-      "loop": true
-    },
-    "attack": {
-      "row": 2,
-      "frames": 3,
-      "frame_rate_ms": 90,
-      "loop": false
+      "start_frame": 0,
+      "end_frame": 3
     }
+  },
+  "state_animations": {
+    "idle": "idle"
   }
 }
 ```
 
 ---
 
-## Config Versioning
+## Config & App Versioning
 
-The `config_version` field tracks schema compatibility. The current version is defined by
-`CURRENT_CONFIG_VERSION` which is of type `int`.
+PyToNingans tracks compatibility with both the numeric config schema (`version`, defined by
+`CURRENT_CONFIG_VERSION = 12`) and the target app version (`app_version`, e.g. `"0.12.2"`).
 
-If a community mod was authored for an older schema version, the Community Mod Browser flags it with an
-**`Outdated Config (vX)`** warning tag, helping users make informed download decisions.
+* If a mod or modpack targets an older schema or lacks `app_version`, the app flags it with an
+  outdated/legacy warning badge.
+* For **modpacks**, effective compatibility is derived from their sub-mods — if all sub-mods are
+  up to date, the pack is treated as up to date.
+* You can upgrade legacy manifests non-destructively via **Mod Browser → Publish Mod/Pack →
+  Prepare / Upgrade**.
 
 ---
 
-## Notable Runtime, and API Config Features
+## Notable Runtime and API Config Features
 
-### Physics and Behavior Fields
+### Physics, Drag, and Behavior Fields
 
-- `bounciness` (`0.0`–`1.0`): Restitution factor for rebounds off floors, windows, and screen edges.
-- `solid_collision`: Marks structures or entities as solid obstacles that block/support others.
-- `allow_wall_climb`: Toggle on solid structures to control whether wall-climbing entities can climb them.
-- `repeatable_use`: For items; when enabled, a `used` animation returns to `idle`/`held` instead of staying consumed.
-- `BehaviorType.BERSERK`: Hostile disposition that attacks **all** living entities, including other instances of the same mod.
+* `bounciness` (`0.0`–`1.0`): Restitution factor for rebounds off floors, windows, and screen edges.
+* `can_roll` & `slipperiness` (`0.0`–`1.0`): Enables rolling motion with a decaying `ROLLING` state (ideal for balls and round items).
+* `rotate_on_drag` & `drag_rotation_angle`: Tilts entities dynamically based on where you grabbed them while dragging.
+* `rotate_hitboxes` & `rotate_flying_hitboxes`: Enables Oriented Bounding Box (OBB) collision matching visual rotation.
+* `min_fall_distance`: Vertical drop distance (default `32` px) before living entities enter the falling state.
+* `solid_collision`: Marks structures or entities as solid obstacles that block/support others.
+* `allow_wall_climb`: Toggle on solid structures to control whether wall*climbing entities can climb them.
+* `repeatable_use`: For items; when enabled, a `used` animation returns to `idle`/`held` instead of staying consumed.
+* `fade_in_on_spawn`: Fades the entity in smoothly when spawned.
+* `instance_names`: Optional pool of random display names assigned on spawn.
+* `BehaviorType.BERSERK`: Hostile disposition that attacks **all** living entities, including other instances of the same mod.
 
-### Multiple and Tagged Hitboxes (`extra_hitboxes`)
+### Multiple, Tagged, and Shaped Hitboxes (`extra_hitboxes`)
 
 Animations and individual frames can attach additional compound `"body"` / `"attack"` shapes as well as
-custom named hitbox tags. All discovered tags are exposed in the mod's auto-generated `animations.py` under `Hitboxes`.
+custom named hitbox tags (for example, `"hoop"` or `"shield"`). Each hitbox supports either
+`HitboxShapeKind.RECT` (rectangular) or `HitboxShapeKind.ELLIPSE` (elliptical/circular). All discovered
+tags are exposed in the mod's auto-generated `animations.py` under `Hitboxes`.
+
+### Tag Context System
+
+Tags describe both built-in engine behaviors and custom modpack semantics:
+
+* **Built-in Engine Tags**:
+  * `consumable` *(item)*: Automatically calls `item.use()` on collision with a living entity (unless suppressed by `on_collision()`).
+  * `healing` *(item)*: Combined with `consumable`, injured living entities (< 50% HP) actively seek and consume the item for +25 HP.
+* **Preset Tags**: Common semantic tags such as `food`, `potion`, `weapon`, `armor`, `currency`, `key`, `boss`, `friendly`, `hostile`, `portal`, `interactable`, and `collectible`.
+* **Custom Modpack Tags**: Modpacks can document their own tags via `BaseModPack.get_tag_contexts()` (returning `list[TagContext]`). The Mod Editor displays these descriptions and automatically flags conflicts with engine tags or other modpacks.
 
 ### Per-Frame Animation Triggers (`triggers`)
 
@@ -126,3 +151,8 @@ exposed under `Triggers` in `animations.py`.
 
 Wrap kaomoji or phrases in `<g>...</g>` or `<nobr>...</nobr>` inside dialogue strings to prevent mid-token
 line breaks in speech bubbles (for example, `<g>φ(゜▽゜*)♪</g>`).
+
+### Mod Editor & Mod Manager Hub
+
+* The **Mod Editor** organizes editing into 4 tabs (**General and Sprites**, **Animations and Hitboxes**, **Behavior and Physics**, and **Dialogue and Tags**).
+* The **Mod Manager Hub** lets you **enable or disable** installed mods (with a restart prompt when needed), **transfer** standalone mods into or out of modpacks, and displays a startup loading screen while scanning large mod libraries.

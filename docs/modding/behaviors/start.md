@@ -21,8 +21,12 @@ Below is the folder structure of the application's data (example). You can find 
 ```text
 PyToNingans/
 ├───avatars/...
+├───logs/
+│   ├───latest.log
+│   └───crash_YYYY-MM-DD_HH-MM-SS.log
 ├───mods/
 │   ├───api/...
+│   ├───mods.py
 │   ├───just_migu/...
 │   ├───just_teto/...
 │   └───test_pack/...
@@ -46,6 +50,10 @@ PyToNingans/
 === ":material-folder: `avatars/`"
     These are where user profile avatars are stored if there are any.
     You can delete these, as these are just downloaded for performance.
+
+=== ":material-folder: `logs/`"
+    Stores session logs (`latest.log` and rotated archive files) plus separate
+    `crash_*.log` files for unhandled crashes. Managed in **Settings → Developer**.
 
 === ":material-folder: `mods/`"
     These are where your mods and modpacks are found. The root folder is where
@@ -118,17 +126,18 @@ mods/
 
 ---
 
-If you want, you can also setup the modding folder to use git for your version control as well.
-You would expect like a new file and a new folder in :material-folder: `mods/`, which are:
+## Multi-File & Package Behavior Scripts
 
-=== ":material-folder: `.git/`"
-    Contains the necessary stuff for a git repository.
+Mod behavior code can be organized in any of three supported layouts:
 
-=== ":simple-git: `.gitignore`"
-    Contains files/folders that you don't want to be included when comitting changes in the
-    repository. A good example would be:
-    ```text
-    # Python-generated files
-    __pycache__/
-    *.py[oc]
-    ```
+1. **Default single file**: `behavior.py` inside the mod folder.
+2. **Package folder**: `behavior/__init__.py` alongside sibling helper modules.
+3. **Custom relative path**: Set `"behavior_script": "scripts/main.py"` in `config.json` (paths are strictly scoped inside the mod's own folder).
+
+---
+
+If you want, you can also set up a Git repository for version control. For community publishing,
+each mod or modpack uses its own **public GitHub repository** — click **Prepare / Upgrade** inside
+**Mod Browser → Publish Mod/Pack** to scaffold `.gitignore`, `pyproject.toml`, `README.md`, and a
+default `icon.png`, then run `uv sync` to pull the mirrored `pytoningans-api` package for IDE typing.
+See [Community Hub & GitHub Publishing](../publishing.md) for the full workflow.

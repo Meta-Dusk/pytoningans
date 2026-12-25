@@ -96,7 +96,7 @@ from typing import TYPE_CHECKING, Optional
 from api import BaseEntityBehavior, DotShape, ParticlePresets
 
 if TYPE_CHECKING:
-    from api import IEntity, IItem, IParticleManager, IParticleEmitter
+    from api import IBaseEntity, IEntity, IItem, IParticleManager, IParticleEmitter
 
 
 class MiguBehavior(BaseEntityBehavior):
@@ -114,14 +114,15 @@ class MiguBehavior(BaseEntityBehavior):
         self._active_emitters.append(emitter)
         
         if random.random() > 0.5:
-            entity.say("（＾∀＾●）ﾉｼ Miku Dayo!", duration_ms=1500)
+            entity.say("<g>（＾∀＾●）ﾉｼ</g> Miku Dayo!", duration_ms=1500)
         else:
             entity.say("Hehehe", duration_ms=1000)
     
-    def on_item_interact(self, entity: IEntity, item: IItem) -> bool:
-        if entity.held_item is not None: return False
-        entity.say(f"My {item.display_name} now! ( •̀ ω •́ )✧", duration_ms=2000)
-        item.pick_up(entity)
+    def on_collision(self, entity: IEntity, other: IBaseEntity) -> bool:
+        if not isinstance(other, IItem) or entity.held_item is not None:
+            return False
+        entity.say(f"My {other.display_name} now! <g>( •̀ ω •́ )✧</g>", duration_ms=2000)
+        other.pick_up(entity)
         if entity.world is not None:
             self._pp.explode(
                 texture=DotShape(10, "orange"),
@@ -147,3 +148,8 @@ Additionally, it will also show an explosion of orange dots, when colliding with
 when it gets destroyed.
 For more information about what you can do with the behavior scripts, refer to the **Modding** section
 of this documentation website.
+
+!!! tip "Centering & Typed Procedural Shapes"
+    Pass `center_on_spawn=True` on `ParticleConfigDTO` or `ParticleEmitterConfigDTO` to center
+    each particle's pixmap on its spawn point instead of using the top-left corner. Procedural
+    shapes use typed dataclasses (`DotShape`, `SquareShape`, `RingShape`, `GlowCircleShape`).

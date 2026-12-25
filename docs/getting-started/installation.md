@@ -23,12 +23,16 @@ Before installing PyToNingans, ensure you have:
 You would usually see the setup instructions in the note included in the release, but by default,
 what you would expect is basically an executable named; `PyToNingans-vX.X.X-Win64-Installer.exe`.
 The `X`s simply represents the version numbers. You will also expect another executable, which is
-similary named; `PyToNingans-vX.X.X-with-console-Win64-Installer.exe`. This version simply just has
-a console built-in (which is just for debugging). You don't really need this version, unless you
-need to see the logs of the app.
+similary named; `PyToNingans-vX.X.X-with-console-Win64-Installer.exe`. This version simply includes
+a terminal window for **live stdout/stderr logging** when debugging (interactive commands and log
+filtering live inside the in-app **Developer Console**). You don't really need this version, unless you
+need to see live terminal output on startup or during crashes.
 
 Once you download the installer, you can just simply follow the setup wizard, and that's it! It's
 that easy :)
+
+The Inno Setup installer also bundles a clean local copy of the `api/` modding package so modders get
+full autocomplete and type hints out of the box when opening `Documents/PyToNingans/mods` in an editor.
 
 ---
 

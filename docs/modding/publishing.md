@@ -91,5 +91,6 @@ flowchart LR
 * **No Duplicate Listings**: Publishing a mod with an existing ID automatically appends a new entry to that mod's `mod_releases` table.
 * **Changelogs**: Each release tracks its own version notes, pinned download URL, `package_hash`, and compatibility metadata (`target_app_version`, `config_version`).
 * **One-Click Update**: Users with an installed older version see an **Update** button on the mod card, automatically downloading and verifying the new pinned archive.
-* **Admin Review**: Submissions start as **Pending**; admins review source code directly via the **View on GitHub** button before approving or rejecting.
+* **Admin Review (Per-Version)**: Each release version carries its own approval status. Submissions start as **Pending**; admins review source code directly via the **View on GitHub** button before approving or rejecting.
+* **Expandable Modpack Cards**: Modpack cards in the Community Mod Browser include a collapsible sub-mod drawer sorted by entity type so you can preview contents without crowding the list.
 * **Rating System**: Community scores range from 1.0 to 10.0, averaged in real time.

@@ -91,7 +91,7 @@ in the about section of this repo to the right, or you can just go here: [PyToNi
 
 ## Stability Status
 
-As of version **0.8.7**, I can't really say for certain, if the app is ready for the public.
+As of version **0.12.2**, I can't really say for certain, if the app is ready for the public.
 But in order to keep the documentation and release history available, I'll keep the repository public, and keep on publishing
 _stable_ releases in the [Releases](https://github.com/Meta-Dusk/pytoningans/releases) section of the repo.
 

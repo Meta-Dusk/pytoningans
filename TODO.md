@@ -21,8 +21,9 @@ but around medium effort required.
 
 ## Planned Features
 
+- [P2] App auto-updater (probably possible by using GitHub as the download mirror). Include the usual options such as "fresh install" in the installer if possible.
+- [P4] Make a website just for hosting the downloads (this will be the alternative for downloading the app, but its download link will just use GitHub as the download mirror). This website will contain a much more stylized approach on showcasing the app (for people who don't want to use GitHub).
 - [P4] Optional Audio Systems.
-- [P4] App auto-updater (probably possible by using GitHub as the download mirror). Include the usual options such as "fresh install" in the installer if possible.
 - [P6] Make a GitHub banner for the repo.
 - [P6] Make sure to bundle a modpack as sample content when installing offline.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
@@ -46,7 +47,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Update the documentation to reflect all of the changes made so far!
+None for now.
 
 ## Mod Editor Improvements
 

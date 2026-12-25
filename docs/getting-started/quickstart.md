@@ -6,6 +6,15 @@ It's a lot more efficient if you just hover over items that you're unfamiliar wi
 
 ## The Control Panel
 
-When PyToNingans launches, the central **Control Panel** appears. It provides modular controls divided into two main panels:
+When PyToNingans launches, the compact tabbed **Control Panel** appears so you can keep it open on your desktop without taking up too much space:
+
+* **Title Bar**:
+  * **Menu** dropdown: Quick access to **Mod Browser**, **Manage Mods**, **Mod Settings**, **Settings**, **Developer Console**, the Light/Dark theme toggle, and **Shutdown**.
+  * **Notification Bell**: Displays live warning and error counts and opens the interactive Notification Viewer.
+* **Live Status Strip**: Shows active `Alive`, `Dead`, `Structs`, and `Items` counters alongside a quick **Pause / Resume** button.
+* **Spawn Tab**: Filter by category, pick a target monitor, select a mod via the **Browse** picker (or refresh the list), review any legacy/outdated compatibility warnings, choose a spawn area or **Avoid Desktop Windows**, set a count, and spawn with **Spawn Random** or **Place with Cursor**.
+* **Live Controls Tab**: Manage per-category actions (**Kill All**, **Revive All**, **Close All**), adjust **Time Control** (Pause/Resume, Step Frame, and speed multiplier from `0.25x` to `2.0x`), or trigger global cleanup (**Close All Entities**, **Close All Objects**).
 
 ![PyToNingans Control Panel v0.8.6](../assets/images/pyto_control_panel.png)
+
+_Note: Screenshot from an earlier version (v0.8.6) — pending updated capture._
