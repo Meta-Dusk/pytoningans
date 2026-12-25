@@ -12,7 +12,7 @@ You can look me up in the following platforms:
 
 | Platform | Link |
 | -------- | ---- |
-| :simple-instagram: Instagram | [metadusk.dev](https://www.youtube.com/@metadusk) |
+| :simple-instagram: Instagram | [metadusk.dev](https://www.instagram.com/metadusk.dev/) |
 | :simple-tiktok: TikTok | [metadusk.dev](https://www.tiktok.com/@metadusk.dev) |
 | :simple-youtube: YouTube | [metadusk](https://www.youtube.com/@metadusk) |
 
@@ -28,22 +28,23 @@ You can look me up in the following platforms:
 ```mermaid
 flowchart TD
     subgraph Core ["PyToNingans Desktop Engine"]
-        Engine[Transparent Monitor Overlay]
-        Physics[Win32 API Hit-Testing & Window Physics]
-        Combat[Combat & Health Indicators]
-        Settings[Global Settings Manager]
+        Engine["Transparent Monitor Overlay"]
+        Physics["Win32 API Hit-Testing & Window Physics"]
+        Combat["Combat, Health & Time Control"]
+        Settings["Settings, Logging & Dev Console"]
     end
 
     subgraph Modding ["Modding & Extensibility"]
-        LocalHub[Local Mod Manager Hub]
-        Editor[Mod Editor & Sprite Sheet Cutter]
-        Inspector[Mod Inspector & AST Security Audit]
+        LocalHub["Local Mod Manager Hub"]
+        Editor["Mod Editor & Sprite Sheet Cutter"]
+        Inspector["VS Code-Style Mod Inspector & AST Audit"]
     end
 
     subgraph Community ["Community Mod Ecosystem"]
-        Browser[Community Mod Browser]
-        Supabase[(Supabase Cloud Catalog & REST)]
-        Auth[Google OAuth & Creator Accounts]
+        Browser["Community Mod Browser"]
+        Supabase[("Supabase Cloud Catalog & Auth")]
+        GitHub["Public GitHub Mod Repositories (codeload)"]
+        Auth["Google / GitHub OAuth & Creator Accounts"]
     end
 
     Engine --> Physics
@@ -51,6 +52,7 @@ flowchart TD
     Modding --> Engine
     Community --> Modding
     Browser <--> Supabase
+    Browser <--> GitHub
     Browser <--> Auth
 ```
 
@@ -67,7 +69,7 @@ will either be made by me, _borrowed_, or commissioned by me.
 
 If you want to know how much AI has helped me with developing this project, I'd say it's rather significant.
 Mostly because there are stuff that I don't have extensive knowledge about, and that's where this
-agentic workflow_ comes in. It's not _vibe coding_, because I don't just tell an AI agent to just
+_agentic workflow_ comes in. It's not _vibe coding_, because I don't just tell an AI agent to just
 do everything for me, and it's more of like using it as a tool to support me.
 
 ---
@@ -76,7 +78,8 @@ do everything for me, and it's more of like using it as a tool to support me.
 
 === "Desktop Sandbox"
     - **Transparent Overlay**: Frameless, click-through overlay that _attempts to_ coexists seamlessly with your daily workflow. This is also known as the _World Overlay_.
-    - **Desktop Window Physics**: Entities walk, jump, and stand on the borders of your active desktop application windows using low-level Win32 window hit-testing.
+    - **Desktop Window Physics**: Entities walk, jump, bounce, and roll on the borders of your active desktop application windows using low-level Win32 window hit-testing, with optional elliptical/circular hitboxes and grab-point drag tilt.
+    - **Time Control**: Pause, single-step frames, or adjust simulation speed directly from the Control Panel or Developer Console.
     - **Dynamic Spawning**: Spawn individual or multiples of entities, and even define desktop spawn exclusion rules.
     - **Entity Interactions**: Entities can be made to interact with each other, or even your OS windows as physics, or just detect the window names for dialogue triggers and such.
     - **Particle System**: Spawn particles for visual flair or make them act as projectiles, with both being able to physically interact with entities and OS windows on your desktop.
@@ -84,14 +87,14 @@ do everything for me, and it's more of like using it as a tool to support me.
 === "Combat & Visuals"
     - **Interactive Combat**: Characters can battle and unleash animated attacks on your screen.
     - **Customizable Feedback**: Floating damage popups, proportional health bar impact shaking, numerical HP displays, and auto-hide timing.
-    - **Minimalistic Themes**: I'm not that good of a UI designer, so I made it minimalistic instead.
+    - **Light & Dark Themes**: Consistent themed icons and UI styling across both dark and light modes, with a live title-bar notification bell for warnings and errors.
 
 === "Community & Modding"
-    - **Modpacks**: Group multiple entities into cohesive bundles with shared controllers (`BaseModPack`) and global state.
-    - **Safety First**: Integrated AST security analyzer checks imported packages for prohibited modules before execution.
-    - **Offline-First Mod Browser**: Discover, install, rate, and update community mods without mandatory logins.
-    - **Upload Your Mods**: You can publish your own mods if you login with a verified sign-in provider.
-    - **Cloud Sync**: Optional Supabase Cloud integration with sign-in for Google and Github, and Git-like release versioning.
+    - **Modpacks & Multi-File Scripts**: Group multiple entities into cohesive bundles with shared controllers (`BaseModPack`), global state, and isolated multi-file/subfolder Python scripts.
+    - **Mod Management & Safety**: Enable or disable installed mods from the Mod Manager Hub, and inspect code with the VS Code-style Mod Inspector and AST security analyzer before execution.
+    - **GitHub-Hosted Community Hub**: Discover, install, rate, and update mods hosted in public GitHub repositories with commit SHA pinning and SHA-256 package integrity verification — no mandatory login required.
+    - **In-App Developer Console**: View timestamped live logs, filter messages, and run commands with Tab autocomplete and syntax hints.
+    - **Cloud Sync**: Optional Supabase Cloud catalog integration with Google and GitHub sign-in, per-version review status, and Git-like release versioning.
 
 ---
 

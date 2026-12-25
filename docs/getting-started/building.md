@@ -49,9 +49,15 @@ Before running PyToNingans, ensure you have:
 
 ## Standalone Executable Deployment
 
-PyToNingans includes a complete standalone deployment specification via **Nuitka** (`pysidedeploy.spec`).
+PyToNingans includes a build helper script (`src/tools/build.py`) alongside the standalone deployment specification via **Nuitka** (`pysidedeploy.spec`).
 
-To compile an optimized, standalone Windows `.exe`:
+To compile an optimized, standalone Windows `.exe` with the project build helper:
+
+```bash
+uv run build
+```
+
+Or invoke `pyside6-deploy` directly:
 
 ```bash
 pyside6-deploy -c pysidedeploy.spec
@@ -87,7 +93,11 @@ public identification only, and will NOT allow users unauthorized access to your
 
 You can refer to the documentation found in
 [**Supabase**](https://supabase.com/docs/guides/getting-started/the-supabase-way-to-build) on how to setup your own
-project + database. Once you finish setting up your project, copy the project URL, and the publishable API key,
+project + database. PyToNingans only stores catalog metadata, ratings, verification records, and OAuth/profiles
+in Supabase (defined in `supabase/schema.sql`) — **no Supabase Storage bucket is required**, since community
+mod archives are hosted directly in public GitHub repositories.
+
+Once you finish setting up your project, copy the project URL, and the publishable API key,
 in which you finally paste in the **Server Settings** tab found in the **Sign-In** (or **Creator Account**) menu.
 Don't forget to click the **Save Cloud Configuration** button!
 

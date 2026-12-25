@@ -1,5 +1,5 @@
 #define MyAppName "PyToNingans"
-#define MyAppVersion "0.12.1"
+#define MyAppVersion "0.12.2"
 #define MyAppPublisher "MetaDusk Inc."
 #define MyAppURL "https://github.com/Meta-Dusk/pytoningans"
 #define MyAppExeName "PyToNingans.dist\PyToNingans.exe"
@@ -22,6 +22,8 @@ ArchitecturesInstallIn64BitMode=x64compatible
 ChangesAssociations=no
 DisableProgramGroupPage=yes
 PrivilegesRequiredOverridesAllowed=dialog
+CloseApplications=yes
+RestartApplications=yes
 OutputDir=..\dist\installer
 OutputBaseFilename={#MyAppName}-v{#MyAppVersion}-Win64-Installer
 Compression=lzma
@@ -36,6 +38,14 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{cm:AdditionalIcons}"; Flags: unchecked
+Name: "freshinstall"; Description: "Fresh install (reset settings, caches, and logs; keeps your mods folder)"; GroupDescription: "Update / Installation Options:"; Flags: unchecked
+
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\PyToNingans.dist"; Tasks: freshinstall
+Type: files; Name: "{userdocs}\{#MyAppName}\settings.json"; Tasks: freshinstall
+Type: filesandordirs; Name: "{userdocs}\{#MyAppName}\cache"; Tasks: freshinstall
+Type: filesandordirs; Name: "{userdocs}\{#MyAppName}\logs"; Tasks: freshinstall
+Type: filesandordirs; Name: "{userdocs}\{#MyAppName}\avatars"; Tasks: freshinstall
 
 [Types]
 Name: "full"; Description: "Full installation"

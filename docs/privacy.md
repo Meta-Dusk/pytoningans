@@ -1,6 +1,7 @@
 # Privacy Policy
 
 **Effective Date:** October 20, 2026  
+**Last Updated:** December 26, 2026  
 **Project Repository:** [https://github.com/Meta-Dusk/pytoningans](https://github.com/Meta-Dusk/pytoningans)  
 
 PyToNingans is an open-source desktop idler sandbox game and modding platform developed by MetaDusk. We respect your privacy and are committed to protecting any personal information you provide when using our services.
@@ -11,12 +12,12 @@ PyToNingans is an open-source desktop idler sandbox game and modding platform de
 
 PyToNingans is designed as an **offline-first application**. You do not need to provide any personal data or create an account to use the application or download local mods.
 
-If you choose to sign in using Google OAuth or create a community creator account to publish mods:
+If you choose to sign in using Google or GitHub OAuth, or create a community creator account to publish mods:
 
-* **Account Information**: We receive your Google account email address, display name, and avatar image URL via standard Google OAuth 2.0 (`openid`, `email`, `profile` scopes).
-* **Creator Profile**: We store your creator handle, published mods, and community mod ratings.
+* **Account Information**: We receive your email address, display name, and avatar image URL via standard OAuth 2.0 (`Google` or `GitHub` sign-in providers).
+* **Creator Profile**: We store your creator handle, published mod listings (linking to public GitHub repositories), and community mod ratings.
 
-We do **not** collect passwords (when signing in via Google OAuth), payment information, device identifiers, or tracking telemetry.
+We do **not** collect passwords (when signing in via Google or GitHub OAuth), payment information, device identifiers, or tracking telemetry.
 
 ---
 
@@ -37,7 +38,9 @@ We do **not** sell, rent, trade, or share your personal information with third-p
 We utilize the following infrastructure providers to support authentication and community mod hosting:
 
 * **Google OAuth 2.0**: Handles user authentication. Google's privacy policy can be viewed at [https://policies.google.com/privacy](https://policies.google.com/privacy).
-* **Supabase**: Provides secure cloud database storage and authentication session tokens for published community mods. Supabase's privacy policy can be viewed at [https://supabase.com/privacy](https://supabase.com/privacy).
+* **GitHub**: Handles optional GitHub OAuth sign-in and hosts public community mod and modpack repositories downloaded via GitHub archive endpoints (`github.com` / `codeload.github.com`). GitHub's privacy policy can be viewed at [https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement](https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement).
+* **Supabase**: Provides cloud database storage for catalog metadata, ratings, verification status, and authentication session tokens (mod archive files are not stored in Supabase Storage). Supabase's privacy policy can be viewed at [https://supabase.com/privacy](https://supabase.com/privacy).
+* **Discord (Optional, Local Only)**: Opt-in local Discord Rich Presence IPC (`enable_discord_rpc`, disabled by default). It communicates only with a locally running Discord desktop client and sends no data to PyToNingans servers.
 
 ---
 

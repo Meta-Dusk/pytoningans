@@ -10,6 +10,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Literal
 from PySide6.QtCore import QThread, Signal
 
+from ...utils import track_worker as track_worker
+
 if TYPE_CHECKING:
     from PySide6.QtCore import QObject
     from .client import ModBrowserClient
@@ -19,19 +21,6 @@ if TYPE_CHECKING:
 
 type _InstallWorkerAction = Literal["install", "update", "uninstall"]
 type _AuthWorkerAction = Literal["signin", "signup"]
-
-_ACTIVE_WORKERS: set[QThread] = set()
-
-
-def track_worker(worker: QThread) -> None:
-    """Keeps a detached QThread alive until `finished`, then schedules `deleteLater`."""
-    _ACTIVE_WORKERS.add(worker)
-
-    def _release() -> None:
-        _ACTIVE_WORKERS.discard(worker)
-        worker.deleteLater()
-
-    worker.finished.connect(_release)
 
 
 class CatalogSyncWorker(QThread):

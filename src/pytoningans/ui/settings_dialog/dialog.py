@@ -34,7 +34,7 @@ from .tabs import (
     DeveloperTab,
     DiscordTab,
     ProfileTab,
-    SpawningTab,
+    UpdatesTab,
 )
 
 if TYPE_CHECKING:
@@ -47,9 +47,9 @@ if TYPE_CHECKING:
 class SettingsTab(IntEnum):
     CreatorProfile = 0
     CombatAndVisuals = 1
-    SpawningAndEnvironment = 2
-    DeveloperAndDebugging = 3
-    Discord = 4
+    DeveloperAndDebugging = 2
+    Discord = 3
+    Updates = 4
 
 
 class SettingsDialog(QDialog):
@@ -57,13 +57,14 @@ class SettingsDialog(QDialog):
     Central settings dialog allowing users to customize:
     - Creator profile and cloud/OAuth accounts
     - Real-time combat visual feedback and indicators
-    - Spawning behaviors and desktop environment boundaries
     - Developer / debug mode and offline catalog fixtures
     - Optional Discord Rich Presence
+    - Offline-first GitHub Releases update checks
     Uses a fixed initial size with per-tab scrolling and a custom resize grip.
     """
 
     open_console_requested = Signal()
+    check_updates_requested = Signal()
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
@@ -99,26 +100,29 @@ class SettingsDialog(QDialog):
 
         self.profile_tab = ProfileTab(self)
         self.combat_tab = CombatTab(self)
-        self.spawning_tab = SpawningTab(self)
         self.developer_tab = DeveloperTab(self)
         self.developer_tab.open_console_requested.connect(
             self.open_console_requested.emit
         )
         self.discord_tab = DiscordTab(self)
+        self.updates_tab = UpdatesTab(self)
+        self.updates_tab.check_updates_requested.connect(
+            self.check_updates_requested.emit
+        )
 
         self._tab_widgets = [
             self.profile_tab,
             self.combat_tab,
-            self.spawning_tab,
             self.developer_tab,
             self.discord_tab,
+            self.updates_tab,
         ]
 
         self.tabs.addTab(wrap_tab_in_scroll(self.profile_tab), "Profile")
         self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat and Visuals")
-        self.tabs.addTab(wrap_tab_in_scroll(self.spawning_tab), "Spawning")
         self.tabs.addTab(wrap_tab_in_scroll(self.developer_tab), "Developer")
         self.tabs.addTab(wrap_tab_in_scroll(self.discord_tab), get_discord_icon(), "Discord")
+        self.tabs.addTab(wrap_tab_in_scroll(self.updates_tab), "Updates")
 
         for tab in self._tab_widgets:
             tab.values_changed.connect(self._on_values_changed)
@@ -158,15 +162,20 @@ class SettingsDialog(QDialog):
         compact_tabs: tuple[BaseSettingsTab, ...] = (
             self.profile_tab,
             self.combat_tab,
-            self.spawning_tab,
             self.discord_tab,
+            self.updates_tab,
         )
         max_compact_h: int = 0
         for tab in compact_tabs:
             hint: QSize = tab.sizeHint()
             max_compact_h = max(max_compact_h, hint.height())
 
-        target_w: int = 640
+        max_tab_w: int = max(
+            (tab.minimumSizeHint().width() for tab in self._tab_widgets),
+            default=0,
+        )
+        tab_bar_w: int = self.tabs.tabBar().sizeHint().width()
+        target_w: int = max(780, tab_bar_w + 56, max_tab_w + 90)
         target_h: int = max(620, max_compact_h + 170)
 
         screen: Optional[QScreen] = QGuiApplication.primaryScreen()
@@ -175,6 +184,7 @@ class SettingsDialog(QDialog):
             target_w = min(target_w, int(avail_geom.width() * 0.85))
             target_h = min(target_h, int(avail_geom.height() * 0.85))
 
+        self.setMinimumSize(min(target_w, 680), 440)
         self.resize(target_w, target_h)
         self.grip.move(
             self.width() - self.grip.width(),

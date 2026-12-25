@@ -8,8 +8,8 @@ I originally forgot to mark early releases as pre-releases (e.g., `v0.x.x-exp`),
 
 | Version           | Supported          |
 | ----------------- | ------------------ |
-| `0.x.x >= 0.8.12` | :white_check_mark: |
-| `0.x.x < 0.8.12`  | :x:                |
+| `0.x.x >= 0.12.0` | :white_check_mark: |
+| `0.x.x < 0.12.0`  | :x:                |
 
 ## Reporting a Vulnerability
 

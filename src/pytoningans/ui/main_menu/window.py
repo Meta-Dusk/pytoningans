@@ -15,9 +15,12 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
     QWidget,
 )
+from shiboken6 import isValid
 
+from ...core.logging import LogLevel, LogManager
 from ...core.settings import SettingsManager
-from ...utils import get_main_icon
+from ...core.updater import UpdateCheckResult, UpdateCheckStatus
+from ...utils import get_main_icon, track_worker
 from ..developer_console import DeveloperConsoleDialog
 from ..mod_browser import ModBrowserDialog
 from ..mod_editor.components import CustomSizeGrip
@@ -31,8 +34,10 @@ from ..theme import (
     apply_theme,
     get_active_theme_name,
     get_themed_icon,
+    get_themed_pixmap,
 )
 from ..title_bar import CustomTitleBar
+from ..updater import AppUpdateDialog, UpdateCheckWorker
 from .live_controls_panel import LiveControlsPanel
 from .spawn_panel import SpawnPanel
 
@@ -62,6 +67,9 @@ class MainMenu(QWidget):
         self.settings_dialog: Optional[SettingsDialog] = None
         self.console_dialog: Optional[DeveloperConsoleDialog] = None
         self.notifications_dialog: Optional[NotificationsDialog] = None
+        self.update_dialog: Optional[AppUpdateDialog] = None
+        self._latest_update_result: Optional[UpdateCheckResult] = None
+        self._update_check_worker: Optional[UpdateCheckWorker] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -121,6 +129,44 @@ class MainMenu(QWidget):
         self.strip_pause_btn.clicked.connect(self._on_strip_toggle_pause)
         summary_layout.addWidget(self.strip_pause_btn)
         content_layout.addWidget(summary_frame)
+
+        # Hidden-by-default update notification banner
+        self.update_banner = QFrame(content_widget)
+        self.update_banner.setObjectName("SecurityInfo")
+        banner_layout = QHBoxLayout(self.update_banner)
+        banner_layout.setContentsMargins(8, 5, 6, 5)
+        banner_layout.setSpacing(6)
+
+        upd_icon_lbl = QLabel(self.update_banner)
+        upd_icon_lbl.setPixmap(
+            get_themed_pixmap(UiIcon.UPDATE, size=14, color="#60a5fa")
+        )
+        upd_icon_lbl.setStyleSheet("background: transparent; border: none;")
+        banner_layout.addWidget(upd_icon_lbl)
+
+        self.update_banner_lbl = QLabel("Update available", self.update_banner)
+        self.update_banner_lbl.setObjectName("StatusTitle")
+        banner_layout.addWidget(self.update_banner_lbl, stretch=1)
+
+        view_upd_btn = QPushButton("View Update", self.update_banner)
+        view_upd_btn.setObjectName("RowBtn")
+        view_upd_btn.clicked.connect(
+            lambda: self.open_update_dialog(
+                self._latest_update_result, auto_check=False
+            )
+        )
+        banner_layout.addWidget(view_upd_btn)
+
+        dismiss_upd_btn = QPushButton("", self.update_banner)
+        dismiss_upd_btn.setObjectName("RowBtn")
+        dismiss_upd_btn.setFixedSize(24, 22)
+        dismiss_upd_btn.setToolTip("Dismiss banner for this session")
+        apply_button_icon(dismiss_upd_btn, UiIcon.CROSS, size=10)
+        dismiss_upd_btn.clicked.connect(self._hide_update_banner)
+        banner_layout.addWidget(dismiss_upd_btn)
+
+        self.update_banner.setVisible(False)
+        content_layout.addWidget(self.update_banner)
 
         # Compact 2-tab body: Spawn (default) and Live Controls
         self.tabs = QTabWidget(content_widget)
@@ -198,6 +244,11 @@ class MainMenu(QWidget):
             get_themed_icon(UiIcon.SETTINGS, size=16), "Settings"
         )
         settings_act.triggered.connect(self.open_settings)
+
+        updates_act = menu.addAction(
+            get_themed_icon(UiIcon.UPDATE, size=16), "Check for Updates"
+        )
+        updates_act.triggered.connect(lambda: self.open_update_dialog())
 
         if SettingsManager.get().settings.enable_debug_mode:
             console_act = menu.addAction(
@@ -330,6 +381,9 @@ class MainMenu(QWidget):
         if self.settings_dialog is None:
             self.settings_dialog = SettingsDialog(self)
             self.settings_dialog.open_console_requested.connect(self.open_console)
+            self.settings_dialog.check_updates_requested.connect(
+                lambda: self.open_update_dialog()
+            )
             self.settings_dialog.show()
         elif not self.settings_dialog.isVisible():
             self.settings_dialog.prepare_for_show()
@@ -386,6 +440,74 @@ class MainMenu(QWidget):
     def _on_notifications_destroyed(self) -> None:
         self.notifications_dialog = None
 
+    def open_update_dialog(
+        self,
+        result: Optional[UpdateCheckResult] = None,
+        *,
+        auto_check: bool = True,
+    ) -> None:
+        """Opens the cached App Updates dialog and optionally checks GitHub."""
+        if self.update_dialog is None:
+            self.update_dialog = AppUpdateDialog(self)
+            self.update_dialog.version_skipped.connect(self._on_update_version_skipped)
+        self.update_dialog.prepare_for_show(result=result, auto_check=auto_check)
+        if not self.update_dialog.isVisible():
+            self.update_dialog.show()
+        else:
+            self.update_dialog.raise_()
+            self.update_dialog.activateWindow()
+
+    def _hide_update_banner(self) -> None:
+        self.update_banner.setVisible(False)
+
+    def _on_update_version_skipped(self, skipped_ver: str) -> None:
+        if (
+            self._latest_update_result is not None and
+            self._latest_update_result.latest_version == skipped_ver
+        ):
+            self._hide_update_banner()
+
+    def maybe_check_updates_on_startup(self) -> None:
+        """Runs a silent background check only if the user opted in via Settings."""
+        if not SettingsManager.get().settings.check_updates_on_startup:
+            return
+        self.check_for_updates_background(respect_skipped=True)
+
+    def check_for_updates_background(self, *, respect_skipped: bool = True) -> None:
+        """Checks GitHub Releases on a detached worker and shows a banner if newer."""
+        if self._update_check_worker is not None:
+            return
+        worker = UpdateCheckWorker()
+        self._update_check_worker = worker
+
+        def _on_done(result: object) -> None:
+            if not isValid(self) or not isinstance(result, UpdateCheckResult):
+                return
+            self._latest_update_result = result
+            if result.status != UpdateCheckStatus.UPDATE_AVAILABLE:
+                return
+            skipped: str = SettingsManager.get().settings.skipped_update_version
+            if respect_skipped and skipped and skipped == result.latest_version:
+                return
+            LogManager.get().log(
+                LogLevel.INFO,
+                f"[Updater] Update available: v{result.latest_version} "
+                f"(current: v{result.current_version}).",
+            )
+            self.update_banner_lbl.setText(
+                f"Update available: v{result.latest_version}"
+            )
+            self.update_banner.setVisible(True)
+            self._adjust_size_if_needed()
+
+        def _on_finished() -> None:
+            self._update_check_worker = None
+
+        worker.check_completed.connect(_on_done)
+        worker.finished.connect(_on_finished)
+        track_worker(worker)
+        worker.start()
+
     def shutdown_dialogs(self) -> None:
         """Permanently closes all cached dialogs and cleans up child resources."""
         for child in (
@@ -395,6 +517,7 @@ class MainMenu(QWidget):
             self.settings_dialog,
             self.console_dialog,
             self.notifications_dialog,
+            self.update_dialog,
         ):
             if child is not None:
                 child.force_close()
@@ -405,6 +528,7 @@ class MainMenu(QWidget):
         self.settings_dialog = None
         self.console_dialog = None
         self.notifications_dialog = None
+        self.update_dialog = None
         self.spawn_panel.cleanup()
 
     def closeEvent(self, event: QCloseEvent) -> None:

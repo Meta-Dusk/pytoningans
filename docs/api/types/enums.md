@@ -36,6 +36,10 @@
     options:
         heading_level: 3
 
+::: pytoningans.core.api.HitboxShapeKind
+    options:
+        heading_level: 3
+
 ::: pytoningans.core.api.HUDAnchor
     options:
         heading_level: 3

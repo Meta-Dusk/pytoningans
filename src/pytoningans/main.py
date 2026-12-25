@@ -5,7 +5,7 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QFontDatabase, QFont
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 
 from pytoningans.core.constants import APP_CONFIG, EntityType
 from pytoningans.core.discord_rpc import DiscordRPCManager
@@ -139,6 +139,7 @@ def main() -> None:
 
     menu.show()
     tray.show()
+    QTimer.singleShot(1500, menu.maybe_check_updates_on_startup)
 
     exit_code: int = app.exec()
     tray.hide()

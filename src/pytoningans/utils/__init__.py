@@ -13,15 +13,19 @@ from .avatar import (
 from .format import formatted_size
 
 from .paths import (
+    is_compiled,
     get_base_path,
     get_asset_path,
     get_mods_directory,
     get_settings_path,
     get_logs_directory,
     get_thumbnail_cache_directory,
+    get_updates_cache_directory,
     _DEFAULT_APP_VERSION,
     get_app_version,
 )
+
+from .workers import track_worker
 
 from .event_filters import (
     StrictClickWheelFilter
@@ -49,14 +53,19 @@ __all__ = [
     "formatted_size",
     
     # Paths
+    "is_compiled",
     "get_base_path",
     "get_asset_path",
     "get_mods_directory",
     "get_settings_path",
     "get_logs_directory",
     "get_thumbnail_cache_directory",
+    "get_updates_cache_directory",
     "_DEFAULT_APP_VERSION",
     "get_app_version",
+
+    # Workers
+    "track_worker",
     
     # Event Filters
     "StrictClickWheelFilter",

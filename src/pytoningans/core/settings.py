@@ -51,6 +51,8 @@ class AppSettings:
     online_mode: bool = False
     enable_discord_rpc: bool = False
     discord_client_id: str = ""
+    check_updates_on_startup: bool = False
+    skipped_update_version: str = ""
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
 
@@ -104,6 +106,12 @@ class SettingsManager(QObject):
                 online_mode=data.get("online_mode", False),
                 enable_discord_rpc=data.get("enable_discord_rpc", False),
                 discord_client_id=data.get("discord_client_id", ""),
+                check_updates_on_startup=bool(
+                    data.get("check_updates_on_startup", False)
+                ),
+                skipped_update_version=str(
+                    data.get("skipped_update_version", "") or ""
+                ).strip(),
                 disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
                 disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
@@ -210,6 +218,8 @@ class SettingsManager(QObject):
         online_mode: Optional[bool] = None,
         enable_discord_rpc: Optional[bool] = None,
         discord_client_id: Optional[str] = None,
+        check_updates_on_startup: Optional[bool] = None,
+        skipped_update_version: Optional[str] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
     ) -> None:
@@ -348,6 +358,17 @@ class SettingsManager(QObject):
         ):
             self.settings.discord_client_id = discord_client_id.strip()
             changed = True
+        if (
+            check_updates_on_startup is not None and
+            self.settings.check_updates_on_startup != check_updates_on_startup
+        ):
+            self.settings.check_updates_on_startup = check_updates_on_startup
+            changed = True
+        if skipped_update_version is not None:
+            cleaned_skip: str = skipped_update_version.strip()
+            if self.settings.skipped_update_version != cleaned_skip:
+                self.settings.skipped_update_version = cleaned_skip
+                changed = True
         if disabled_mods is not None:
             norm_mods = self._normalize_id_list(disabled_mods)
             if self.settings.disabled_mods != norm_mods:

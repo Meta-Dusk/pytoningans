@@ -30,13 +30,17 @@ test_pack/
 
 ```python
 """Shared runtime controller for modpack 'Test Pack'."""
-from api import BaseModPack, IBaseEntity, IUIContainer, PackMenuAction
+from api import BaseModPack, IBaseEntity, IUIContainer, PackMenuAction, TagContext
 
 class PackController(BaseModPack):
     def on_pack_loaded(self) -> None:
         # Initialize shared variables across all pack entities
         self.shared_state["status"] = "Active"
         self.shared_state["mode"] = "Normal"
+
+    def on_update(self, dt: int) -> None:
+        # Called on every global engine tick with elapsed milliseconds `dt`
+        pass
 
     def on_entity_spawned(self, entity: IBaseEntity) -> None:
         # Called when any entity belonging to this pack spawns
@@ -58,11 +62,16 @@ class PackController(BaseModPack):
             "Check Status",
             on_click=lambda: print(f"Status: {self.shared_state['status']}"),
         )
+
+    def get_tag_contexts(self) -> list[TagContext]:
+        # Optional: describe custom tags for the Mod Editor
+        return []
 ```
 
 !!! info
     The example above is what you would usually find if you create a modpack from the
-    :material-window-open: **Mod Editor** window.
+    :material-window-open: **Mod Editor** window. Larger packs can split helpers into
+    subfolders (such as `scripts/`) imported from `pack.py` or submod behavior scripts.
 
 !!! tip
     Submod `behavior.py` scripts inside this pack can read and update `self.shared_state` via

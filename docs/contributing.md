@@ -73,21 +73,30 @@ src/...
 │   ├── core/...
 │   │   ├── api/...             # Public modding contracts & typing.Protocol interfaces
 │   │   ├── components/...      # Reusable entity components
+│   │   ├── custom_ui/...       # Themed windows, HUD overlays, Mod Settings panels
 │   │   ├── entity/...          # Base entities, AI, physics, mixins, indicators
+│   │   ├── logging/...         # Centralized log manager, rotation, console commands
 │   │   ├── mod_manager/...     # Mod discovery, archives, config I/O, security audit
 │   │   └── particle/...        # Particle system, emitters, presets, procedural graphics
 │   ├── ui/...
 │   │   ├── context_menu/...    # Entity right-click context menus
-│   │   ├── main_menu/...       # Main control panel & spawn controls
-│   │   ├── mod_browser/...     # Community workshop UI, OAuth & Supabase client
-│   │   ├── mod_editor/...      # Visual mod editor & inspector panels
-│   │   └── theme/...           # Design tokens & styled PySide6 widgets
+│   │   ├── main_menu/...       # Compact tabbed control panel & spawn controls
+│   │   ├── mod_browser/...     # Community workshop UI, OAuth & GitHub/Supabase client
+│   │   ├── mod_catalog/...     # Shared mod catalog table & filtering widgets
+│   │   ├── mod_editor/...      # Visual mod editor & sprite sheet tools
+│   │   ├── mod_inspector/...   # VS Code-style read-only mod inspector & audit viewer
+│   │   ├── mod_manager_hub/... # Local mod library, pack management & enable/disable
+│   │   ├── notifications/...   # Title-bar notification bell & log viewer dialog
+│   │   ├── settings_dialog/... # Categorized settings dialog & tabs
+│   │   └── theme/...           # Design tokens, themed icons & styled PySide6 widgets
 │   ├── utils/...               # Asset resolution, paths, event filters, formatting
 │   └── tests/...               # Test suites
 └── tools/                      # Build, version-bump, and developer helper scripts
+.github/workflows/sync-api.yml  # Automated mirror of core/api to pytoningans-api
 docs/...                        # User guide, modding docs, and API reference pages
 installer/...                   # Inno Setup installer script (installer.iss)
-supabase/...                    # Database schema for the community mod workshop
+supabase/...                    # Database schema & migrations for the community catalog
+templates/mod-repo-template/... # Starter files for GitHub-hosted mod repositories
 ```
 
 ---
@@ -102,8 +111,11 @@ supabase/...                    # Database schema for the community mod workshop
 
 ### Python Style & Static Typing
 
-- **Immutable Data Models:** Prefer `@dataclass(frozen=True, slots=True)` for configuration objects, value types, and state snapshots.
-- **Enumerations:** Use `StrEnum` for string-backed constants and state identifiers.
+- **Immutable Data Models:** Prefer `@dataclass(frozen=True, slots=True, kw_only=True)` for configuration objects, value types, and DTOs.
+- **Enumerations:** Use `@unique` on `StrEnum` / `IntEnum` classes for string-backed constants and state identifiers.
+- **Type Aliases:** Use `type Alias = ...` for repeated complex type signatures (such as optional callables).
+- **UI Consistency:** Avoid raw `&` characters in Qt widget text (use `and` or `/`), and use `ui.theme` icons instead of raw emojis in application UI widgets.
+- **Worker Safety:** Register detached `QThread` workers with `track_worker()` and guard UI callback slots with `shiboken6.isValid(...)`.
 - **Protocol-Driven Modding API:** Define public extension contracts using `typing.Protocol` under :material-folder: `src/pytoningans/core/api/protocol/` rather than exposing internal concrete classes.
 - **Import Guards:** Place type-only imports inside `if TYPE_CHECKING:` blocks to prevent circular dependencies and keep startup fast.
 - **Docstrings:** Write clear Google-style docstrings for public classes, methods, and attributes in :material-folder: `src/pytoningans/core/api/` so `mkdocstrings` generates accurate reference pages.
@@ -131,7 +143,7 @@ Automated unit tests (`pytest`) are planned for a future update. Until then, ver
 1. **Branch from `stable` and target `experimental`:** Create a descriptive branch off **`stable`** (e.g., `fix/physics-window-collision` or `feat/particle-preset-spark`).
 2. **Keep PRs Focused:** Submit small, self-contained pull requests addressing one bug, feature, or documentation topic at a time.
 3. **Update Documentation:** If you add or modify public APIs (`core/api/`), settings, or modding workflows, update the corresponding Markdown files in `docs/` and verify `mkdocs.yml` navigation.
-4. **Verify Before Submitting:** Confirm the app launches cleanly via `uv run pytoningans`, manual verification checks pass, and `uv run --group docs mkdocs build --strict` succeeds without warnings.
+4. **Verify Before Submitting:** Confirm the app launches cleanly via `uv run pytoningans`, run `uv check` and `uv run ruff check --select F,E9 src/`, verify manual checks pass, and confirm `uv run --group docs mkdocs build --strict` succeeds without warnings.
 5. **Link Related Issues:** Reference any resolved issue numbers in your PR description (e.g., `Fixes #12`).
 6. **Target the `experimental` branch:** Always set **`experimental`** as the base branch for pull requests, never `stable`. `experimental` serves as a staging layer for testing before changes are promoted to `stable`.
 

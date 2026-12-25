@@ -302,6 +302,18 @@ QFrame#SecurityDangerous QLabel#StatusTitle {{
     border: none;
 }}
 
+QFrame#SecurityInfo {{
+    background-color: {p.card_bg};
+    border: 1px solid {p.accent};
+    border-radius: 4px;
+}}
+
+QFrame#SecurityInfo QLabel#StatusTitle {{
+    color: {p.text_base};
+    background: transparent;
+    border: none;
+}}
+
 /* --- Progress Bar / Loading Indicator --- */
 QProgressBar#IndeterminateBar {{
     border: none;

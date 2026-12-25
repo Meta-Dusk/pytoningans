@@ -23,17 +23,24 @@ Before installing PyToNingans, ensure you have:
 You would usually see the setup instructions in the note included in the release, but by default,
 what you would expect is basically an executable named; `PyToNingans-vX.X.X-Win64-Installer.exe`.
 The `X`s simply represents the version numbers. You will also expect another executable, which is
-similary named; `PyToNingans-vX.X.X-with-console-Win64-Installer.exe`. This version simply just has
-a console built-in (which is just for debugging). You don't really need this version, unless you
-need to see the logs of the app.
+similary named; `PyToNingans-vX.X.X-with-console-Win64-Installer.exe`. This version simply includes
+a terminal window for **live stdout/stderr logging** when debugging (interactive commands and log
+filtering live inside the in-app **Developer Console**). You don't really need this version, unless you
+need to see live terminal output on startup or during crashes.
 
 Once you download the installer, you can just simply follow the setup wizard, and that's it! It's
 that easy :)
+
+The Inno Setup installer also bundles a clean local copy of the `api/` modding package so modders get
+full autocomplete and type hints out of the box when opening `Documents/PyToNingans/mods` in an editor.
 
 ---
 
 ## Updates
 
-For now, there's no automatic downloading of updates, but updating the app isn't that difficult.
-You can just simply reinstall the app with the latest version of the installer, and it will handle
-updating it! This is all thanks to `Inno Setup Compiler` :)
+You can check for new **stable** GitHub Releases directly inside the app via **Control Panel → Menu → Check for Updates** or **Settings → Updates**.
+
+- **Offline-First by Default**: Automatic update checks on startup are disabled until you opt in under **Settings → Updates**. Pre-releases and drafts are ignored.
+- **Download and Install**: When a newer release is available, click **Download and Install** to stream and SHA-256 verify the matching Windows installer from GitHub Releases, then launch the standard Inno Setup wizard (which closes and relaunches the app cleanly).
+- **Fresh Install Option**: The installer includes an optional **Fresh install** checkbox (unchecked by default) that resets settings, caches, logs, and avatars while keeping your `Documents/PyToNingans/mods` folder intact.
+- **Manual Updates**: You can always download the latest installer directly from [**Releases**](https://github.com/Meta-Dusk/pytoningans/releases) and run it to update in place.

@@ -61,10 +61,11 @@ Below is an example:
   "id": "vocaloid_crew_pack",
   "name": "Vocaloid Desktop Companions",
   "version": "1.2.0",
+  "app_version": "0.12.2",
   "author": "MikuFan99",
   "description": "A delightful bundle containing Hatsune Miku, Rin, and Len!",
-  "is_pack": true,
-  "config_version": 11,
+  "shared_script": "pack.py",
+  "tags": [],
   "sub_mods": [
     "hatsune_miku",
     "kagamine_rin",
@@ -72,6 +73,11 @@ Below is an example:
   ]
 }
 ```
+
+!!! note "Derived Compatibility"
+    A modpack's effective compatibility is derived from its sub-mods — if every sub-mod is up to
+    date for the running app version, the pack is treated as up to date even if `pack.json` lacks
+    an `app_version` field.
 
 ---
 
@@ -81,13 +87,17 @@ Every Modpack can define a `pack.py` script that extends `BaseModPack`:
 
 ```python
 """Shared controller for Vocaloid Desktop Companions."""
-from api import BaseModPack, IBaseEntity, IUIContainer, PackMenuAction
+from api import BaseModPack, IBaseEntity, IUIContainer, PackMenuAction, TagContext
 
 class PackController(BaseModPack):
     """Coordinates behavior and shared abilities across all pack members."""
 
     def on_pack_loaded(self) -> None:
         self.shared_state["duet_count"] = 0
+
+    def on_update(self, dt: int) -> None:
+        # Called on every global engine tick with elapsed milliseconds `dt`
+        pass
 
     def on_entity_spawned(self, entity: IBaseEntity) -> None:
         # Called whenever any entity, item, or structure in this pack spawns
@@ -108,9 +118,26 @@ class PackController(BaseModPack):
         ui.add_label("Vocaloid Crew", bold=True)
         ui.add_button("Sing Duet", on_click=self._trigger_duet_routine)
 
+    def get_tag_contexts(self) -> list[TagContext]:
+        """Documents custom tags used by this modpack inside the Mod Editor."""
+        return [
+            TagContext(
+                tag="singer",
+                description="Marks characters eligible for synchronized duets.",
+                applies_to=("entity",),
+            )
+        ]
+
     def _trigger_duet_routine(self) -> None:
         self.shared_state["duet_count"] += 1
 ```
+
+## Multi-File & Subfolder Pack Scripts
+
+Larger modpacks can organize helper modules inside subfolders (for example, `scripts/models.py` or
+`scripts/scoring.py`) alongside `pack.py` or submod behavior scripts. PyToNingans isolates imports
+per modpack namespace so two different packs can use the same subfolder/module names without
+collisions.
 
 !!! tip "Spawning from `pack.py`"
     `BaseModPack.entity_manager` is automatically bound when the app initializes or opens **Mod Settings**,
