@@ -38,6 +38,9 @@ full autocomplete and type hints out of the box when opening `Documents/PyToNing
 
 ## Updates
 
-For now, there's no automatic downloading of updates, but updating the app isn't that difficult.
-You can just simply reinstall the app with the latest version of the installer, and it will handle
-updating it! This is all thanks to `Inno Setup Compiler` :)
+You can check for new **stable** GitHub Releases directly inside the app via **Control Panel → Menu → Check for Updates** or **Settings → Updates**.
+
+- **Offline-First by Default**: Automatic update checks on startup are disabled until you opt in under **Settings → Updates**. Pre-releases and drafts are ignored.
+- **Download and Install**: When a newer release is available, click **Download and Install** to stream and SHA-256 verify the matching Windows installer from GitHub Releases, then launch the standard Inno Setup wizard (which closes and relaunches the app cleanly).
+- **Fresh Install Option**: The installer includes an optional **Fresh install** checkbox (unchecked by default) that resets settings, caches, logs, and avatars while keeping your `Documents/PyToNingans/mods` folder intact.
+- **Manual Updates**: You can always download the latest installer directly from [**Releases**](https://github.com/Meta-Dusk/pytoningans/releases) and run it to update in place.

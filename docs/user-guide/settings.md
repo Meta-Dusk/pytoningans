@@ -39,12 +39,7 @@ The settings window :smile:
 * **Enable Taskbar Physics**: Let entities interact with and get pushed upward by the desktop taskbar.
 * **Particles in Front of UI**: Control whether particles render above UI elements or behind them.
 
----
-
-### Spawning Tab
-
-* **Avoid Spawning Over Open Windows**: Directs spawning algorithms to prioritize empty areas of the screen.
-* **Spawn Boundary Area**: Choose between full screen geometry or active desktop workspace bounds.
+> Spawning placement options (**Avoid Desktop Windows** and **Spawn Boundary Area**) are configured directly in **Control Panel → Spawn**.
 
 ---
 
@@ -70,6 +65,14 @@ Checking **Enable Developer Mode** unlocks diagnostic testing capabilities:
 * **Enable Discord Rich Presence**: Off by default (offline-first). When enabled, displays your PyToNingans activity on your Discord profile via local IPC.
 * **Live Status & Retry Connection**: Shows the current connection state. If Discord isn't running, the app won't retry in the background until you click **Retry Connection**.
 * **Application Client ID**: Optional custom Discord Application Client ID override.
+
+---
+
+### Updates Tab
+
+* **Check for stable updates on startup**: Off by default (offline-first). When enabled, checks GitHub Releases once after launch (ignoring drafts and pre-releases).
+* **Skipped Version**: Shows any version you chose to skip and lets you clear it to re-enable notifications.
+* **Check for Updates Now / Open Releases Page**: Manually check GitHub or open the Releases page in your browser.
 
 ---
 

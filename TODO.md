@@ -21,7 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P2] App auto-updater (probably possible by using GitHub as the download mirror). Include the usual options such as "fresh install" in the installer if possible.
 - [P4] Make a website just for hosting the downloads (this will be the alternative for downloading the app, but its download link will just use GitHub as the download mirror). This website will contain a much more stylized approach on showcasing the app (for people who don't want to use GitHub).
 - [P4] Optional Audio Systems.
 - [P6] Make a GitHub banner for the repo.
@@ -47,7 +46,10 @@ None for now.
 
 ## Main Features
 
-None for now.
+- [P2] Optimize everything! Only if there are stuff that can be further optimized.
+- [P2] Automate building process, to automatically build stable releases (via GitHub actions).
+- [P2] Add a way for checking optional dependencies (such as if a modpack uses another modpack's capabilities, but is not required). Also include required dependencies check, for mods/modpacks that require other mods. Make sure to also show this in the Mod Browser (visually).
+- [P4] Try making a way to make a collection of mods/modpacks, which will serve as a generic collection, that serves as an experience (similar to how Minecraft does it, with their modpacks, but since that term is different in this app, it'll be called as a "mod collection" instead).
 
 ## Mod Editor Improvements
 

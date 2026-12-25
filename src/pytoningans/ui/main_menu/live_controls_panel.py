@@ -176,19 +176,35 @@ class LiveControlsPanel(QWidget):
         global_label.setObjectName("SectionHeader")
         layout.addWidget(global_label)
 
-        global_layout = QHBoxLayout(); global_layout.setSpacing(8)
+        global_layout = QHBoxLayout()
+        global_layout.setSpacing(8)
 
-        self.close_all_entities_btn = QPushButton("Close All Entities")
-        self.close_all_entities_btn.setToolTip("Close all entities regardless of alive/dead state")
-        self.close_all_entities_btn.clicked.connect(self._on_close_all_entities_clicked)
+        self.clear_all_entities_btn = QPushButton("Clear All Entities")
+        self.clear_all_entities_btn.setToolTip(
+            "Clear all living entities (alive and dead)"
+        )
+        self.clear_all_entities_btn.clicked.connect(
+            self._on_clear_all_entities_clicked
+        )
 
-        self.close_all_objects_btn = QPushButton("Close All Objects")
-        self.close_all_objects_btn.setToolTip("Close all entities and structures on all screens")
-        self.close_all_objects_btn.clicked.connect(self._on_close_all_objects_clicked)
+        self.clear_all_objects_btn = QPushButton("Clear All Objects")
+        self.clear_all_objects_btn.setToolTip(
+            "Clear all items and structures across all screens"
+        )
+        self.clear_all_objects_btn.clicked.connect(
+            self._on_clear_all_objects_clicked
+        )
 
-        global_layout.addWidget(self.close_all_entities_btn, stretch=1)
-        global_layout.addWidget(self.close_all_objects_btn, stretch=1)
+        global_layout.addWidget(self.clear_all_entities_btn, stretch=1)
+        global_layout.addWidget(self.clear_all_objects_btn, stretch=1)
         layout.addLayout(global_layout)
+
+        self.clear_all_btn = QPushButton("Clear All")
+        self.clear_all_btn.setToolTip(
+            "Clear all entities, items, and structures across all screens"
+        )
+        self.clear_all_btn.clicked.connect(self._on_clear_all_clicked)
+        layout.addWidget(self.clear_all_btn)
 
         self.update_stats()
 
@@ -214,10 +230,10 @@ class LiveControlsPanel(QWidget):
         self.close_struct_btn.setEnabled(total_structs > 0)
         self.close_item_btn.setEnabled(total_items > 0)
 
-        self.close_all_entities_btn.setEnabled(total_entities > 0)
-        self.close_all_objects_btn.setEnabled(
-            total_entities > 0 or total_structs > 0 or total_items > 0
-        )
+        total_objects: int = total_structs + total_items
+        self.clear_all_entities_btn.setEnabled(total_entities > 0)
+        self.clear_all_objects_btn.setEnabled(total_objects > 0)
+        self.clear_all_btn.setEnabled(total_entities > 0 or total_objects > 0)
 
         is_paused: bool = self.manager.is_paused
         self.pause_btn.setText("Resume" if is_paused else "Pause")
@@ -280,12 +296,19 @@ class LiveControlsPanel(QWidget):
         for item in list(self.manager.active_items):
             item.destroy()
 
-    def _on_close_all_entities_clicked(self) -> None:
-        """Destroys all entities regardless of alive/dead state."""
+    def _on_clear_all_entities_clicked(self) -> None:
+        """Destroys all living entities regardless of alive/dead state."""
         for entity in list(self.manager.active_entities):
             entity.destroy()
 
-    def _on_close_all_objects_clicked(self) -> None:
+    def _on_clear_all_objects_clicked(self) -> None:
+        """Destroys all items and structures across all worlds."""
+        for struct in list(self.manager.active_structures):
+            struct.destroy()
+        for item in list(self.manager.active_items):
+            item.destroy()
+
+    def _on_clear_all_clicked(self) -> None:
         """Destroys all entities, structures, and items across all worlds."""
         for entity in list(self.manager.active_entities):
             entity.destroy()

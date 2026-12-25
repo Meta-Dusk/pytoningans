@@ -70,6 +70,15 @@ def get_thumbnail_cache_directory() -> Path:
     cache_dir.mkdir(parents=True, exist_ok=True)
     return cache_dir
 
+def get_updates_cache_directory() -> Path:
+    """Safely resolves and creates Documents/PyToNingans/cache/updates."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    )
+    updates_dir: Path = docs_path / APP_CONFIG.name / "cache" / "updates"
+    updates_dir.mkdir(parents=True, exist_ok=True)
+    return updates_dir
+
 _DEFAULT_APP_VERSION: str = "0.12.2"
 _CACHED_APP_VERSION: Optional[str] = None
 
