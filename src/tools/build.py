@@ -1,4 +1,4 @@
-import os, re, shutil, subprocess, sys, time
+import io, os, re, shutil, subprocess, sys, time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -247,6 +247,10 @@ def run_inno_setup(suffix: str) -> None:
 
 
 def main() -> None:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8", errors="replace")
     args: list[str] = [arg.lower() for arg in sys.argv[1:]]
     clean: bool = "--clean" in args
     positional: list[str] = [arg for arg in args if arg != "--clean"]
