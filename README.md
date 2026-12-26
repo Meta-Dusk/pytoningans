@@ -17,6 +17,11 @@
     <img src="https://img.shields.io/badge/uv-Package_Manager-DE5FE9?logo=uv&logoColor=white" alt="uv" />
     <img src="https://img.shields.io/badge/Platform-Windows_10/11-blue" alt="Windows 10/11" />
 </p>
+<p align="center">
+    <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/docs.yml/badge.svg" alt="Deploy Documentation">
+    <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/release.yml/badge.svg" alt="Build and Release Stable">
+    <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/sync-api.yml/badge.svg" alt="Sync Modding API Mirror">
+</p>
 
 ---
 

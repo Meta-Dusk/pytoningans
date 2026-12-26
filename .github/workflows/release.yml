@@ -42,6 +42,7 @@ jobs:
 
           gh release view $tag *> $null
           $exists = ($LASTEXITCODE -eq 0)
+          $global:LASTEXITCODE = 0
           "release_exists=$($exists.ToString().ToLower())" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
 
           if ($exists -and $env:FORCE_REBUILD -ne 'true') {
@@ -51,6 +52,7 @@ jobs:
             Write-Host "Proceeding with build for $tag."
             "should_build=true" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
           }
+          exit 0
 
       - name: Set up uv
         if: steps.version.outputs.should_build == 'true'
@@ -97,8 +99,8 @@ jobs:
               throw "signtool.exe not found on runner."
             }
 
-            $passArg = if ($env:CERT_PASS) { " /p `"$($env:CERT_PASS)`"" } else { "" }
-            $signCmd = "`"$signtool`" sign /fd SHA256 /f `"$pfxPath`"$passArg /tr http://timestamp.digicert.com /td SHA256 `$f"
+            $passArg = if ($env:CERT_PASS) { " /p `$q$($env:CERT_PASS)`$q" } else { "" }
+            $signCmd = "`$q$signtool`$q sign /fd SHA256 /f `$q$pfxPath`$q$passArg /tr http://timestamp.digicert.com /td SHA256 `$f"
             "INNO_SIGN_TOOL=$signCmd" | Out-File -FilePath $env:GITHUB_ENV -Append
             Write-Host "Configured Inno Setup signing with $signtool."
           } else {
@@ -164,6 +166,7 @@ jobs:
           } catch {
             $prBody = ""
           }
+          $global:LASTEXITCODE = 0
           if (-not $prBody) {
             $prBody = "<!-- Paste PR changelog here -->"
           }
@@ -175,6 +178,7 @@ jobs:
           $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
           $rendered | Set-Content -Path $notesFile -Encoding utf8
           Write-Host "Rendered draft release notes to $notesFile."
+          exit 0
 
       - name: Publish GitHub Release
         if: steps.version.outputs.should_build == 'true'

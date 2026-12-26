@@ -151,15 +151,18 @@ def prepare_deploy_spec(mode: str, spec_path: Optional[Path] = None) -> None:
         flags=re.MULTILINE,
     )
 
-    # Toggle console mode and optional cloud_config.json bundling
+    # Toggle console mode, non-interactive downloads, and optional cloud_config.json
     content = re.sub(
         r"\s*--windows-console-mode=(disable|force|attach|hide)", "", content
+    )
+    content = re.sub(
+        r"\s*--assume-yes-for-downloads", "", content
     )
     content = re.sub(
         r"\s*--include-data-files=cloud_config\.json=cloud_config\.json", "", content
     )
 
-    extra_tokens: list[str] = []
+    extra_tokens: list[str] = ["--assume-yes-for-downloads"]
     if (ROOT_DIR / "cloud_config.json").is_file():
         extra_tokens.append("--include-data-files=cloud_config.json=cloud_config.json")
     console_mode: str = "disable" if mode == "release" else "force"
