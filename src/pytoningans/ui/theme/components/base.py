@@ -32,6 +32,12 @@ QComboBox:focus, QSpinBox:focus, QDoubleSpinBox:focus, QLineEdit:focus {{
     border: 1px solid {p.accent};
 }}
 
+QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QComboBox QAbstractItemView {{
     background-color: {p.menu_bg};
     color: {p.menu_item_text};
@@ -75,6 +81,15 @@ QCheckBox::indicator:hover {{
 QCheckBox::indicator:checked {{
     background-color: {p.checkbox_checked_bg};
     border: 1px solid {p.checkbox_checked_bg};
+}}
+
+QCheckBox:disabled {{
+    color: {p.btn_disabled_text};
+}}
+
+QCheckBox::indicator:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
 }}
 
 QLabel {{

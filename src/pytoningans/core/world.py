@@ -472,35 +472,47 @@ class WorldOverlay(QMainWindow):
 
     def update_systems(self, dt: int) -> None:
         # Tick static/interactive structures first
-        for struct in list(self.active_structures):
-            struct.update_systems(dt)
-            
+        if self.active_structures:
+            for struct in list(self.active_structures):
+                struct.update_systems(dt)
+
         # Tick mobile entities
-        centers: dict[BaseEntity, QPointF] = {
-            entity: entity.sceneBoundingRect().center() for entity in self.active_entities
-        }
-        for entity in list(self.active_entities):
-            entity.update_systems(dt, centers)
+        if self.active_entities:
+            centers: dict[BaseEntity, QPointF] = {
+                entity: entity.sceneBoundingRect().center()
+                for entity in self.active_entities
+            }
+            for entity in list(self.active_entities):
+                entity.update_systems(dt, centers)
 
         # Tick items
-        for item in list(self.active_items):
-            item.update_systems(dt)
-        
-        # Tick particles, emitters, and projectile collisions
-        dt_sec: float = dt / 1000.0
-        scene_rect: QRectF = self.scene.sceneRect()
-        self.particle_manager.update(
-            dt_sec=dt_sec,
-            bounds_w=scene_rect.width(),
-            bounds_h=scene_rect.height(),
-            window_tracker=self.entity_manager.window_tracker,
-            active_entities=cast(list["BaseEntity"], self.active_entities),
-        )
+        if self.active_items:
+            for item in list(self.active_items):
+                item.update_systems(dt)
 
-        # Tick floating text and combat numbers
-        for num in list(self.active_floating_texts):
-            if not num.tick(dt): continue
-            if num.scene() is not None:
-                self.scene.removeItem(num)
-            if num in self.active_floating_texts:
-                self.active_floating_texts.remove(num)
+        # Tick particles, emitters, and projectile collisions
+        if (
+            self.particle_manager.active_particles or
+            self.particle_manager.active_emitters
+        ):
+            dt_sec: float = dt / 1000.0
+            scene_rect: QRectF = self.scene.sceneRect()
+            self.particle_manager.update(
+                dt_sec=dt_sec,
+                bounds_w=scene_rect.width(),
+                bounds_h=scene_rect.height(),
+                window_tracker=self.entity_manager.window_tracker,
+                active_entities=cast(list["BaseEntity"], self.active_entities),
+            )
+
+        # Tick floating text and combat numbers in a single O(N) pass
+        if self.active_floating_texts:
+            surviving_texts: list[FloatingTextItem] = []
+            for num in self.active_floating_texts:
+                if num.tick(dt):
+                    if num.scene() is not None:
+                        self.scene.removeItem(num)
+                else:
+                    surviving_texts.append(num)
+            self.active_floating_texts = surviving_texts
+            self.active_damage_numbers = surviving_texts

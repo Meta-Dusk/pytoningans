@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import math
+from collections import OrderedDict
 from typing import TYPE_CHECKING, Any, Optional
 from PySide6.QtGui import QPolygonF, QTransform
 from PySide6.QtCore import Qt, QPoint, QPointF, QObject, Signal, QRect
@@ -107,8 +108,9 @@ class AnimationSystem(QObject):
     animation_trigger = Signal(str, str, int)
     animation_finished = Signal(str)
     
-    # Class-level cache shared by EVERY entity instance
-    _shared_transform_cache: dict[_EntityTransforms, QPixmap] = {}
+    # Class-level bounded LRU cache shared by EVERY entity instance
+    _shared_transform_cache: OrderedDict[_EntityTransforms, QPixmap] = OrderedDict()
+    _MAX_TRANSFORM_CACHE_SIZE: int = 512
 
     @classmethod
     def clear_shared_cache(cls) -> None:
@@ -605,17 +607,22 @@ class AnimationSystem(QObject):
         new_y += (float(self._last_rot_offset.y()) - rot_off_y) * scale
         self._last_rot_offset = QPoint(int(rot_off_x), int(rot_off_y))
 
-        # Apply Transform and Cache
+        # Apply Transform and LRU Cache
         if self.entity.facing_left or raw_angle != 0:
-            cache_key: _EntityTransforms = (frame.cacheKey(), self.entity.facing_left, raw_angle)
-            if cache_key not in self._shared_transform_cache:
-                if len(self._shared_transform_cache) > 500:
-                    self._shared_transform_cache.clear()
-
-                self._shared_transform_cache[cache_key] = frame.transformed(
+            cache_key: _EntityTransforms = (
+                frame.cacheKey(), self.entity.facing_left, raw_angle
+            )
+            cached_frame: Optional[QPixmap] = self._shared_transform_cache.get(cache_key)
+            if cached_frame is not None:
+                self._shared_transform_cache.move_to_end(cache_key)
+                frame = cached_frame
+            else:
+                frame = frame.transformed(
                     transform, Qt.TransformationMode.SmoothTransformation
                 )
-            frame = self._shared_transform_cache[cache_key]
+                self._shared_transform_cache[cache_key] = frame
+                while len(self._shared_transform_cache) > self._MAX_TRANSFORM_CACHE_SIZE:
+                    self._shared_transform_cache.popitem(last=False)
 
         # Apply Position and Pixmap to the Item
         self.entity.setPos(new_x, new_y)

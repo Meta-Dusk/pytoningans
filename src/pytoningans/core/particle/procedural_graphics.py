@@ -1,8 +1,9 @@
 """Lightweight procedural particle texture generator with typed shape caching."""
 from __future__ import annotations
 
+from collections import OrderedDict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Union, cast, Optional
+from typing import TYPE_CHECKING, Any, Callable, Union, cast, Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
@@ -22,9 +23,31 @@ def _color_cache_key(color: Any) -> Any:
 
 
 class ProceduralGraphics:
-    """Static helper generating cached procedural particle QPixmaps."""
+    """Static helper generating LRU-cached procedural particle QPixmaps."""
 
-    _CACHE: dict[tuple[Any, ...], QPixmap] = {}
+    _CACHE: OrderedDict[tuple[Any, ...], QPixmap] = OrderedDict()
+    _MAX_CACHE_SIZE: int = 256
+
+    @classmethod
+    def clear_cache(cls) -> None:
+        """Clears cached procedural particle textures."""
+        cls._CACHE.clear()
+
+    @classmethod
+    def _get_or_create(
+        cls,
+        key: tuple[Any, ...],
+        factory: Callable[[], QPixmap],
+    ) -> QPixmap:
+        cached: Optional[QPixmap] = cls._CACHE.get(key)
+        if cached is not None:
+            cls._CACHE.move_to_end(key)
+            return cached
+        pixmap: QPixmap = factory()
+        cls._CACHE[key] = pixmap
+        while len(cls._CACHE) > cls._MAX_CACHE_SIZE:
+            cls._CACHE.popitem(last=False)
+        return pixmap
 
     @staticmethod
     def _to_qcolor(color: Union[QtColor, tuple[int, ...], int]) -> QColor:
@@ -137,19 +160,21 @@ class ProceduralGraphics:
 
         if isinstance(texture, DotShape):
             key = ("dot", texture.radius, _color_cache_key(texture.color))
-            cached: Optional[QPixmap] = cls._CACHE.get(key)
-            if cached is None:
-                cached = cls.create_dot(texture.radius, cast("QtColor", texture.color))
-                cls._CACHE[key] = cached
-            return cached
+            return cls._get_or_create(
+                key,
+                lambda: cls.create_dot(
+                    texture.radius, cast("QtColor", texture.color)
+                ),
+            )
 
         if isinstance(texture, SquareShape):
             key = ("square", texture.size, _color_cache_key(texture.color))
-            cached = cls._CACHE.get(key)
-            if cached is None:
-                cached = cls.create_square(texture.size, cast("QtColor", texture.color))
-                cls._CACHE[key] = cached
-            return cached
+            return cls._get_or_create(
+                key,
+                lambda: cls.create_square(
+                    texture.size, cast("QtColor", texture.color)
+                ),
+            )
 
         if isinstance(texture, RingShape):
             key = (
@@ -158,13 +183,14 @@ class ProceduralGraphics:
                 texture.thickness,
                 _color_cache_key(texture.color),
             )
-            cached = cls._CACHE.get(key)
-            if cached is None:
-                cached = cls.create_ring(
-                    texture.radius, texture.thickness, cast("QtColor", texture.color)
-                )
-                cls._CACHE[key] = cached
-            return cached
+            return cls._get_or_create(
+                key,
+                lambda: cls.create_ring(
+                    texture.radius,
+                    texture.thickness,
+                    cast("QtColor", texture.color),
+                ),
+            )
 
         if isinstance(texture, GlowCircleShape):
             key = (
@@ -173,18 +199,18 @@ class ProceduralGraphics:
                 _color_cache_key(texture.core_color),
                 _color_cache_key(texture.outer_color),
             )
-            cached = cls._CACHE.get(key)
-            if cached is None:
-                cached = cls.create_glow_circle(
+            return cls._get_or_create(
+                key,
+                lambda: cls.create_glow_circle(
                     texture.radius,
                     cast("QtColor", texture.core_color),
                     cast("QtColor", texture.outer_color),
-                )
-                cls._CACHE[key] = cached
-            return cached
+                ),
+            )
 
         if isinstance(texture, str) and Path(texture).is_file():
-            return QPixmap(texture)
+            key = ("file", texture)
+            return cls._get_or_create(key, lambda: QPixmap(texture))
 
         raise TypeError(
             "[ProceduralGraphics::resolve_texture] Unsupported texture "

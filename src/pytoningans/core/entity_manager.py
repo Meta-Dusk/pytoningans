@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import gc, random
+import gc, itertools, random
 from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import QTimer, QElapsedTimer, QThreadPool
@@ -46,7 +46,9 @@ class EntityManager:
         self._vision_worker: Optional[VisionWorker] = None
         
         self.window_tracker: WindowTracker = WindowTracker()
-        self.window_track_accumulator: int = 0
+        self.window_track_accumulator: int = 150
+        self.taskbar_track_accumulator: int = 100
+        self._had_active_world_objects: bool = False
         
         self.spawning_system: SpawningSystem = SpawningSystem(self)
         self.ui_manager: CustomUIManager = CustomUIManager()
@@ -123,60 +125,95 @@ class EntityManager:
         for pack in ModPackRegistry.get_all_packs().values():
             pack.on_update(sim_dt)
 
+    def _has_active_world_objects(self) -> bool:
+        """Returns True if any entity, item, structure, or particle is active."""
+        if self.active_entities or self.active_structures or self.active_items:
+            return True
+        return any(
+            bool(w.particle_manager.active_particles or w.particle_manager.active_emitters)
+            for w in self.active_worlds
+        )
+
     def _global_tick(self) -> None:
         """The heartbeat of the entire application across all worlds."""
         dt: int = self.clock.restart()
-        
-        self.vision_accumulator += dt
-        if self.vision_accumulator >= 3000:
-            self.vision_accumulator = 0
-            if not self._vision_in_progress and self._has_window_triggers():
-                self._vision_in_progress = True
-                self._vision_worker = VisionWorker()
-                self._vision_worker.signals.finished.connect(self._on_vision_ready)
-                QThreadPool.globalInstance().start(self._vision_worker)
+        settings = SettingsManager.get().settings
+        has_active: bool = self._has_active_world_objects()
 
-        # Track visible interactive desktop windows for physics collisions
-        self.window_track_accumulator += dt
-        if self.window_track_accumulator >= 150:
-            self.window_track_accumulator = 0
-            if SettingsManager.get().settings.enable_window_physics:
-                self.window_tracker.update()
-                for world in self.active_worlds:
-                    screen_geom: QRect = world.geometry()
-                    world.active_windows = self.window_tracker.get_local_windows_for_screen(screen_geom)
-                    world.active_window_rects = [lr for _, lr in world.active_windows]
-            else:
+        if not has_active:
+            if self._had_active_world_objects:
+                self._had_active_world_objects = False
                 for world in self.active_worlds:
                     if world.active_window_rects:
                         world.active_window_rects.clear()
                     if world.active_windows:
                         world.active_windows.clear()
-
-        if SettingsManager.get().settings.enable_taskbar_physics:
-            self.window_tracker.update_taskbars()
-            for world in self.active_worlds:
-                local_bars: list[QRect] = self.window_tracker.get_local_taskbar_rects_for_screen(
-                    world.geometry()
-                )
-                world.update_taskbar_rects(local_bars, dt)
+                    if world.active_taskbar_rects or world._prev_taskbar_top is not None:
+                        world.update_taskbar_rects([], dt)
+                self.window_track_accumulator = 150
+                self.taskbar_track_accumulator = 100
+            self.vision_accumulator = 0
         else:
-            for world in self.active_worlds:
-                if world.active_taskbar_rects or world._prev_taskbar_top is not None:
-                    world.update_taskbar_rects([], dt)
+            self._had_active_world_objects = True
+            self.vision_accumulator += dt
+            if self.vision_accumulator >= 3000:
+                self.vision_accumulator = 0
+                if not self._vision_in_progress and self._has_window_triggers():
+                    self._vision_in_progress = True
+                    self._vision_worker = VisionWorker()
+                    self._vision_worker.signals.finished.connect(self._on_vision_ready)
+                    QThreadPool.globalInstance().start(self._vision_worker)
 
-        if not self.is_paused:
-            if abs(self.time_scale - 1.0) < 1e-3:
-                self._step_simulation(dt)
+            # Track visible interactive desktop windows for physics collisions (~6.7 Hz)
+            self.window_track_accumulator += dt
+            if self.window_track_accumulator >= 150:
+                self.window_track_accumulator = 0
+                if settings.enable_window_physics:
+                    self.window_tracker.update()
+                    for world in self.active_worlds:
+                        screen_geom: QRect = world.geometry()
+                        world.active_windows = (
+                            self.window_tracker.get_local_windows_for_screen(screen_geom)
+                        )
+                        world.active_window_rects = [lr for _, lr in world.active_windows]
+                else:
+                    for world in self.active_worlds:
+                        if world.active_window_rects:
+                            world.active_window_rects.clear()
+                        if world.active_windows:
+                            world.active_windows.clear()
+
+            # Throttle taskbar Win32 polling to 10 Hz instead of every 16 ms tick
+            if settings.enable_taskbar_physics:
+                self.taskbar_track_accumulator += dt
+                if self.taskbar_track_accumulator >= 100:
+                    taskbar_dt: int = self.taskbar_track_accumulator
+                    self.taskbar_track_accumulator = 0
+                    self.window_tracker.update_taskbars()
+                    for world in self.active_worlds:
+                        local_bars: list[QRect] = (
+                            self.window_tracker.get_local_taskbar_rects_for_screen(
+                                world.geometry()
+                            )
+                        )
+                        world.update_taskbar_rects(local_bars, taskbar_dt)
             else:
-                self._sim_dt_accum = min(
-                    self._sim_dt_accum + dt * self.time_scale, 64.0
-                )
-                steps: int = 0
-                while self._sim_dt_accum >= 16.0 and steps < 4:
-                    self._sim_dt_accum -= 16.0
-                    self._step_simulation(16)
-                    steps += 1
+                for world in self.active_worlds:
+                    if world.active_taskbar_rects or world._prev_taskbar_top is not None:
+                        world.update_taskbar_rects([], dt)
+
+            if not self.is_paused:
+                if abs(self.time_scale - 1.0) < 1e-3:
+                    self._step_simulation(dt)
+                else:
+                    self._sim_dt_accum = min(
+                        self._sim_dt_accum + dt * self.time_scale, 64.0
+                    )
+                    steps: int = 0
+                    while self._sim_dt_accum >= 16.0 and steps < 4:
+                        self._sim_dt_accum -= 16.0
+                        self._step_simulation(16)
+                        steps += 1
 
         self._show_stats_overlay(dt)
 
@@ -243,26 +280,26 @@ class EntityManager:
         if chosen_name is None:
             mod_display_name: str = mod_manager.current_mod_name or mod_folder
             if mod_manager.instance_names:
-                all_active: list[BaseEntity] = (
-                    cast(list["BaseEntity"], self.active_entities) +
-                    cast(list["BaseEntity"], self.active_structures) +
-                    cast(list["BaseEntity"], self.active_items)
-                )
                 used_names: set[str] = {
-                    e.instance_name for e in all_active
+                    e.instance_name
+                    for e in itertools.chain(
+                        self.active_entities,
+                        self.active_structures,
+                        self.active_items,
+                    )
                     if e.instance_name is not None
                 }
-                avail: list[str] = [n for n in mod_manager.instance_names if n not in used_names]
-                if avail:
-                    chosen_name = random.choice(avail)
-                else:
-                    chosen_name = random.choice(mod_manager.instance_names)
+                avail: list[str] = [
+                    n for n in mod_manager.instance_names if n not in used_names
+                ]
+                chosen_name = random.choice(avail or mod_manager.instance_names)
             else:
                 existing_count: int = sum(
-                    1 for e in (
-                        cast(list["BaseEntity"], self.active_entities) +
-                        cast(list["BaseEntity"], self.active_structures) +
-                        cast(list["BaseEntity"], self.active_items)
+                    1
+                    for e in itertools.chain(
+                        self.active_entities,
+                        self.active_structures,
+                        self.active_items,
                     )
                     if e.mod_manager and e.mod_manager.current_mod_folder == mod_folder
                 )

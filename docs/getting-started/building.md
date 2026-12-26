@@ -119,3 +119,26 @@ The installer is made possible with [Inno Setup Compiler](https://jrsoftware.org
 and see how to setup this software, and how you can start making installers for your projects.
 This project does have an installer script, that is visible in the :material-folder: `installer/` directory,
 and you may refer to that as a script guide.
+
+---
+
+## Automated GitHub Actions Releases
+
+Pushes to the `stable` branch automatically trigger [`.github/workflows/release.yml`](https://github.com/Meta-Dusk/pytoningans/blob/stable/.github/workflows/release.yml) on `windows-latest`. It builds both the standard and `-with-console` Nuitka + Inno Setup installers, generates `SHA256SUMS.txt`, and creates a **Draft** GitHub Release pre-filled from [`.github/RELEASE_TEMPLATE.md`](https://github.com/Meta-Dusk/pytoningans/blob/stable/.github/RELEASE_TEMPLATE.md) plus the merged Pull Request's description whenever `pyproject.toml` introduces a new version. Add your short intro message at the top and click **Publish release** when ready.
+
+### Optional Repository Secrets
+
+| Secret | Purpose |
+| :--- | :--- |
+| `WINDOWS_SIGN_CERT_BASE64` | Base64-encoded `.pfx` code-signing certificate for `signtool`. |
+| `WINDOWS_SIGN_CERT_PASSWORD` | Password for the `.pfx` certificate. |
+| `SUPABASE_URL` | Optional Supabase URL bundled into `cloud_config.json`. |
+| `SUPABASE_PUB_KEY` | Optional Supabase publishable key bundled into `cloud_config.json`. |
+
+To encode your `.pfx` certificate for `WINDOWS_SIGN_CERT_BASE64` in PowerShell:
+
+```powershell
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("path\to\your-cert.pfx")) | Set-Clipboard
+```
+
+> (If the signing secrets are not set, CI emits a warning and builds unsigned installers using `/DNoSign`.)

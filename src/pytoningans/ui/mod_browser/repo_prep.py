@@ -43,6 +43,13 @@ Thumbs.db
 *.zip
 """
 
+_PYRIGHT_BLOCK: str = """
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+extraPaths = ["."]
+"""
+
 _PYPROJECT_TEMPLATE: str = """[project]
 name = "{pkg_name}"
 version = "{version}"
@@ -55,6 +62,11 @@ dependencies = []
 dev = [
     "pytoningans-api @ https://github.com/Meta-Dusk/pytoningans-api/archive/refs/heads/main.zip",
 ]
+
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
+extraPaths = ["."]
 """
 
 _README_TEMPLATE: str = """# {title}
@@ -208,6 +220,21 @@ def _upgrade_standalone_manifest(
     return upgraded, title, version, desc
 
 
+def _upgrade_pyproject_toml(target_dir: Path) -> bool:
+    """Non-destructively appends `[tool.pyright]` if missing from `pyproject.toml`."""
+    pyproject_path: Path = target_dir / "pyproject.toml"
+    if not pyproject_path.is_file():
+        return False
+    content: str = pyproject_path.read_text(encoding="utf-8")
+    if "[tool.pyright]" in content:
+        return False
+    sep: str = "" if not content or content.endswith("\n") else "\n"
+    pyproject_path.write_text(
+        content + sep + _PYRIGHT_BLOCK, encoding="utf-8"
+    )
+    return True
+
+
 def prepare_or_upgrade_mod_folder(
     target_dir: Path,
     *,
@@ -264,7 +291,10 @@ def prepare_or_upgrade_mod_folder(
     for rel_name, content in files_to_create:
         dest: Path = target_dir / rel_name
         if dest.exists():
-            skipped.append(rel_name)
+            if rel_name == "pyproject.toml" and _upgrade_pyproject_toml(target_dir):
+                upgraded.append(rel_name)
+            else:
+                skipped.append(rel_name)
         else:
             dest.write_text(content, encoding="utf-8")
             created.append(rel_name)

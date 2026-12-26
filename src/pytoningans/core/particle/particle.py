@@ -12,7 +12,7 @@ from ..constants import RenderLayer
 from ..settings import SettingsManager
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRectF
+    from PySide6.QtCore import QRectF, QPointF
     from PySide6.QtGui import QPixmap
     from PySide6.QtWidgets import QGraphicsItem
     from ..entity.base_entity import BaseEntity
@@ -35,15 +35,17 @@ class Particle(QGraphicsPixmapItem):
     ) -> None:
         super().__init__(pixmap, parent)
         self.config: ParticleConfig = config or ParticleConfig()
+        self._pix_w: int = pixmap.width()
+        self._pix_h: int = pixmap.height()
 
         if self.config.center_on_spawn:
             self.setPos(
-                pos.x - pixmap.width() / 2.0,
-                pos.y - pixmap.height() / 2.0,
+                pos.x - self._pix_w / 2.0,
+                pos.y - self._pix_h / 2.0,
             )
         else:
             self.setPos(*pos)
-        self.setTransformOriginPoint(pixmap.width() / 2.0, pixmap.height() / 2.0)
+        self.setTransformOriginPoint(self._pix_w / 2.0, self._pix_h / 2.0)
         
         self.velocity: Pos2D = velocity
         self.time_alive: float = 0.0
@@ -61,11 +63,13 @@ class Particle(QGraphicsPixmapItem):
             self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
             self.setAcceptHoverEvents(False)
 
-        self.setZValue(
-            RenderLayer.PARTICLE_FRONT_UI if
-            SettingsManager.get().settings.particles_in_front_of_ui else
-            RenderLayer.PARTICLE_BEHIND_UI
-        )
+        # ParticleManager sets Z-value on spawn; only look up settings when standalone
+        if particle_manager is None:
+            self.setZValue(
+                RenderLayer.PARTICLE_FRONT_UI if
+                SettingsManager.get().settings.particles_in_front_of_ui else
+                RenderLayer.PARTICLE_BEHIND_UI
+            )
 
     def position(self) -> Pos2D:
         """Returns the particle's current world position as a Pos2D."""
@@ -170,50 +174,57 @@ class Particle(QGraphicsPixmapItem):
 
         self._handle_homing_steering(dt_sec)
 
-        # Physics
+        # Physics (float math avoids per-frame Pos2D allocation)
         if cfg.gravity != 0.0:
             self.velocity.y += cfg.gravity * dt_sec
-        
-        new_pos = Pos2D(self.x(), self.y())
-        new_pos += self.velocity * dt_sec
+
+        nx: float = self.x() + self.velocity.x * dt_sec
+        ny: float = self.y() + self.velocity.y * dt_sec
 
         # Rotation
         if cfg.orient_to_velocity:
-            speed: float = math.hypot(*self.velocity)
+            speed: float = math.hypot(self.velocity.x, self.velocity.y)
             if speed > 1e-4:
-                self.setRotation(math.degrees(math.atan2(self.velocity.y, self.velocity.x)))
+                self.setRotation(
+                    math.degrees(math.atan2(self.velocity.y, self.velocity.x))
+                )
         elif cfg.rotation_speed != 0.0:
             self.setRotation(self.rotation() + cfg.rotation_speed * dt_sec)
 
         # World Bounds
         bounce: bool = cfg.bounce_bounds if not cfg.local_space else False
         if bounce:
-            pix_w: int = self.pixmap().width()
-            pix_h: int = self.pixmap().height()
-            if new_pos.x <= 0 or new_pos.x + pix_w >= bounds_w:
+            if nx <= 0 or nx + self._pix_w >= bounds_w:
                 self.velocity.x *= -1
-                new_pos.x = max(0.0, min(new_pos.x, bounds_w - pix_w))
-            if new_pos.y <= 0 or new_pos.y + pix_h >= bounds_h:
+                nx = max(0.0, min(nx, bounds_w - self._pix_w))
+            if ny <= 0 or ny + self._pix_h >= bounds_h:
                 self.velocity.y *= -1
-                new_pos.y = max(0.0, min(new_pos.y, bounds_h - pix_h))
+                ny = max(0.0, min(ny, bounds_h - self._pix_h))
 
-        self.setPos(*new_pos)
+        self.setPos(nx, ny)
 
         if not cfg.collide_windows and not cfg.collide_entities:
             return
 
         # Collisions
-        if self._handle_collisions(cfg, window_tracker, new_pos, active_entities):
+        if self._handle_collisions(cfg, window_tracker, nx, ny, active_entities):
             return
     
     def _handle_collisions(
-        self, cfg: ParticleConfig, window_tracker: Optional[WindowTracker],
-        new_pos: Pos2D, active_entities: Optional[list[BaseEntity]]
+        self,
+        cfg: ParticleConfig,
+        window_tracker: Optional[WindowTracker],
+        new_x: float,
+        new_y: float,
+        active_entities: Optional[list[BaseEntity]],
     ) -> bool:
         """Returns True if self will be destroyed."""
         if cfg.collide_windows and window_tracker is not None:
+            local_space_point: QPointF = self.mapToScene(new_x, new_y)
             scene_point: Pos2D = (
-                self.mapToScene(*new_pos) if cfg.local_space else new_pos
+                Pos2D(local_space_point.x(), local_space_point.y())
+                if cfg.local_space
+                else Pos2D(new_x, new_y)
             )
             if window_tracker.check_point_collision(scene_point):
                 if (
@@ -230,6 +241,8 @@ class Particle(QGraphicsPixmapItem):
             hitbox: QRectF = self.sceneBoundingRect()
             for entity in active_entities:
                 if entity is self.parentItem():
+                    continue
+                if not entity.sceneBoundingRect().intersects(hitbox):
                     continue
                 if not any(
                     hitbox_shape_intersects_rect(shape, hitbox)
