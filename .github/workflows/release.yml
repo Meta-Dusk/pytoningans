@@ -14,6 +14,7 @@ on:
 
 permissions:
   contents: write
+  pull-requests: read
 
 concurrency:
   group: release-stable
@@ -146,6 +147,35 @@ jobs:
           $lines | Set-Content -Path (Join-Path $outDir "SHA256SUMS.txt") -Encoding ascii
           Get-Content (Join-Path $outDir "SHA256SUMS.txt")
 
+      - name: Render release notes from template
+        if: steps.version.outputs.should_build == 'true' && steps.version.outputs.release_exists != 'true'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          $prBody = ""
+          try {
+            $fetched = gh api "repos/$($env:GITHUB_REPOSITORY)/commits/$($env:GITHUB_SHA)/pulls" --jq '.[0].body // ""' 2>$null
+            if ($LASTEXITCODE -eq 0 -and $fetched) {
+              $prBody = ($fetched -join "`n").Trim()
+            }
+          } catch {
+            $prBody = ""
+          }
+          if (-not $prBody) {
+            $prBody = "<!-- Paste PR changelog here -->"
+          }
+
+          $templatePath = ".github/RELEASE_TEMPLATE.md"
+          $template = Get-Content -Path $templatePath -Raw -Encoding utf8
+          $rendered = $template.Replace("{{VERSION}}", $env:VERSION).Replace("{{TAG}}", $env:TAG).Replace("{{PR_NOTES}}", $prBody)
+
+          $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
+          $rendered | Set-Content -Path $notesFile -Encoding utf8
+          Write-Host "Rendered draft release notes to $notesFile."
+
       - name: Publish GitHub Release
         if: steps.version.outputs.should_build == 'true'
         shell: pwsh
@@ -158,5 +188,6 @@ jobs:
           if ($env:EXISTS -eq 'true') {
             gh release upload $env:TAG @assets --clobber
           } else {
-            gh release create $env:TAG @assets --title "PyToNingans $($env:TAG)" --generate-notes --target stable
+            $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
+            gh release create $env:TAG @assets --draft --title "PyToNingans $($env:TAG)" --notes-file $notesFile --target stable
           }

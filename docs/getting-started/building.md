@@ -124,7 +124,7 @@ and you may refer to that as a script guide.
 
 ## Automated GitHub Actions Releases
 
-Pushes to the `stable` branch automatically trigger [`.github/workflows/release.yml`](https://github.com/Meta-Dusk/pytoningans/blob/stable/.github/workflows/release.yml) on `windows-latest`. It builds both the standard and `-with-console` Nuitka + Inno Setup installers, generates `SHA256SUMS.txt`, and publishes them to GitHub Releases whenever `pyproject.toml` introduces a new version.
+Pushes to the `stable` branch automatically trigger [`.github/workflows/release.yml`](https://github.com/Meta-Dusk/pytoningans/blob/stable/.github/workflows/release.yml) on `windows-latest`. It builds both the standard and `-with-console` Nuitka + Inno Setup installers, generates `SHA256SUMS.txt`, and creates a **Draft** GitHub Release pre-filled from [`.github/RELEASE_TEMPLATE.md`](https://github.com/Meta-Dusk/pytoningans/blob/stable/.github/RELEASE_TEMPLATE.md) plus the merged Pull Request's description whenever `pyproject.toml` introduces a new version. Add your short intro message at the top and click **Publish release** when ready.
 
 ### Optional Repository Secrets
 
