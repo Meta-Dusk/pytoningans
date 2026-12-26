@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtCore import QThread, Signal
+from pytoningans.core.mod_manager.dependencies import normalize_dependency_list
 from ...utils import formatted_size, get_app_version
 
 if TYPE_CHECKING:
@@ -82,6 +83,8 @@ class GitHubPackageVerification:
     is_pack: bool = False
     detected_id: Optional[str] = None
     detected_icon_url: Optional[str] = None
+    dependencies: tuple[str, ...] = ()
+    optional_dependencies: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -93,6 +96,8 @@ class _ArchiveManifestInspection:
     is_pack: bool = False
     detected_id: Optional[str] = None
     detected_icon_file: Optional[str] = None
+    dependencies: tuple[str, ...] = ()
+    optional_dependencies: tuple[str, ...] = ()
 
 
 class _SafeGitHubRedirectHandler(urllib.request.HTTPRedirectHandler):
@@ -420,6 +425,14 @@ def _inspect_archive_manifest(zip_path: Path) -> _ArchiveManifestInspection:
                 is_pack=is_pack,
                 detected_id=detected_id,
                 detected_icon_file=detected_icon,
+                dependencies=tuple(
+                    normalize_dependency_list(manifest_data.get("dependencies"))
+                ),
+                optional_dependencies=tuple(
+                    normalize_dependency_list(
+                        manifest_data.get("optional_dependencies")
+                    )
+                ),
             )
     except Exception as e:
         return _ArchiveManifestInspection(
@@ -535,6 +548,8 @@ def verify_github_package(
             is_pack=is_pack,
             detected_id=detected_id,
             detected_icon_url=detected_icon_url,
+            dependencies=inspection.dependencies,
+            optional_dependencies=inspection.optional_dependencies,
         )
 
     kind_text: str = "modpack" if is_pack else "mod"
@@ -554,6 +569,8 @@ def verify_github_package(
         is_pack=is_pack,
         detected_id=detected_id,
         detected_icon_url=detected_icon_url,
+        dependencies=inspection.dependencies,
+        optional_dependencies=inspection.optional_dependencies,
     )
 
 

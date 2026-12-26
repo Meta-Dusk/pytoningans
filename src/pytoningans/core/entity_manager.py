@@ -17,6 +17,7 @@ from .custom_ui import CustomUIManager
 
 from .world import WorldOverlay
 from .mod_manager import ModManager
+from .mod_manager.dependencies import parse_dependency_spec, resolve_dependency_states
 from .mod_manager.modpack import ModPackRegistry
 from .spawning import SpawningSystem
 from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QScreen
     from .api import BaseBehavior, IEntity, IItem, IStructure
     from .entity import BaseEntity
+    from .mod_manager.dependencies import InstalledModVersion
     
 
 class EntityManager:
@@ -245,6 +247,29 @@ class EntityManager:
             self._stats_overlay.deleteLater()
             self._stats_overlay = None
 
+    def has_mod(self, spec: str) -> bool:
+        """
+        Returns True if the mod/modpack referenced by `spec` is installed,
+        enabled, and matches any version constraints in `spec`.
+        """
+        parsed = parse_dependency_spec(spec)
+        if not parsed.is_valid:
+            return False
+        snap = resolve_dependency_states(self.mod_manager.mods_dir)
+        entry: Optional[InstalledModVersion] = snap.installed.get(parsed.mod_id)
+        if entry is None or not entry.is_enabled:
+            return False
+        return parsed.matches_version(entry.version)
+
+    def get_mod_version(self, mod_id: str) -> Optional[str]:
+        """Returns the installed version string for `mod_id`, or None if absent."""
+        clean_id: str = str(mod_id).strip()
+        if not clean_id:
+            return None
+        snap = resolve_dependency_states(self.mod_manager.mods_dir)
+        entry: Optional[InstalledModVersion] = snap.installed.get(clean_id)
+        return entry.version if entry is not None else None
+
     def spawn_entity(
         self,
         mod_id: ModId,
@@ -257,6 +282,18 @@ class EntityManager:
     ) -> Optional[BaseEntity]:
         """Dynamically spawns a living Entity, Structure, or Item based on mod config."""
         mod_folder: str = str(mod_id)
+        dep_snap = resolve_dependency_states(self.mod_manager.mods_dir)
+        dep_error: str = dep_snap.disabled_mods_by_dep.get(mod_folder, "")
+        if not dep_error and ":" in mod_folder:
+            pack_key: str = mod_folder.split(":", 1)[0]
+            dep_error = dep_snap.disabled_packs_by_dep.get(pack_key, "")
+        if dep_error:
+            print(
+                f"[EntityManager] Cannot spawn '{mod_folder}': disabled due to "
+                f"unsatisfied required dependencies ({dep_error})."
+            )
+            return None
+
         mod_manager = ModManager(self.mod_manager.mods_dir)
         mod_manager.load_mod(mod_folder)
         if fade_in is not None:

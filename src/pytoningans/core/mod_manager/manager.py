@@ -26,6 +26,7 @@ from .discovery import (
     IGNORED_MOD_FOLDERS, get_available_mods_with_type, get_detailed_mod_list,
     get_available_packs, invalidate_mod_list_cache, resolve_mod_path,
 )
+from .dependencies import normalize_dependency_list
 from .modpack import ModPackRegistry
 from .physics import (
     get_frame_extra_hitbox_specs,
@@ -122,6 +123,8 @@ class ModManager:
         self.fade_in_on_spawn: bool = False
         self.instance_names: list[str] = []
         self.tags: list[str] = []
+        self.dependencies: list[str] = []
+        self.optional_dependencies: list[str] = []
 
         self.pack_id: Optional[str] = None
         self.pack: Optional[ModPack] = None
@@ -243,6 +246,10 @@ class ModManager:
         behavior_data: dict[str, Any] = data.get("behavior", {})
         tags: list[str] = data.get("tags", behavior_data.get("tags", []))
         self.tags = [t.lower().strip() for t in tags if t.strip()]
+        self.dependencies = normalize_dependency_list(data.get("dependencies"))
+        self.optional_dependencies = normalize_dependency_list(
+            data.get("optional_dependencies")
+        )
 
         self._static_physics_cache = None
         self._static_hitbox_shape_cache = None
@@ -266,6 +273,8 @@ class ModManager:
             entity_type=entity_type,
             is_static=self.is_static,
             tags=self.tags,
+            dependencies=self.dependencies,
+            optional_dependencies=self.optional_dependencies,
             version=data.get("version", CURRENT_CONFIG_VERSION),
             app_version=parsed_app_version,
             columns=data.get("columns", 1),
@@ -430,6 +439,8 @@ class ModManager:
             entity_type=self.entity_type,
             is_static=self.is_static,
             tags=self.tags,
+            dependencies=list(self.dependencies),
+            optional_dependencies=list(self.optional_dependencies),
             version=CURRENT_CONFIG_VERSION,
             app_version=current_app_ver,
             columns=self.global_columns,

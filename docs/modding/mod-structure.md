@@ -52,6 +52,8 @@ Below is a simplified example matching the current schema (`v12`):
   "entity_type": "entity",
   "is_static": false,
   "tags": ["friendly"],
+  "dependencies": ["basketball_stuff>=1.0.0"],
+  "optional_dependencies": ["festivities~=1.0"],
   "version": 12,
   "app_version": "0.12.2",
   "columns": 4,

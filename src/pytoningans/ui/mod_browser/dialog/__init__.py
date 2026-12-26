@@ -64,6 +64,7 @@ class ModBrowserDialog(
         self._pending_render_items = []
         self._pending_render_installed = 0
         self._pending_render_total = 0
+        self._pending_installed_versions = {}
         self._cards = []
 
         self.setWindowTitle("Community Mod Browser")

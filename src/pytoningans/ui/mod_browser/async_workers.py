@@ -7,6 +7,7 @@ Keeps the main desktop UI responsive with 0ms freezing.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Optional, Literal
 from PySide6.QtCore import QThread, Signal
 
@@ -94,6 +95,62 @@ class ModInstallWorker(QThread):
             self.install_completed.emit(success, msg, self.mod_item)
         except Exception as e:
             self.install_completed.emit(False, f"Operation failed: {e}", self.mod_item)
+
+
+class BatchModInstallWorker(QThread):
+    """Background worker installing/updating an ordered queue of mods and dependencies."""
+
+    progress_changed = Signal(int, int, str)
+    batch_completed = Signal(bool, str, object)
+    """Emits `(all_success, summary_message, results_list)`."""
+
+    def __init__(
+        self,
+        client: ModBrowserClient,
+        queue: Sequence[tuple[CommunityModItem, _InstallWorkerAction]],
+        parent: Optional[QObject] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.client: ModBrowserClient = client
+        self.queue: list[tuple[CommunityModItem, _InstallWorkerAction]] = list(queue)
+
+    def run(self) -> None:
+        total: int = len(self.queue)
+        results: list[tuple[str, bool, str]] = []
+        failed_msgs: list[str] = []
+        for idx, (mod_item, action) in enumerate(self.queue, start=1):
+            verb: str = (
+                "Updating"
+                if action == "update"
+                else ("Uninstalling" if action == "uninstall" else "Installing")
+            )
+            self.progress_changed.emit(idx, total, f"{verb} '{mod_item.name}' ({idx}/{total})...")
+            try:
+                match action:
+                    case "install":
+                        ok, msg = self.client.install_mod(mod_item)
+                    case "update":
+                        ok, msg = self.client.update_mod(mod_item)
+                    case "uninstall":
+                        ok, msg = self.client.uninstall_mod(mod_item)
+                    case _:
+                        ok, msg = False, f"Unknown action '{action}'."
+            except Exception as e:
+                ok, msg = False, f"Operation failed: {e}"
+            results.append((mod_item.name, ok, msg))
+            if not ok:
+                failed_msgs.append(f"{mod_item.name}: {msg}")
+
+        succeeded: int = sum(1 for _, ok, _ in results if ok)
+        if not failed_msgs:
+            summary: str = f"Successfully installed/updated {succeeded} of {total} mod(s)."
+            self.batch_completed.emit(True, summary, results)
+        else:
+            summary = (
+                f"Completed {succeeded} of {total} mod(s).\n\nErrors:\n• "
+                + "\n• ".join(failed_msgs)
+            )
+            self.batch_completed.emit(False, summary, results)
 
 
 class AuthWorker(QThread):

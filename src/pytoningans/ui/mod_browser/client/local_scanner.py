@@ -10,6 +10,7 @@ from ....core.mod_manager import (
     get_available_mods_with_type,
     get_available_packs,
     get_pack_compatibility,
+    normalize_dependency_list,
     resolve_mod_path,
 )
 from ....utils import get_app_version
@@ -148,6 +149,10 @@ class LocalModScannerMixin(ModBrowserClientBase):
                         )
                     ),
                     tags=["local", "pack"] + getattr(pack.manifest, "tags", []),
+                    dependencies=list(getattr(pack.manifest, "dependencies", [])),
+                    optional_dependencies=list(
+                        getattr(pack.manifest, "optional_dependencies", [])
+                    ),
                     rating=10.0,
                     rating_count=0,
                     downloads=0,
@@ -181,14 +186,20 @@ class LocalModScannerMixin(ModBrowserClientBase):
             cfg_ver: int = CURRENT_CONFIG_VERSION
             author: str = "LocalCreator"
             tags: list[str] = ["local"]
+            deps: list[str] = []
+            opt_deps: list[str] = []
             config_file: Path = folder / "config.json"
             if config_file.exists():
                 try:
-                    config_data = _read_config_json(config_file)
+                    config_data: dict[str, Any] = _read_config_json(config_file)
                     ver, cfg_ver = _extract_mod_version_and_cfg(config_data)
                     author = str(config_data.get("author", author))
                     if isinstance(config_data.get("tags"), list):
                         tags = list(set(tags + config_data["tags"]))
+                    deps = normalize_dependency_list(config_data.get("dependencies"))
+                    opt_deps = normalize_dependency_list(
+                        config_data.get("optional_dependencies")
+                    )
                 except Exception:
                     pass
 
@@ -205,6 +216,8 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     github_username=author_gh,
                     description=f"Locally authored {entity_type} mod.",
                     tags=tags,
+                    dependencies=deps,
+                    optional_dependencies=opt_deps,
                     rating=10.0,
                     rating_count=0,
                     downloads=0,

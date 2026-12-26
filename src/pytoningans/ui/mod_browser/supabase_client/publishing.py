@@ -10,6 +10,15 @@ import urllib.request
 from .base import SupabaseBase
 
 
+def _with_migration_hint(err_body: str) -> str:
+    if "dependencies" in err_body or "optional_dependencies" in err_body:
+        return (
+            f"{err_body} (Hint: run supabase/migrations/002_mod_dependencies.sql "
+            "in the Supabase SQL Editor.)"
+        )
+    return err_body
+
+
 class SupabasePublishingMixin(SupabaseBase):
     """Database mutations for publishing, updating, and unpublishing mods."""
 
@@ -38,7 +47,7 @@ class SupabasePublishingMixin(SupabaseBase):
             with urllib.request.urlopen(req, timeout=10):
                 pass
         except urllib.error.HTTPError as e:
-            err_body: str = self._decode_http_error(e)
+            err_body: str = _with_migration_hint(self._decode_http_error(e))
             pprint(
                 f"[publish_new_mod] Failed to register mod (HTTP {e.code}): {err_body}"
             )
@@ -60,7 +69,7 @@ class SupabasePublishingMixin(SupabaseBase):
                 )
                 return True, "Successfully registered mod and release in cloud database."
         except urllib.error.HTTPError as e:
-            err_body = self._decode_http_error(e)
+            err_body = _with_migration_hint(self._decode_http_error(e))
             pprint(
                 f"[publish_new_mod] Mod registered, but release entry failed (HTTP {e.code}): {err_body}"
             )
@@ -95,7 +104,8 @@ class SupabasePublishingMixin(SupabaseBase):
             with urllib.request.urlopen(req, timeout=10):
                 pass
         except urllib.error.HTTPError as e:
-            return False, f"Failed to update mod entry: HTTP {e.code}"
+            err_body: str = _with_migration_hint(self._decode_http_error(e))
+            return False, f"Failed to update mod entry (HTTP {e.code}): {err_body}"
         except Exception as e:
             return False, f"Connection error: {e}"
 

@@ -7,6 +7,7 @@ outdated badges, update buttons, and one-click actions.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -25,6 +26,12 @@ from PySide6.QtWidgets import (
 )
 
 from pytoningans.core.constants import EntityType, VerificationStatus
+from pytoningans.core.mod_manager.dependencies import (
+    DependencyCheckItem,
+    DependencyStatus,
+    InstalledModVersion,
+    evaluate_dependencies,
+)
 from ...mod_browser.auth import AuthManager
 from ...theme import (
     IconLabel,
@@ -110,6 +117,7 @@ class ModCardWidget(QFrame):
     rate_requested = Signal(object)
     publish_requested = Signal(object)
     unpublish_requested = Signal(object)
+    dependency_clicked = Signal(str)
 
     def __init__(
         self,
@@ -118,11 +126,15 @@ class ModCardWidget(QFrame):
         *,
         online_mode: bool = False,
         mods_dir: Optional[Path] = None,
+        installed_versions: Optional[Mapping[str, InstalledModVersion]] = None,
     ) -> None:
         super().__init__(parent)
         self.mod_item: CommunityModItem = mod_item
         self.online_mode: bool = online_mode
         self.mods_dir: Optional[Path] = mods_dir
+        self._installed_versions: Mapping[str, InstalledModVersion] = (
+            installed_versions or {}
+        )
         self._thumb_worker: Optional[RemoteThumbnailWorker] = None
         self._contents_expanded: bool = False
         self._contents_toggle_btn: Optional[QPushButton] = None
@@ -283,6 +295,9 @@ class ModCardWidget(QFrame):
 
         if self.mod_item.tags:
             info_col.addLayout(self._build_tags_row())
+
+        if self.mod_item.dependencies or self.mod_item.optional_dependencies:
+            info_col.addLayout(self._build_dependencies_section())
 
         top_row.addLayout(info_col, stretch=1)
         layout.addLayout(top_row)
@@ -483,6 +498,100 @@ class ModCardWidget(QFrame):
             tags_layout.addWidget(chip)
         tags_layout.addStretch()
         return tags_layout
+
+    def _create_dependency_pill(
+        self, item: DependencyCheckItem, *, is_optional: bool
+    ) -> QPushButton:
+        if item.status == DependencyStatus.SATISFIED:
+            color_hex = "#10b981"
+            bg_rgba = "rgba(16, 185, 129, 0.16)"
+            icon = UiIcon.CHECK
+        elif is_optional:
+            color_hex = "#89b4fa" if item.status == DependencyStatus.MISSING else "#fbbf24"
+            bg_rgba = (
+                "rgba(137, 180, 250, 0.14)"
+                if item.status == DependencyStatus.MISSING
+                else "rgba(251, 191, 36, 0.16)"
+            )
+            icon = UiIcon.DOT
+        elif item.status == DependencyStatus.VERSION_MISMATCH:
+            color_hex = "#fb923c"
+            bg_rgba = "rgba(251, 146, 60, 0.16)"
+            icon = UiIcon.WARNING
+        elif item.status == DependencyStatus.DISABLED:
+            color_hex = "#fbbf24"
+            bg_rgba = "rgba(251, 191, 36, 0.16)"
+            icon = UiIcon.WARNING
+        else:
+            color_hex = "#f87171"
+            bg_rgba = "rgba(248, 113, 113, 0.16)"
+            icon = UiIcon.CROSS
+
+        pill = QPushButton(item.spec.formatted, self)
+        pill.setCursor(Qt.CursorShape.PointingHandCursor)
+        pill.setIcon(render_glyph_pixmap(icon, size=10, color=color_hex))
+        pill.setStyleSheet(
+            f"QPushButton {{ background-color: {bg_rgba}; color: {color_hex}; "
+            f"border: 1px solid {color_hex}; border-radius: 4px; "
+            "padding: 1px 6px; font-size: 10px; font-weight: bold; }"
+            f"QPushButton:hover {{ background-color: {color_hex}; color: #11111b; }}"
+        )
+        kind_text: str = "Optional" if is_optional else "Required"
+        pill.setToolTip(
+            f"{kind_text}: {item.spec.formatted}\n{item.reason}\n"
+            "Click to search for this mod in the catalog."
+        )
+        target_id: str = item.spec.mod_id or item.spec.raw
+        pill.clicked.connect(
+            lambda _checked=False, mid=target_id: self.dependency_clicked.emit(mid)
+        )
+        return pill
+
+    def _build_dependencies_section(self) -> QVBoxLayout:
+        sec_layout = QVBoxLayout()
+        sec_layout.setContentsMargins(0, 2, 0, 0)
+        sec_layout.setSpacing(4)
+
+        report = evaluate_dependencies(
+            self.mod_item.dependencies,
+            self.mod_item.optional_dependencies,
+            self._installed_versions,
+            check_enabled=True,
+        )
+        p: ThemePalette = get_active_palette()
+        max_cols: int = 3
+
+        for label_text, items, is_opt in (
+            ("Required:", report.required, False),
+            ("Optional:", report.optional, True),
+        ):
+            if not items:
+                continue
+            row_layout = QHBoxLayout()
+            row_layout.setContentsMargins(0, 0, 0, 0)
+            row_layout.setSpacing(6)
+
+            heading = QLabel(label_text, self)
+            heading.setStyleSheet(
+                f"color: {p.helper_text}; font-size: 10px; font-weight: bold;"
+            )
+            heading.setAlignment(
+                Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
+            )
+            row_layout.addWidget(heading)
+
+            grid = QGridLayout()
+            grid.setContentsMargins(0, 0, 0, 0)
+            grid.setHorizontalSpacing(5)
+            grid.setVerticalSpacing(4)
+            for idx, dep_item in enumerate(items):
+                pill = self._create_dependency_pill(dep_item, is_optional=is_opt)
+                grid.addWidget(pill, idx // max_cols, idx % max_cols)
+            row_layout.addLayout(grid)
+            row_layout.addStretch()
+            sec_layout.addLayout(row_layout)
+
+        return sec_layout
 
     def _add_pack_contents_section(self, parent_layout: QVBoxLayout) -> None:
         previews: list[PackSubModPreview] = resolve_pack_submod_previews(

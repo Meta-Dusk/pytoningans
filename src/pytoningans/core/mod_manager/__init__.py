@@ -66,6 +66,22 @@ from .transfer import (
     delete_mod_or_pack,
 )
 
+from .dependencies import (
+    DependencyCheckItem,
+    DependencyReport,
+    DependencyResolutionSnapshot,
+    DependencySpec,
+    DependencyStatus,
+    InstalledModVersion,
+    VersionConstraint,
+    evaluate_dependencies,
+    invalidate_dependency_cache,
+    normalize_dependency_list,
+    parse_dependency_spec,
+    parse_version_tuple,
+    resolve_dependency_states,
+)
+
 from .versioning import (
     ModCompatibility,
     PackCompatibility,
@@ -95,6 +111,21 @@ __all__ = [
     "normalize_frame_triggers",
     "normalize_hitbox_shape",
     "resolve_animation_name",
+
+    # Dependencies
+    "DependencyCheckItem",
+    "DependencyReport",
+    "DependencyResolutionSnapshot",
+    "DependencySpec",
+    "DependencyStatus",
+    "InstalledModVersion",
+    "VersionConstraint",
+    "evaluate_dependencies",
+    "invalidate_dependency_cache",
+    "normalize_dependency_list",
+    "parse_dependency_spec",
+    "parse_version_tuple",
+    "resolve_dependency_states",
     
     # Modpacks
     "LoadedPackScript",

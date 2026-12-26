@@ -34,6 +34,8 @@ class ModPackConfig:
     shared_script: str = "pack.py"
     tags: list[str] = field(default_factory=list)
     sub_mods: list[str] = field(default_factory=list)
+    dependencies: list[str] = field(default_factory=list)
+    optional_dependencies: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

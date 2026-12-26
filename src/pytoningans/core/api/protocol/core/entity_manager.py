@@ -32,3 +32,15 @@ class IEntityManager(Protocol):
     def remove_entity(self, entity: IBaseEntity) -> None:
         """Removes an entity or structure from all tracking and world scenes."""
         ...
+
+    def has_mod(self, spec: str) -> bool:
+        """
+        Returns True if the specified mod or modpack is installed, enabled,
+        and satisfies any PEP 440 version constraint in `spec` (e.g.
+        `'basketball_stuff>=1.0.0'`).
+        """
+        ...
+
+    def get_mod_version(self, mod_id: str) -> Optional[str]:
+        """Returns the installed version string for `mod_id`, or None if missing."""
+        ...

@@ -26,6 +26,8 @@ create table if not exists public.mods (
   github_username text,
   description text not null default '',
   tags text[] not null default '{}',
+  dependencies text[] not null default '{}',
+  optional_dependencies text[] not null default '{}',
   rating numeric(3, 1) not null default 10.0 check (
     rating >= 1.0
     and rating <= 10.0
@@ -68,6 +70,8 @@ create table if not exists public.mod_releases (
   size_bytes bigint not null default 0,
   config_version integer not null default 10,
   target_app_version text not null default '0.8.3',
+  dependencies text[] not null default '{}',
+  optional_dependencies text[] not null default '{}',
   created_at timestamp with time zone not null default now(),
   unique (mod_id, version)
 );

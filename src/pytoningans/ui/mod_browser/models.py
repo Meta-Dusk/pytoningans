@@ -10,6 +10,7 @@ from typing import Optional, Any
 
 from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.constants import EntityType, VerificationStatus
+from pytoningans.core.mod_manager.dependencies import normalize_dependency_list
 from pytoningans.core.roles import get_github_for_creator, is_developer_account
 from ...utils import get_app_version, _DEFAULT_APP_VERSION, formatted_size
 
@@ -41,6 +42,8 @@ class ModRelease:
     config_version: int = CURRENT_CONFIG_VERSION
     download_url: Optional[str] = None
     package_hash: Optional[str] = None
+    dependencies: tuple[str, ...] = ()
+    optional_dependencies: tuple[str, ...] = ()
     
     def to_dict_cloud(
         self, *, mod_id: str, size_bytes: int
@@ -55,6 +58,8 @@ class ModRelease:
             "size_bytes": size_bytes,
             "config_version": self.config_version,
             "target_app_version": self.target_app_version,
+            "dependencies": list(self.dependencies),
+            "optional_dependencies": list(self.optional_dependencies),
             "created_at": self.created_at,
         }
     
@@ -67,7 +72,9 @@ class ModRelease:
             "target_app_version": self.target_app_version,
             "config_version": self.config_version,
             "download_url": self.download_url,
-            "package_hash": self.package_hash
+            "package_hash": self.package_hash,
+            "dependencies": list(self.dependencies),
+            "optional_dependencies": list(self.optional_dependencies),
         }
     
     @classmethod
@@ -79,7 +86,11 @@ class ModRelease:
             target_app_version=data.get("target_app_version", _DEFAULT_APP_VERSION),
             config_version=data.get("config_version", CURRENT_CONFIG_VERSION),
             download_url=data.get("download_url"),
-            package_hash=data.get("package_hash")
+            package_hash=data.get("package_hash"),
+            dependencies=tuple(normalize_dependency_list(data.get("dependencies"))),
+            optional_dependencies=tuple(
+                normalize_dependency_list(data.get("optional_dependencies"))
+            ),
         )
 
 
@@ -96,6 +107,8 @@ class CommunityModItem:
     github_username: Optional[str] = None
     description: str
     tags: list[str] = field(default_factory=list)
+    dependencies: list[str] = field(default_factory=list)
+    optional_dependencies: list[str] = field(default_factory=list)
     rating: float = 10.0  # Rating score from 1.0 to 10.0
     rating_count: int = 0
     downloads: int = 0
@@ -231,6 +244,8 @@ class CommunityModItem:
             "github_username": self.github_username,
             "description": self.description,
             "tags": self.tags,
+            "dependencies": self.dependencies,
+            "optional_dependencies": self.optional_dependencies,
             "rating": self.rating,
             "rating_count": self.rating_count,
             "is_pack": self.is_pack,
@@ -263,6 +278,8 @@ class CommunityModItem:
             "github_username": self.github_username,
             "description": self.description,
             "tags": self.tags,
+            "dependencies": self.dependencies,
+            "optional_dependencies": self.optional_dependencies,
             "rating": self.rating,
             "rating_count": self.rating_count,
             "downloads": self.downloads,
@@ -287,7 +304,9 @@ class CommunityModItem:
                     "config_version": release.config_version,
                     "target_app_version": release.target_app_version,
                     "download_url": release.download_url,
-                    "package_hash": release.package_hash
+                    "package_hash": release.package_hash,
+                    "dependencies": list(release.dependencies),
+                    "optional_dependencies": list(release.optional_dependencies),
                 }
                 for release in self.releases
             ],
@@ -317,6 +336,10 @@ class CommunityModItem:
             github_username=data.get("github_username"),
             description=data.get("description", ""),
             tags=list(data.get("tags") or []),
+            dependencies=normalize_dependency_list(data.get("dependencies")),
+            optional_dependencies=normalize_dependency_list(
+                data.get("optional_dependencies")
+            ),
             rating=float(data.get("rating", 10.0)),
             rating_count=int(data.get("rating_count", 0)),
             downloads=int(data.get("downloads", 0)),

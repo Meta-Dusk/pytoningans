@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ....core.config_schema import CURRENT_CONFIG_VERSION
 from ....core.constants import VerificationStatus
+from ....core.mod_manager.dependencies import normalize_dependency_list
 from ....utils import get_app_version
 from ..auth import AuthManager
 from ..installer_service import (
@@ -61,6 +62,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str],
         package_hash: Optional[str],
         icon_url: Optional[str],
+        dependencies: list[str],
+        optional_dependencies: list[str],
         today: str,
     ) -> PublishResult:
         resolved_repo: Optional[str] = repo_url or existing_item.repo_url
@@ -74,6 +77,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             config_version=CURRENT_CONFIG_VERSION,
             download_url=resolved_pkg,
             package_hash=package_hash,
+            dependencies=tuple(dependencies),
+            optional_dependencies=tuple(optional_dependencies),
         )
 
         if self.cloud.is_configured:
@@ -89,6 +94,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                     if icon_url is not None
                     else existing_item.icon_url
                 ),
+                "dependencies": dependencies,
+                "optional_dependencies": optional_dependencies,
                 "config_version": CURRENT_CONFIG_VERSION,
                 "target_app_version": get_app_version(),
                 "verification_status": VerificationStatus.PENDING,
@@ -102,6 +109,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                 "download_url": resolved_pkg,
                 "package_hash": package_hash,
                 "size_bytes": eff_size,
+                "dependencies": dependencies,
+                "optional_dependencies": optional_dependencies,
                 "config_version": CURRENT_CONFIG_VERSION,
                 "target_app_version": get_app_version(),
             }
@@ -136,6 +145,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             existing_item.contained_entities = contained_entities
         if icon_url is not None:
             existing_item.icon_url = icon_url or None
+        existing_item.dependencies = list(dependencies)
+        existing_item.optional_dependencies = list(optional_dependencies)
 
         self._client()._save_cache()
         return PublishResult(
@@ -165,6 +176,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str],
         package_hash: Optional[str],
         icon_url: Optional[str],
+        dependencies: list[str],
+        optional_dependencies: list[str],
         today: str,
     ) -> PublishResult:
         current_user: Optional[UserProfile] = AuthManager.get().current_user
@@ -193,6 +206,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             config_version=CURRENT_CONFIG_VERSION,
             download_url=package_url,
             package_hash=package_hash,
+            dependencies=tuple(dependencies),
+            optional_dependencies=tuple(optional_dependencies),
         )
         new_item = CommunityModItem(
             id=mod_id,
@@ -205,6 +220,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             github_username=author_gh,
             description=description,
             tags=tags,
+            dependencies=list(dependencies),
+            optional_dependencies=list(optional_dependencies),
             rating=10.0,
             rating_count=0,
             downloads=0,
@@ -255,9 +272,13 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str] = None,
         package_hash: Optional[str] = None,
         icon_url: Optional[str] = None,
+        dependencies: Optional[list[str]] = None,
+        optional_dependencies: Optional[list[str]] = None,
     ) -> PublishResult:
         """Publishes a new GitHub-hosted listing or updates an existing one."""
         contained_list: list[str] = contained_entities or []
+        deps_list: list[str] = normalize_dependency_list(dependencies)
+        opt_deps_list: list[str] = normalize_dependency_list(optional_dependencies)
         today: str = time.strftime("%Y-%m-%d")
         existing_item: Optional[CommunityModItem] = self._client().get_mod_by_id(mod_id)
 
@@ -300,6 +321,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                 package_url=package_url,
                 package_hash=package_hash,
                 icon_url=icon_url,
+                dependencies=deps_list,
+                optional_dependencies=opt_deps_list,
                 today=today,
             )
 
@@ -319,6 +342,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             package_url=package_url,
             package_hash=package_hash,
             icon_url=icon_url,
+            dependencies=deps_list,
+            optional_dependencies=opt_deps_list,
             today=today,
         )
 

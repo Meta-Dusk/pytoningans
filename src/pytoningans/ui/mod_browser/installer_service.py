@@ -158,7 +158,7 @@ def install_catalog_item(
         target_dir.mkdir(parents=True, exist_ok=True)
 
         if item.is_pack:
-            manifest_data = {
+            manifest_data: dict[str, Any] = {
                 "id": item.id,
                 "name": item.name,
                 "version": item.version,
@@ -171,6 +171,12 @@ def install_catalog_item(
                     for e in item.contained_entities
                 ],
             }
+            if item.dependencies:
+                manifest_data["dependencies"] = list(item.dependencies)
+            if item.optional_dependencies:
+                manifest_data["optional_dependencies"] = list(
+                    item.optional_dependencies
+                )
             (target_dir / "pack.json").write_text(
                 json.dumps(manifest_data, indent=2), encoding="utf-8"
             )
@@ -213,6 +219,12 @@ def install_catalog_item(
                     "tags": item.tags,
                 },
             }
+            if item.dependencies:
+                config_data["dependencies"] = list(item.dependencies)
+            if item.optional_dependencies:
+                config_data["optional_dependencies"] = list(
+                    item.optional_dependencies
+                )
             (target_dir / "config.json").write_text(
                 json.dumps(config_data, indent=2), encoding="utf-8"
             )

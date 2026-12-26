@@ -61,6 +61,15 @@ class ModPreviewCard(QFrame):
         self.warning_lbl.hide()
         prev_layout.addWidget(self.warning_lbl)
 
+        self.dep_warning_lbl = IconLabel(
+            "", icon_name=UiIcon.WARNING, icon_size=13, icon_color="#f87171"
+        )
+        self.dep_warning_lbl.setMinimumWidth(0)
+        self.dep_warning_lbl.setWordWrap(True)
+        self.dep_warning_lbl.set_text_style("color: #f87171;")
+        self.dep_warning_lbl.hide()
+        prev_layout.addWidget(self.dep_warning_lbl)
+
         self.detail_lbl = QLabel("")
         self.detail_lbl.setMinimumWidth(0)
         self.detail_lbl.setObjectName("HelperText")
@@ -85,6 +94,15 @@ class ModPreviewCard(QFrame):
         self.warning_lbl.show()
         self.updateGeometry()
 
+    def _set_dep_warning(self, message: str) -> None:
+        if not message:
+            self.dep_warning_lbl.hide()
+            self.updateGeometry()
+            return
+        self.dep_warning_lbl.setText(message)
+        self.dep_warning_lbl.show()
+        self.updateGeometry()
+
     def _set_details(self, lines: list[str]) -> None:
         if not lines:
             self.detail_lbl.hide()
@@ -100,6 +118,7 @@ class ModPreviewCard(QFrame):
         self.name_lbl.setText("No selection")
         self.meta_lbl.setText("")
         self._set_warning("")
+        self._set_dep_warning("")
         self._set_details([])
 
     def show_folder(self, folder: CatalogFolderInfo) -> None:
@@ -123,9 +142,20 @@ class ModPreviewCard(QFrame):
         self.meta_lbl.setText(" • ".join(meta_parts))
 
         self._set_warning(folder.outdated_reason if folder.is_outdated else "")
+        self._set_dep_warning(
+            f"Disabled (missing dependency): {folder.dependency_error}"
+            if folder.disabled_by_dependency and folder.dependency_error
+            else ""
+        )
         details: list[str] = []
-        if folder.is_disabled:
+        if folder.disabled_by_dependency:
+            details.append("Status: Auto-disabled until required dependencies are enabled")
+        elif folder.is_disabled:
             details.append("Status: Disabled (excluded on startup)")
+        if folder.dependencies:
+            details.append("Requires: " + ", ".join(folder.dependencies))
+        if folder.optional_dependencies:
+            details.append("Optional: " + ", ".join(folder.optional_dependencies))
         if not folder.is_standalone and folder.folder_path is not None:
             script_name: str = get_pack_script_path(folder.folder_path).name
             details.append(
@@ -154,11 +184,22 @@ class ModPreviewCard(QFrame):
         self.meta_lbl.setText(f"{pack_label} {entry.entity_type.capitalize()} • {ver_label}")
 
         self._set_warning(entry.outdated_reason if entry.is_outdated else "")
+        self._set_dep_warning(
+            f"Disabled (missing dependency): {entry.dependency_error}"
+            if entry.disabled_by_dependency and entry.dependency_error
+            else ""
+        )
         details: list[str] = []
-        if entry.disabled_by_pack:
+        if entry.disabled_by_dependency:
+            details.append("Status: Auto-disabled until required dependencies are enabled")
+        elif entry.disabled_by_pack:
             details.append("Status: Disabled (parent modpack is disabled)")
         elif entry.is_disabled:
             details.append("Status: Disabled")
+        if entry.dependencies:
+            details.append("Requires: " + ", ".join(entry.dependencies))
+        if entry.optional_dependencies:
+            details.append("Optional: " + ", ".join(entry.optional_dependencies))
         if entry.tags:
             details.append("Tags: " + ", ".join(entry.tags[:8]))
         self._set_details(details)

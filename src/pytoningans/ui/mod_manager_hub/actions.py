@@ -187,7 +187,17 @@ def _toggle_pack_enabled(hub: ModManagerHub, folder: CatalogFolderInfo) -> None:
     if folder.pack_id is None:
         return
     settings_mgr = SettingsManager.get()
-    new_disabled: bool = not folder.is_disabled
+    user_disabled: bool = settings_mgr.is_pack_disabled(folder.pack_id)
+    if folder.disabled_by_dependency and not user_disabled:
+        QMessageBox.warning(
+            hub,
+            "Required Dependency Missing",
+            f"'{folder.name}' is automatically disabled because a required dependency "
+            f"is missing, mismatched, or disabled:\n\n{folder.dependency_error}\n\n"
+            "It will re-enable automatically once the dependency is detected and enabled.",
+        )
+        return
+    new_disabled: bool = not user_disabled
     changed: bool = settings_mgr.set_pack_disabled(folder.pack_id, new_disabled)
     if not changed:
         return
@@ -217,6 +227,16 @@ def toggle_selected_enabled(hub: ModManagerHub) -> None:
         return
 
     settings_mgr = SettingsManager.get()
+    user_disabled: bool = settings_mgr.is_mod_disabled(entry.mod_id)
+    if entry.disabled_by_dependency and not user_disabled and not entry.disabled_by_pack:
+        QMessageBox.warning(
+            hub,
+            "Required Dependency Missing",
+            f"'{entry.display_name}' is automatically disabled because a required dependency "
+            f"is missing, mismatched, or disabled:\n\n{entry.dependency_error}\n\n"
+            "It will re-enable automatically once the dependency is detected and enabled.",
+        )
+        return
     if entry.disabled_by_pack and entry.pack_id:
         pack_label: str = entry.pack_name or entry.pack_id
         reply: QMessageBox.StandardButton = QMessageBox.question(

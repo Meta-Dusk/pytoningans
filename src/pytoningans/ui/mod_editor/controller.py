@@ -1,3 +1,4 @@
+import json
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -6,7 +7,12 @@ from typing import Any, Optional
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QPainter, QPixmap
 
-from ...core.mod_manager import ModManager, resolve_mod_path
+from ...core.mod_manager import (
+    ModManager,
+    ModPackRegistry,
+    normalize_dependency_list,
+    resolve_mod_path,
+)
 from ...core.constants import AnimationMeta
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -33,6 +39,8 @@ class ModEditorController:
     """Handles data bridging between the UI and the ModManager."""
     def __init__(self, mod_manager: ModManager) -> None:
         self.manager: ModManager = mod_manager
+        self._pack_dependencies: list[str] = []
+        self._pack_optional_dependencies: list[str] = []
 
     def get_mod_list(self) -> dict[str, tuple[str, str]]:
         """
@@ -42,10 +50,56 @@ class ModEditorController:
         return self.manager.get_available_mods_with_type()
 
     def load_mod(self, folder: str) -> bool:
-        return self.manager.load_mod(folder)
+        loaded: bool = self.manager.load_mod(folder)
+        self._pack_dependencies = []
+        self._pack_optional_dependencies = []
+        if loaded and self.manager.pack_id:
+            pack_dir: Path = (
+                self.manager.pack.folder_path
+                if self.manager.pack is not None
+                else (self.manager.mods_dir / self.manager.pack_id)
+            )
+            pack_json: Path = pack_dir / "pack.json"
+            if pack_json.is_file():
+                try:
+                    p_data: Any = json.loads(pack_json.read_text(encoding="utf-8"))
+                    if isinstance(p_data, dict):
+                        self._pack_dependencies = normalize_dependency_list(
+                            p_data.get("dependencies")
+                        )
+                        self._pack_optional_dependencies = normalize_dependency_list(
+                            p_data.get("optional_dependencies")
+                        )
+                except Exception:
+                    pass
+        return loaded
 
     def save_mod(self, folder: str) -> None:
         self.manager.save_mod_config(folder, self.manager.current_mod_name)
+        if self.manager.pack_id:
+            pack_dir: Path = (
+                self.manager.pack.folder_path
+                if self.manager.pack is not None
+                else (self.manager.mods_dir / self.manager.pack_id)
+            )
+            pack_json: Path = pack_dir / "pack.json"
+            if pack_json.is_file():
+                try:
+                    p_data: Any = json.loads(pack_json.read_text(encoding="utf-8"))
+                    if isinstance(p_data, dict):
+                        p_data["dependencies"] = normalize_dependency_list(
+                            self._pack_dependencies
+                        )
+                        p_data["optional_dependencies"] = normalize_dependency_list(
+                            self._pack_optional_dependencies
+                        )
+                        pack_json.write_text(
+                            json.dumps(p_data, indent=4), encoding="utf-8"
+                        )
+                        ModPackRegistry.clear()
+                except Exception as e:
+                    print(f"[ModEditorController] Failed to save pack dependencies: {e}")
+        self.manager.invalidate_mod_list_cache()
 
     def get_global_grid(self) -> tuple[int, int]:
         return self.manager.global_columns, self.manager.global_rows
@@ -374,6 +428,33 @@ class ModEditorController:
 
     def set_tags(self, tags: list[str]) -> None:
         self.manager.tags = list(tags)
+
+    def has_parent_pack(self) -> bool:
+        return bool(self.manager.pack_id)
+
+    def get_dependencies(self) -> list[str]:
+        return list(self.manager.dependencies)
+
+    def set_dependencies(self, deps: list[str]) -> None:
+        self.manager.dependencies = normalize_dependency_list(deps)
+
+    def get_optional_dependencies(self) -> list[str]:
+        return list(self.manager.optional_dependencies)
+
+    def set_optional_dependencies(self, deps: list[str]) -> None:
+        self.manager.optional_dependencies = normalize_dependency_list(deps)
+
+    def get_pack_dependencies(self) -> list[str]:
+        return list(self._pack_dependencies)
+
+    def set_pack_dependencies(self, deps: list[str]) -> None:
+        self._pack_dependencies = normalize_dependency_list(deps)
+
+    def get_pack_optional_dependencies(self) -> list[str]:
+        return list(self._pack_optional_dependencies)
+
+    def set_pack_optional_dependencies(self, deps: list[str]) -> None:
+        self._pack_optional_dependencies = normalize_dependency_list(deps)
     
     def replace_sprite_sheet(
         self, mod_folder: str, new_image_path: str

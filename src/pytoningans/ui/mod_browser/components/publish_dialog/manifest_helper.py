@@ -10,6 +10,7 @@ from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.constants import EntityType
 from pytoningans.core.mod_manager import (
     ModPackRegistry,
+    normalize_dependency_list,
     resolve_mod_path,
     scan_pack_sub_mods,
 )
@@ -24,6 +25,8 @@ class LocalModPublishInfo:
     name: str
     entity_type: str
     contained_entities: tuple[str, ...] = ()
+    dependencies: tuple[str, ...] = ()
+    optional_dependencies: tuple[str, ...] = ()
 
 
 def resolve_publish_target_dir(mods_dir: Path, target_id: str) -> Optional[Path]:
@@ -51,9 +54,15 @@ def inspect_local_mod_for_publish(target_dir: Path) -> LocalModPublishInfo:
 
     if is_pack:
         pack_json: Path = target_dir / "pack.json"
+        pack_deps: tuple[str, ...] = ()
+        pack_opt_deps: tuple[str, ...] = ()
         try:
             pack_data: dict[str, Any] = _read_json_dict(pack_json)
             entity_name = str(pack_data.get("name", entity_name))
+            pack_deps = tuple(normalize_dependency_list(pack_data.get("dependencies")))
+            pack_opt_deps = tuple(
+                normalize_dependency_list(pack_data.get("optional_dependencies"))
+            )
         except Exception as e:
             print(f"[PublishModDialog] Error reading pack.json: {e}")
 
@@ -77,14 +86,22 @@ def inspect_local_mod_for_publish(target_dir: Path) -> LocalModPublishInfo:
             name=entity_name,
             entity_type=entity_type,
             contained_entities=tuple(contained),
+            dependencies=pack_deps,
+            optional_dependencies=pack_opt_deps,
         )
 
     cfg_path: Path = target_dir / "config.json"
+    mod_deps: tuple[str, ...] = ()
+    mod_opt_deps: tuple[str, ...] = ()
     if cfg_path.is_file():
         try:
-            c_data = _read_json_dict(cfg_path)
+            c_data: dict[str, Any] = _read_json_dict(cfg_path)
             entity_name = str(c_data.get("name", entity_name))
             entity_type = str(c_data.get("entity_type", EntityType.ENTITY))
+            mod_deps = tuple(normalize_dependency_list(c_data.get("dependencies")))
+            mod_opt_deps = tuple(
+                normalize_dependency_list(c_data.get("optional_dependencies"))
+            )
         except Exception:
             pass
 
@@ -93,6 +110,8 @@ def inspect_local_mod_for_publish(target_dir: Path) -> LocalModPublishInfo:
         is_pack=False,
         name=entity_name,
         entity_type=entity_type,
+        dependencies=mod_deps,
+        optional_dependencies=mod_opt_deps,
     )
 
 

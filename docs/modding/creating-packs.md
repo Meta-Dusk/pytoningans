@@ -66,6 +66,8 @@ Below is an example:
   "description": "A delightful bundle containing Hatsune Miku, Rin, and Len!",
   "shared_script": "pack.py",
   "tags": [],
+  "dependencies": ["basketball_stuff>=1.0.0"],
+  "optional_dependencies": ["festivities~=1.0"],
   "sub_mods": [
     "hatsune_miku",
     "kagamine_rin",
@@ -73,6 +75,19 @@ Below is an example:
   ]
 }
 ```
+
+### Required & Optional Dependencies
+
+Both `pack.json` and standalone `config.json` support PEP 440-style version specifiers in
+`dependencies` (required) and `optional_dependencies` (optional):
+
+* Supported operators: `==`, `!=`, `>=`, `<=`, `>`, `<`, `~=`, comma-separated ranges
+  (e.g. `"my_pack>=1.0.0, <2.0.0"`), and wildcards (`"core_lib==1.2.*"`).
+* Namespaced sub-mod IDs are also supported (e.g. `"my_pack:entities/hero>=1.0.0"`).
+* If a **required** dependency is missing, mismatched, or disabled, the mod or modpack is
+  automatically disabled (its `pack.py` is not executed) until the dependency is detected
+  and enabled.
+* Configure dependencies visually in **Mod Editor → General → Dependencies**.
 
 !!! note "Derived Compatibility"
     A modpack's effective compatibility is derived from its sub-mods — if every sub-mod is up to

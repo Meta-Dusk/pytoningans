@@ -46,7 +46,6 @@ None for now.
 
 ## Main Features
 
-- [P2] Add a way for checking optional dependencies (such as if a modpack uses another modpack's capabilities, but is not required). Also include required dependencies check, for mods/modpacks that require other mods. Make sure to also show this in the Mod Browser (visually).
 - [P4] Update the basketball modpack, to support adding its own custom behavior (so that the scripts regarding letting entities play basketball, aren't required to be implemented separately). This could also mean that the modpack capabilities must be updated, to support custom behavior integrations for other mods, by handling these interaction in the modpack itself, and just providing an interface for other modders to use if they want to add compatibility.
 - [P4] Try making a way to make a collection of mods/modpacks, which will serve as a generic collection, that serves as an experience (similar to how Minecraft does it, with their modpacks, but since that term is different in this app, it'll be called as a "mod collection" instead).
 

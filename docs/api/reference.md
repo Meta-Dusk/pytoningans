@@ -16,6 +16,16 @@ cleanly in any editor or IDE when you open `Documents/PyToNingans/mods` as a wor
 - `api.tags`: `TagContext` dataclass for documenting custom modpack tags in the Mod Editor.
 - `api.ui`: Qt-free protocols for floating mod windows, screen-anchored HUD overlays, and **Mod Settings** panels.
 
+## Checking Optional Dependencies at Runtime
+
+Scripts can inspect installed, enabled mods and packs via `IEntityManager`:
+
+```python
+if self.entity_manager.has_mod("festivities>=1.0.0"):
+    ver = self.entity_manager.get_mod_version("festivities")
+    print(f"Festivities integration enabled (v{ver})")
+```
+
 ## Auto-Generated Workspace Helpers
 
 - **`mods/mods.py`**: Auto-generated `StandaloneMods` and per-modpack `StrEnum` classes for type-safe

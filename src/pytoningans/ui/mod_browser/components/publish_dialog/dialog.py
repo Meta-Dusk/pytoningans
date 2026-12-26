@@ -444,6 +444,16 @@ class PublishModDialog(QDialog):
             package_url=verified_repo.download_url if verified_repo is not None else None,
             package_hash=verified_repo.package_hash if verified_repo is not None else None,
             icon_url=icon_url or None,
+            dependencies=list(
+                verified_repo.dependencies
+                if verified_repo is not None and verified_repo.dependencies
+                else info.dependencies
+            ),
+            optional_dependencies=list(
+                verified_repo.optional_dependencies
+                if verified_repo is not None and verified_repo.optional_dependencies
+                else info.optional_dependencies
+            ),
         )
         if not pub_res.success:
             QMessageBox.warning(self, "Publication Failed", pub_res.message)
