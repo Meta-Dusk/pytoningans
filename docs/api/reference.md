@@ -16,15 +16,21 @@ cleanly in any editor or IDE when you open `Documents/PyToNingans/mods` as a wor
 - `api.tags`: `TagContext` dataclass for documenting custom modpack tags in the Mod Editor.
 - `api.ui`: Qt-free protocols for floating mod windows, screen-anchored HUD overlays, and **Mod Settings** panels.
 
-## Checking Optional Dependencies at Runtime
+## Checking Optional Dependencies & Cross-Modpack APIs at Runtime
 
-Scripts can inspect installed, enabled mods and packs via `IEntityManager`:
+Scripts can inspect installed, enabled mods and packs via `IEntityManager`,
+and integrate with loaded modpacks without duplicating their behavior code:
 
 ```python
-if self.entity_manager.has_mod("festivities>=1.0.0"):
-    ver = self.entity_manager.get_mod_version("festivities")
-    print(f"Festivities integration enabled (v{ver})")
+if self.entity_manager.has_mod("basketball_stuff>=1.1.0"):
+    bball_api = self.entity_manager.get_mod_api("basketball_stuff")
+    if bball_api is not None:
+        bball_api.configure_player(entity, team_side="left")
 ```
+
+Modpacks can also implement `get_entity_integrations(entity)` and `get_public_api()`
+on `BaseModPack`. Attached behaviors are composed automatically alongside an entity's
+primary `behavior.py` via `IBaseEntity.attach_behavior()` / `detach_behavior()`.
 
 ## Auto-Generated Workspace Helpers
 

@@ -44,3 +44,14 @@ class IEntityManager(Protocol):
     def get_mod_version(self, mod_id: str) -> Optional[str]:
         """Returns the installed version string for `mod_id`, or None if missing."""
         ...
+
+    def get_mod_api(self, pack_id: str) -> Optional[Any]:
+        """
+        Returns the public integration API exposed by a loaded modpack's
+        `get_public_api()` hook, or None if the pack is not loaded or exposes none.
+        """
+        ...
+
+    def get_loaded_pack_ids(self) -> list[str]:
+        """Returns the sorted list of currently loaded modpack IDs."""
+        ...

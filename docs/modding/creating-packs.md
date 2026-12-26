@@ -133,6 +133,14 @@ class PackController(BaseModPack):
         ui.add_label("Vocaloid Crew", bold=True)
         ui.add_button("Sing Duet", on_click=self._trigger_duet_routine)
 
+    def get_entity_integrations(self, entity: IBaseEntity) -> list[BaseBehavior]:
+        """Optionally attaches behavior hooks to any spawning entity in the world."""
+        return []
+
+    def get_public_api(self) -> Optional[Any]:
+        """Optionally exposes an API object via `entity_manager.get_mod_api(pack_id)`."""
+        return None
+
     def get_tag_contexts(self) -> list[TagContext]:
         """Documents custom tags used by this modpack inside the Mod Editor."""
         return [

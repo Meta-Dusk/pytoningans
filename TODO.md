@@ -46,7 +46,7 @@ None for now.
 
 ## Main Features
 
-- [P4] Update the basketball modpack, to support adding its own custom behavior (so that the scripts regarding letting entities play basketball, aren't required to be implemented separately). This could also mean that the modpack capabilities must be updated, to support custom behavior integrations for other mods, by handling these interaction in the modpack itself, and just providing an interface for other modders to use if they want to add compatibility.
+- [P2] Add a way to let modders to a "force upgrade" for a mod/pack. This will just do the same action as opening a mod, then saving to make an update to its configs.
 - [P4] Try making a way to make a collection of mods/modpacks, which will serve as a generic collection, that serves as an experience (similar to how Minecraft does it, with their modpacks, but since that term is different in this app, it'll be called as a "mod collection" instead).
 
 ## Mod Editor Improvements

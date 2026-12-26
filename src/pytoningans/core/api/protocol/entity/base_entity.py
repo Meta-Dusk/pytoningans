@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional, Protocol, runtime_che
 from ...types import IGraphicsItem
 
 if TYPE_CHECKING:
+    from ...behaviors import BaseBehavior
     from ...components import IComponent
     from ...modpack import BaseModPack
     from ..core import IWorld, IModInfo
@@ -83,6 +84,17 @@ class IBaseEntity(IGraphicsItem, Protocol):
         self, trigger: str, callback: Optional[Callable[..., Any]] = None
     ) -> None:
         """Removes a bound callback (or all callbacks) for the named animation trigger."""
+        ...
+
+    def attach_behavior(self, behavior: BaseBehavior) -> bool:
+        """
+        Attaches an additional `BaseBehavior` integration onto this entity,
+        item, or structure alongside its primary `behavior.py`.
+        """
+        ...
+
+    def detach_behavior(self, behavior: BaseBehavior) -> bool:
+        """Detaches a previously attached `BaseBehavior` integration."""
         ...
 
     def position(self) -> Pos2D:

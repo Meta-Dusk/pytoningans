@@ -27,7 +27,7 @@ from .script_imports import (
 if TYPE_CHECKING:
     from ..entity import BaseEntity
     from ..entity_manager import EntityManager
-    from ..api import BaseModPack, PackMenuAction, IBaseEntity, IEntityManager
+    from ..api import BaseBehavior, BaseModPack, PackMenuAction, IBaseEntity, IEntityManager
 
 
 class ModPack:
@@ -105,6 +105,41 @@ class ModPack:
             except Exception as e:
                 print(f"Error in {self.id} get_context_menu_actions: {e}")
         return []
+
+    def get_entity_integrations(self, entity: BaseEntity) -> list[BaseBehavior]:
+        """Collects cross-modpack `BaseBehavior` integrations for a spawning object."""
+        if self.controller is None:
+            return []
+        if (
+            self.controller.entity_manager is None and
+            ModPackRegistry._entity_manager is not None
+        ):
+            self.controller.entity_manager = cast(
+                "IEntityManager", ModPackRegistry._entity_manager
+            )
+        try:
+            result = self.controller.get_entity_integrations(cast("IBaseEntity", entity))
+            return list(result) if result else []
+        except Exception as e:
+            print(f"Error in {self.id} get_entity_integrations: {e}")
+            return []
+
+    def get_public_api(self) -> Optional[Any]:
+        """Returns this pack controller's public integration API object, if any."""
+        if self.controller is None:
+            return None
+        if (
+            self.controller.entity_manager is None and
+            ModPackRegistry._entity_manager is not None
+        ):
+            self.controller.entity_manager = cast(
+                "IEntityManager", ModPackRegistry._entity_manager
+            )
+        try:
+            return self.controller.get_public_api()
+        except Exception as e:
+            print(f"Error in {self.id} get_public_api: {e}")
+            return None
 
 
 def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:

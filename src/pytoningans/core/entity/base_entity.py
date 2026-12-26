@@ -203,6 +203,35 @@ class BaseEntity(
         except Exception as e:
             print(f"Custom Behavior {hook_name} Error: {e}")
 
+    def attach_behavior(self, behavior: BaseBehavior) -> bool:
+        """
+        Attaches an additional `BaseBehavior` integration onto this object,
+        composing it after the primary `behavior.py` hook instance.
+        """
+        if self.mod_manager is None:
+            return False
+        from .composite_behavior import attach_behavior_to
+
+        updated, attached = attach_behavior_to(
+            self.mod_manager.custom_behavior, behavior, self.entity_type
+        )
+        if attached:
+            self.mod_manager.custom_behavior = updated
+        return attached
+
+    def detach_behavior(self, behavior: BaseBehavior) -> bool:
+        """Detaches a previously attached `BaseBehavior` integration."""
+        if self.mod_manager is None:
+            return False
+        from .composite_behavior import detach_behavior_from
+
+        updated, removed = detach_behavior_from(
+            self.mod_manager.custom_behavior, behavior
+        )
+        if removed:
+            self.mod_manager.custom_behavior = updated
+        return removed
+
     def _on_land(self) -> None:
         self._dispatch_behavior_hook("on_land")
 
