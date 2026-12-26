@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections import OrderedDict
 from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QRect
 
@@ -17,6 +18,54 @@ if TYPE_CHECKING:
 
 class AnimatedParticle(Particle):
     """Lightweight particle subclass handling sprite sheet playback without entity FSM overhead."""
+
+    _FRAME_CACHE: OrderedDict[tuple[int, int, int, int], tuple[QPixmap, ...]] = (
+        OrderedDict()
+    )
+    _MAX_FRAME_CACHE_SIZE: int = 128
+
+    @classmethod
+    def clear_frame_cache(cls) -> None:
+        """Clears cached sliced animation frame tuples."""
+        cls._FRAME_CACHE.clear()
+
+    @classmethod
+    def _slice_frames(
+        cls,
+        sprite_sheet: QPixmap,
+        frame_width: int,
+        frame_height: int,
+        frame_count: int,
+    ) -> tuple[QPixmap, ...]:
+        cache_key: tuple[int, int, int, int] = (
+            sprite_sheet.cacheKey(),
+            frame_width,
+            frame_height,
+            frame_count,
+        )
+        cached = cls._FRAME_CACHE.get(cache_key)
+        if cached is not None:
+            cls._FRAME_CACHE.move_to_end(cache_key)
+            return cached
+
+        frames: list[QPixmap] = []
+        cols: int = max(1, sprite_sheet.width() // frame_width)
+        for i in range(frame_count):
+            col: int = i % cols
+            row: int = i // cols
+            frame_rect = QRect(
+                col * frame_width,
+                row * frame_height,
+                frame_width,
+                frame_height,
+            )
+            frames.append(sprite_sheet.copy(frame_rect))
+
+        result: tuple[QPixmap, ...] = tuple(frames)
+        cls._FRAME_CACHE[cache_key] = result
+        while len(cls._FRAME_CACHE) > cls._MAX_FRAME_CACHE_SIZE:
+            cls._FRAME_CACHE.popitem(last=False)
+        return result
 
     def __init__(
         self,
@@ -38,18 +87,12 @@ class AnimatedParticle(Particle):
         self.fps: float = fps
         self.loop: bool = loop
 
-        self.frames: list[QPixmap] = []
-        cols: int = max(1, sprite_sheet.width() // self.frame_width)
-        for i in range(self.frame_count):
-            col: int = i % cols
-            row: int = i // cols
-            frame_rect = QRect(
-                col * self.frame_width,
-                row * self.frame_height,
-                self.frame_width,
-                self.frame_height,
-            )
-            self.frames.append(sprite_sheet.copy(frame_rect))
+        self.frames: tuple[QPixmap, ...] = self._slice_frames(
+            sprite_sheet,
+            self.frame_width,
+            self.frame_height,
+            self.frame_count,
+        )
 
         initial_pixmap: QPixmap = self.frames[0] if self.frames else sprite_sheet
 

@@ -1,4 +1,4 @@
-import re, shutil, subprocess, sys, time
+import os, re, shutil, subprocess, sys, time
 from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
@@ -12,8 +12,26 @@ ROOT_DIR: Path = Path(__file__).resolve().parent.parent.parent
 SPEC_FILE: Path = ROOT_DIR / "pysidedeploy.spec"
 INSTALLER_SCRIPT: Path = ROOT_DIR / "installer" / "installer.iss"
 
-# Locates Inno Setup Compiler
-ISCC_PATH: str = shutil.which("iscc") or r"F:\Program Files (x86)\Inno Setup 7\ISCC.exe"
+
+def resolve_iscc_path() -> Optional[Path]:
+    """Locates Inno Setup Compiler from env, PATH, or standard Windows locations."""
+    env_override: str = os.environ.get("ISCC_PATH", "").strip()
+    if env_override and Path(env_override).is_file():
+        return Path(env_override)
+
+    which_iscc: Optional[str] = shutil.which("iscc")
+    if which_iscc:
+        return Path(which_iscc)
+
+    candidates: tuple[Path, ...] = (
+        Path(r"C:\Program Files (x86)\Inno Setup 7\ISCC.exe"),
+        Path(r"C:\Program Files (x86)\Inno Setup 6\ISCC.exe"),
+        Path(r"F:\Program Files (x86)\Inno Setup 7\ISCC.exe"),
+    )
+    for candidate in candidates:
+        if candidate.is_file():
+            return candidate
+    return None
 
 
 def format_duration(seconds: float) -> str:
@@ -101,28 +119,66 @@ def clean_build_artifacts() -> None:
         Log.info("No previous build artifacts to clean.")
 
 
-def set_console_mode(mode: str) -> None:
-    if not SPEC_FILE.is_file():
-        Log.error(f"Spec file not found at {SPEC_FILE}.")
+def prepare_deploy_spec(mode: str, spec_path: Optional[Path] = None) -> None:
+    """Updates `pysidedeploy.spec` paths, console mode, and optional cloud config."""
+    target_spec: Path = spec_path or SPEC_FILE
+    if not target_spec.is_file():
+        Log.error(f"Spec file not found at {target_spec}.")
         sys.exit(1)
 
-    content: str = SPEC_FILE.read_text(encoding="utf-8")
-    content = re.sub(r"\s*--windows-console-mode=(disable|force|attach|hide)", "", content)
+    content: str = target_spec.read_text(encoding="utf-8")
 
-    console_mode: str = "disable" if mode == "release" else "force"
+    # Normalize machine-specific paths so local and CI runners build cleanly
+    exec_dir: str = str(ROOT_DIR / "build")
+    icon_path: str = str(ROOT_DIR / "assets" / "icon.ico")
+    python_path: str = str(Path(sys.executable))
     content = re.sub(
-        r"^(extra_args\s*=.*)$",
-        rf"\g<1> --windows-console-mode={console_mode}",
+        r"^exec_directory\s*=.*$",
+        lambda _: f"exec_directory = {exec_dir}",
         content,
         flags=re.MULTILINE,
     )
-    SPEC_FILE.write_text(content, encoding="utf-8")
+    content = re.sub(
+        r"^icon\s*=.*$",
+        lambda _: f"icon = {icon_path}",
+        content,
+        flags=re.MULTILINE,
+    )
+    content = re.sub(
+        r"^python_path\s*=.*$",
+        lambda _: f"python_path = {python_path}",
+        content,
+        flags=re.MULTILINE,
+    )
+
+    # Toggle console mode and optional cloud_config.json bundling
+    content = re.sub(
+        r"\s*--windows-console-mode=(disable|force|attach|hide)", "", content
+    )
+    content = re.sub(
+        r"\s*--include-data-files=cloud_config\.json=cloud_config\.json", "", content
+    )
+
+    extra_tokens: list[str] = []
+    if (ROOT_DIR / "cloud_config.json").is_file():
+        extra_tokens.append("--include-data-files=cloud_config.json=cloud_config.json")
+    console_mode: str = "disable" if mode == "release" else "force"
+    extra_tokens.append(f"--windows-console-mode={console_mode}")
+    suffix_str: str = " ".join(extra_tokens)
+
+    content = re.sub(
+        r"^(extra_args\s*=.*)$",
+        lambda m: f"{m.group(1)} {suffix_str}",
+        content,
+        flags=re.MULTILINE,
+    )
+    target_spec.write_text(content, encoding="utf-8")
     PrintBadge.info()
-    print(f"Set --windows-console-mode={console_mode}")
+    print(f"Prepared deploy spec (--windows-console-mode={console_mode})")
 
 
 def run_deploy(mode: str) -> None:
-    set_console_mode(mode)
+    prepare_deploy_spec(mode)
     result: subprocess.CompletedProcess[bytes] = subprocess.run(
         ["pyside6-deploy", "-c", "pysidedeploy.spec"], cwd=ROOT_DIR
     )
@@ -142,11 +198,12 @@ def run_deploy(mode: str) -> None:
 
 
 def run_inno_setup(suffix: str) -> None:
-    if not Path(ISCC_PATH).exists():
-        Log.error(f"Inno Setup Compiler not found at {ISCC_PATH}.")
+    iscc_path: Optional[Path] = resolve_iscc_path()
+    if iscc_path is None:
+        Log.error("Inno Setup Compiler (ISCC.exe) not found.")
         print(
             f"{Style.YELLOW}Please add ISCC.exe to your system PATH or "
-            f"update ISCC_PATH in this script.{Style.RESET}"
+            f"set ISCC_PATH in your environment.{Style.RESET}"
         )
         sys.exit(1)
 
@@ -159,16 +216,27 @@ def run_inno_setup(suffix: str) -> None:
 
     # The /F flag forces Inno Setup to override the OutputBaseFilename
     output_name: str = f"PyToNingans-v{version}{suffix}-Win64-Installer"
-    
+    cmd: list[str] = [str(iscc_path), f"/F{output_name}"]
+
+    sign_tool_cmd: str = os.environ.get("INNO_SIGN_TOOL", "").strip()
+    no_sign: bool = os.environ.get("INNO_NO_SIGN", "").strip().lower() in (
+        "1", "true", "yes"
+    )
+    if no_sign:
+        cmd.append("/DNoSign")
+        Log.warn("Building unsigned installer (INNO_NO_SIGN is enabled).")
+    elif sign_tool_cmd:
+        cmd.append(f"/Ssigntool={sign_tool_cmd}")
+
+    cmd.append(str(INSTALLER_SCRIPT))
+
     PrintBadge.info()
     print("Running Inno Setup Compiler...")
-    result: subprocess.CompletedProcess[bytes] = subprocess.run(
-        [ISCC_PATH, f"/F{output_name}", str(INSTALLER_SCRIPT)], cwd=ROOT_DIR
-    )
+    result: subprocess.CompletedProcess[bytes] = subprocess.run(cmd, cwd=ROOT_DIR)
 
     if result.returncode != 0:
         print("\n")
-        Log.error(f"Inno Setup compilation failed.")
+        Log.error("Inno Setup compilation failed.")
         sys.exit(1)
     
     PrintBadge.success()

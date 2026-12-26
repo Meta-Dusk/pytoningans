@@ -30,8 +30,10 @@ Compression=lzma
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile=..\assets\icon.ico
+#ifndef NoSign
 SignTool=signtool
 SignedUninstaller=yes
+#endif
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
