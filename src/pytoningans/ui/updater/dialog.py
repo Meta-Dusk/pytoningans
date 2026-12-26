@@ -145,6 +145,7 @@ class AppUpdateDialog(QDialog):
         self.notes_browser.setPlaceholderText(
             "Release notes will appear here after checking GitHub Releases."
         )
+        self._apply_release_notes_stylesheet()
         layout.addWidget(self.notes_browser, stretch=1)
 
         # Progress bar section (visible only during download)
@@ -209,6 +210,62 @@ class AppUpdateDialog(QDialog):
         self.setMinimumSize(min_w, 420)
         self.resize(max(640, min_w), 520)
         self._reposition_grip()
+
+    def _apply_release_notes_stylesheet(self) -> None:
+        p = get_active_palette()
+        doc = self.notes_browser.document()
+        doc.setDocumentMargin(10)
+        doc.setDefaultStyleSheet(
+            f"""
+            h1 {{
+                font-size: 16px;
+                font-weight: bold;
+                margin-top: 14px;
+                margin-bottom: 6px;
+            }}
+            h2 {{
+                font-size: 14px;
+                font-weight: bold;
+                margin-top: 12px;
+                margin-bottom: 5px;
+            }}
+            h3, h4 {{
+                font-size: 13px;
+                font-weight: bold;
+                margin-top: 10px;
+                margin-bottom: 4px;
+            }}
+            p {{
+                margin-top: 4px;
+                margin-bottom: 8px;
+            }}
+            ul, ol {{
+                margin-top: 4px;
+                margin-bottom: 8px;
+                margin-left: 16px;
+            }}
+            li {{
+                margin-top: 2px;
+                margin-bottom: 3px;
+            }}
+            code {{
+                background-color: {p.input_bg};
+                padding: 1px 4px;
+            }}
+            table {{
+                border-collapse: collapse;
+                margin-top: 8px;
+                margin-bottom: 10px;
+            }}
+            th, td {{
+                border: 1px solid {p.input_border};
+                padding: 4px 8px;
+            }}
+            a {{
+                color: {p.accent};
+            }}
+            """
+        )
 
     def _reposition_grip(self) -> None:
         self.grip.move(
@@ -315,6 +372,7 @@ class AppUpdateDialog(QDialog):
             self.install_btn.setEnabled(False)
             self.skip_btn.setVisible(False)
 
+        self._apply_release_notes_stylesheet()
         if result.release_notes:
             self.notes_browser.setMarkdown(result.release_notes)
         else:

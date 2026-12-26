@@ -80,6 +80,12 @@ QPushButton#PrimaryBtn:pressed {{
     background-color: {p.primary_btn_pressed_bg};
 }}
 
+QPushButton#PrimaryBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#SuccessBtn {{
     background-color: {p.success_btn_bg};
     border: 1px solid {p.success_btn_border};
@@ -99,6 +105,12 @@ QPushButton#SuccessBtn:pressed {{
     background-color: {p.success_btn_pressed_bg};
 }}
 
+QPushButton#SuccessBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#InfoBtn {{
     background-color: {p.info_btn_bg};
     border: 1px solid {p.info_btn_border};
@@ -116,6 +128,12 @@ QPushButton#InfoBtn:hover {{
 
 QPushButton#InfoBtn:pressed {{
     background-color: {p.info_btn_pressed_bg};
+}}
+
+QPushButton#InfoBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
 }}
 
 QPushButton#SecondaryBtn {{
@@ -138,6 +156,12 @@ QPushButton#SecondaryBtn:pressed {{
     background-color: {p.secondary_btn_pressed_bg};
 }}
 
+QPushButton#SecondaryBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#LinkBtn {{
     background: transparent;
     border: none;
@@ -149,6 +173,11 @@ QPushButton#LinkBtn {{
 
 QPushButton#LinkBtn:hover {{
     color: {p.link_btn_hover_text};
+}}
+
+QPushButton#LinkBtn:disabled {{
+    color: {p.btn_disabled_text};
+    text-decoration: none;
 }}
 
 
@@ -166,6 +195,10 @@ QPushButton#TitleBarBtn:hover {{
     color: {p.titlebar_btn_hover_color}; 
 }}
 
+QPushButton#TitleBarBtn:disabled {{
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#TitleBarCloseBtn {{ 
     background: transparent; 
     border: none; 
@@ -179,6 +212,10 @@ QPushButton#TitleBarCloseBtn {{
 QPushButton#TitleBarCloseBtn:hover {{ 
     background-color: #e81123; 
     color: white; 
+}}
+
+QPushButton#TitleBarCloseBtn:disabled {{
+    color: {p.btn_disabled_text};
 }}
 
 QPushButton#AuthBtnDev {{
@@ -195,6 +232,12 @@ QPushButton#AuthBtnDev:hover {{
     background-color: rgba(203, 166, 247, 0.35);
 }}
 
+QPushButton#AuthBtnDev:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#AuthBtnUser {{
     background-color: {p.badge_info_bg};
     color: {p.badge_info_text};
@@ -207,6 +250,12 @@ QPushButton#AuthBtnUser {{
 
 QPushButton#AuthBtnUser:hover {{
     border-color: {p.accent};
+}}
+
+QPushButton#AuthBtnUser:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
 }}
 
 QPushButton#AuthBtnProfile {{
@@ -223,6 +272,12 @@ QPushButton#AuthBtnProfile:hover {{
     background-color: {p.secondary_btn_hover_bg};
 }}
 
+QPushButton#AuthBtnProfile:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#CompactSecondaryBtn {{
     background-color: {p.secondary_btn_bg};
     color: {p.secondary_btn_text};
@@ -237,6 +292,12 @@ QPushButton#CompactSecondaryBtn:hover {{
     background-color: {p.secondary_btn_hover_bg};
 }}
 
+QPushButton#CompactSecondaryBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#BakeBtn {{
     background-color: #aa0000;
     border: 1px solid #880000;
@@ -248,10 +309,20 @@ QPushButton#BakeBtn:hover {{
     background-color: #cc0000;
 }}
 
+QPushButton#BakeBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#MagicPropagateBtn {{
     color: #a855f7;
     font-weight: bold;
     font-family: {p.font_family};
+}}
+
+QPushButton#MagicPropagateBtn:disabled {{
+    color: {p.btn_disabled_text};
 }}
 """
 

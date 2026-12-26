@@ -65,7 +65,14 @@ uv add --dev "pytoningans-api @ https://github.com/Meta-Dusk/pytoningans-api/arc
 > (Using the HTTP archive URL works with both SHA-1 and SHA-256 GitHub repositories and does not require Git to be installed.)
 
 Or run `uv sync` if your repo already includes a generated `pyproject.toml` (or the
-starter files from `templates/mod-repo-template/`).
+starter files from `templates/mod-repo-template/`). Generated `pyproject.toml` files also
+include a `[tool.pyright]` block so VS Code / Pylance automatically resolves `from api import ...`
+from your mod's `.venv`.
+
+!!! tip "Windows `uv sync` Tip"
+    Run `uv sync` directly from the mod repository root **without** manually running
+    `.venv\Scripts\Activate.ps1` first. Activating a venv backed by a cross-drive Windows
+    junction can trigger `os error 448` (untrusted mount point).
 
 ### Commit SHA Pinning & Integrity Verification
 

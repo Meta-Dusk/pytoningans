@@ -48,15 +48,16 @@ Type: filesandordirs; Name: "{userdocs}\{#MyAppName}\logs"; Tasks: freshinstall
 Type: filesandordirs; Name: "{userdocs}\{#MyAppName}\avatars"; Tasks: freshinstall
 
 [Types]
-Name: "full"; Description: "Full installation"
+Name: "full"; Description: "Full installation (App + Modding API)"
+Name: "compact"; Description: "Compact installation (Core App Only)"
 Name: "custom"; Description: "Custom installation"; Flags: iscustom
 
 [Components]
 ; The core app is fixed and cannot be unchecked
-Name: "core"; Description: "Core Engine Files"; Types: full custom; Flags: fixed
+Name: "core"; Description: "Core Engine Files"; Types: full compact custom; Flags: fixed
 
-; Modding API package
-Name: "mods\api"; Description: "Modding API Package (api/)"; Types: full custom; Flags: fixed
+; Optional local Modding API package for IDE autocomplete
+Name: "mods\api"; Description: "Local Modding API Package (Documents/PyToNingans/mods/api)"; Types: full
 
 [Files]
 ; Core Application

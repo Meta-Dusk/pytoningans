@@ -36,7 +36,11 @@ from .app_restart import (
     handle_post_exit_restart,
     restart_application,
 )
-from .script_launcher import open_script_in_editor
+from .script_launcher import (
+    open_folder_in_vscode,
+    open_script_in_editor,
+    resolve_vscode_executable,
+)
 
 __all__ = [
     # Assets
@@ -71,7 +75,9 @@ __all__ = [
     "StrictClickWheelFilter",
 
     # Script Launching
+    "open_folder_in_vscode",
     "open_script_in_editor",
+    "resolve_vscode_executable",
     "RESTART_EXIT_CODE",
     "handle_post_exit_restart",
     "restart_application",

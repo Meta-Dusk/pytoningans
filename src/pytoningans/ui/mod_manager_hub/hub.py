@@ -356,6 +356,12 @@ class ModManagerHub(QWidget):
     def _on_open_mods_folder_clicked(self) -> None:
         actions.open_mods_folder(self)
 
+    def _on_open_in_vscode_clicked(self) -> None:
+        actions.open_selected_in_vscode(self)
+
+    def _on_open_mods_vscode_clicked(self) -> None:
+        actions.open_mods_workspace_in_vscode(self)
+
     def _on_create_pack_controller(self, pack_dir: Path, pack_name: str) -> None:
         actions.create_pack_controller(self, pack_dir, pack_name)
 

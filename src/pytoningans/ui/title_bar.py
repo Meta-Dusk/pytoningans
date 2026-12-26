@@ -6,14 +6,51 @@ import weakref
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLabel, QPushButton, QStyle, QStyleOption
 )
-from PySide6.QtCore import Qt, QPoint, QEvent, QObject
-from PySide6.QtGui import QPainter
+from PySide6.QtCore import Qt, QPoint, QEvent, QObject, QRect
+from PySide6.QtGui import QColor, QPainter, QPen
+from shiboken6 import isValid
 
 from ..utils import get_app_version
 from .theme import UiIcon, apply_button_icon, get_active_palette
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QMouseEvent, QPaintEvent
+
+
+class _WindowBorderOverlay(QWidget):
+    """Click-through 1px perimeter border drawn over frameless app windows."""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("WindowBorderOverlay")
+        self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_NoSystemBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.setGeometry(parent.rect())
+        self.setVisible(not parent.isMaximized())
+        self.raise_()
+
+    def sync_to_parent(self) -> None:
+        parent: Optional[QWidget] = self.parentWidget()
+        if parent is None or not isValid(parent):
+            return
+        self.setGeometry(parent.rect())
+        should_show: bool = parent.isVisible() and not parent.isMaximized()
+        self.setVisible(should_show)
+        if should_show:
+            self.raise_()
+            self.update()
+
+    def paintEvent(self, _: QPaintEvent) -> None:
+        color = QColor(get_active_palette().input_border)
+        color.setAlpha(180)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing, False)
+        painter.setPen(QPen(color, 1))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        rect: QRect = self.rect().adjusted(0, 0, -1, -1)
+        painter.drawRect(rect)
 
 
 class CustomTitleBar(QWidget):
@@ -29,7 +66,10 @@ class CustomTitleBar(QWidget):
         self._can_minimize: bool = can_minimize
         self._can_maximize: bool = can_maximize
         self._drag_offset: Optional[QPoint] = None
+        self._border_overlay: Optional[_WindowBorderOverlay] = None
         self._setup_ui(title, parent)
+        if bool(parent.windowFlags() & Qt.WindowType.FramelessWindowHint):
+            self._border_overlay = _WindowBorderOverlay(parent)
         parent.installEventFilter(self)
 
     @property
@@ -107,7 +147,7 @@ class CustomTitleBar(QWidget):
     # --- Window Dragging Logic ---
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            parent = self.parent_window
+            parent: Optional[QWidget] = self.parent_window
             if parent is None:
                 return
             topLeft: QPoint = parent.frameGeometry().topLeft()
@@ -115,20 +155,23 @@ class CustomTitleBar(QWidget):
             event.accept()
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        if event.buttons() == Qt.MouseButton.LeftButton and self._drag_offset is not None:
-            parent = self.parent_window
+        if (
+            event.buttons() == Qt.MouseButton.LeftButton and
+            self._drag_offset is not None
+        ):
+            parent: Optional[QWidget] = self.parent_window
             if parent is None:
                 return
             if parent.isMaximized():
                 # Fetch the exact width the window WILL be when it restores
-                normal_width = parent.normalGeometry().width()
+                normal_width: int = parent.normalGeometry().width()
                 
                 # Fallback just in case the OS hasn't cached a normal geometry yet
                 if normal_width == 0: normal_width = 880
                 
                 # Calculate the proportional offset using the active maximized width
-                max_width = parent.width()
-                ratio = self._drag_offset.x() / max_width
+                max_width: int = parent.width()
+                ratio: float = self._drag_offset.x() / max_width
                 new_offset_x = int(normal_width * ratio)
                 
                 # Update the offset BEFORE restoring the window
@@ -160,17 +203,28 @@ class CustomTitleBar(QWidget):
             event.accept()
     
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if event.type() == QEvent.Type.WindowStateChange:
-            parent = self.parent_window
-            if parent is not None and watched is parent:
+        parent: Optional[QWidget] = self.parent_window
+        if parent is not None and watched is parent:
+            event_type: QEvent.Type = event.type()
+            if event_type == QEvent.Type.WindowStateChange:
                 self.sync_maximize_icon()
+            if event_type in (
+                QEvent.Type.Resize,
+                QEvent.Type.Show,
+                QEvent.Type.WindowStateChange,
+                QEvent.Type.PaletteChange,
+                QEvent.Type.StyleChange,
+            ):
+                overlay = self.__dict__.get("_border_overlay")
+                if overlay is not None and isValid(overlay):
+                    overlay.sync_to_parent()
         return super().eventFilter(watched, event)
 
     def sync_maximize_icon(self) -> None:
-        parent = self.parent_window
+        parent: Optional[QWidget] = self.parent_window
         if parent is None or self.maximize_btn is None:
             return
-        icon_name = (
+        icon_name: UiIcon = (
             UiIcon.WIN_RESTORE
             if parent.isMaximized()
             else UiIcon.WIN_MAXIMIZE

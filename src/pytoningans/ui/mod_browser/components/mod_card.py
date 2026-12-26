@@ -31,6 +31,7 @@ from ...theme import (
     UiIcon,
     apply_button_icon,
     get_active_palette,
+    get_themed_pixmap,
     render_glyph_pixmap,
 )
 from ..async_workers import track_worker
@@ -98,7 +99,7 @@ def _summarize_submods(previews: list[PackSubModPreview]) -> str:
             parts.append(f"{n} {singular if n == 1 else plural}")
     return ", ".join(parts)
 
-
+# TODO: Refactor ModCardWidget into modules
 class ModCardWidget(QFrame):
     """Card widget representing an individual community mod or modpack listing."""
 
@@ -429,16 +430,35 @@ class ModCardWidget(QFrame):
 
         author_gh: Optional[str] = self.mod_item.author_github
         if author_gh is not None:
+            gh_wrap = QWidget()
+            gh_wrap.setStyleSheet("background: transparent; border: none;")
+            gh_row = QHBoxLayout(gh_wrap)
+            gh_row.setContentsMargins(0, 0, 0, 0)
+            gh_row.setSpacing(3)
+
             gh_link = QLabel(
                 f"<a href='https://github.com/{author_gh}' "
                 f"style='color: #89b4fa; text-decoration: none;'>{author_gh}</a>"
             )
             gh_link.setOpenExternalLinks(True)
+            gh_link.setCursor(Qt.CursorShape.PointingHandCursor)
             gh_link.setToolTip(
                 f"View the GitHub profile of '{author_gh}' in your default browser"
             )
             gh_link.setStyleSheet("font-size: 11px;")
-            sub_layout.addWidget(gh_link)
+            gh_row.addWidget(gh_link)
+
+            gh_arrow = QLabel()
+            gh_arrow.setPixmap(
+                get_themed_pixmap(UiIcon.EXTERNAL_LINK, size=10, color="#89b4fa")
+            )
+            gh_arrow.setToolTip(
+                f"View the GitHub profile of '{author_gh}' in your default browser"
+            )
+            gh_arrow.setStyleSheet("background: transparent; border: none;")
+            gh_row.addWidget(gh_arrow)
+
+            sub_layout.addWidget(gh_wrap)
 
         sub_type: str = " • Local Draft" if self.mod_item.is_local_only else ""
         meta_label = QLabel(

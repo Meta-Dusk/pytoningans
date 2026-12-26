@@ -25,7 +25,11 @@ from ...core.mod_manager import (
 )
 from ...core.mod_manager.script_imports import resolve_behavior_script_path
 from ...core.settings import SettingsManager
-from ...utils import open_script_in_editor, restart_application
+from ...utils import (
+    open_folder_in_vscode,
+    open_script_in_editor,
+    restart_application,
+)
 from ..mod_catalog import clear_mod_preview_cache
 from ..mod_creation_dialog import ModCreationDialog
 from ..mod_inspector import ModInspectorDialog
@@ -628,6 +632,36 @@ def open_mods_folder(hub: ModManagerHub) -> None:
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(target_dir.resolve())))
 
 
+def open_folder_in_code(hub: ModManagerHub, target_dir: Path) -> None:
+    ok, msg = open_folder_in_vscode(target_dir)
+    if not ok:
+        QMessageBox.warning(hub, "VS Code Not Found", msg)
+
+
+def open_selected_in_vscode(hub: ModManagerHub) -> None:
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        if folder.pack_id is not None:
+            target_dir: Path = (
+                folder.folder_path or (hub.mod_manager.mods_dir / folder.pack_id)
+            )
+        else:
+            target_dir = hub.mod_manager.mods_dir
+        open_folder_in_code(hub, target_dir)
+        return
+
+    entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
+    if entry is not None:
+        open_folder_in_code(hub, entry.folder_path)
+        return
+
+    open_folder_in_code(hub, hub.mod_manager.mods_dir)
+
+
+def open_mods_workspace_in_vscode(hub: ModManagerHub) -> None:
+    open_folder_in_code(hub, hub.mod_manager.mods_dir)
+
+
 def _reload_editor_pack_controller(hub: ModManagerHub) -> None:
     editor = hub.editor_window
     if editor is not None and editor.isVisible():
@@ -651,7 +685,12 @@ def create_pack_controller(hub: ModManagerHub, pack_dir: Path, pack_name: str) -
         QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
     )
     if reply == QMessageBox.StandardButton.Yes:
-        open_script_in_editor(hub.mod_manager.mods_dir, result.script_path)
+        workspace_dir: Path = (
+            pack_dir
+            if (pack_dir / "pyproject.toml").is_file()
+            else hub.mod_manager.mods_dir
+        )
+        open_script_in_editor(workspace_dir, result.script_path)
 
 
 def open_pack_controller(hub: ModManagerHub, pack_dir: Path) -> None:
@@ -661,7 +700,12 @@ def open_pack_controller(hub: ModManagerHub, pack_dir: Path) -> None:
             hub, "Modpack Controller", f"'{script_path.name}' does not exist."
         )
         return
-    open_script_in_editor(hub.mod_manager.mods_dir, script_path)
+    workspace_dir: Path = (
+        pack_dir
+        if (pack_dir / "pyproject.toml").is_file()
+        else hub.mod_manager.mods_dir
+    )
+    open_script_in_editor(workspace_dir, script_path)
 
 
 def remove_pack_controller(hub: ModManagerHub, pack_dir: Path, pack_name: str) -> None:
