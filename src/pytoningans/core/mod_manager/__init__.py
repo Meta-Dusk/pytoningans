@@ -13,6 +13,7 @@ from .config_io import (
     resolve_animation_name,
 )
 from .discovery import (
+    IGNORED_MOD_FOLDERS,
     is_mod_static,
     get_mod_type_display,
     get_available_mods_with_type,
@@ -90,6 +91,24 @@ from .versioning import (
     parse_semver,
 )
 
+from .upgrader import (
+    ForceUpgradeBatchResult,
+    ForceUpgradeItemResult,
+    force_upgrade_all_outdated,
+    force_upgrade_mod,
+    force_upgrade_pack,
+)
+
+from .collections import (
+    COLLECTIONS_SCHEMA_VERSION,
+    CollectionApplyMode,
+    CollectionApplyResult,
+    CollectionItemStatus,
+    CollectionStatusReport,
+    ModCollection,
+    ModCollectionManager,
+)
+
 __all__ = [
     # Core
     "ModManager",
@@ -97,6 +116,7 @@ __all__ = [
     "CacheKey",
     
     # Discovery
+    "IGNORED_MOD_FOLDERS",
     "is_mod_static",
     "get_mod_type_display",
     "get_available_mods_with_type",
@@ -167,4 +187,20 @@ __all__ = [
     "get_mod_compatibility",
     "get_pack_compatibility",
     "parse_semver",
+
+    # Force Upgrade
+    "ForceUpgradeItemResult",
+    "ForceUpgradeBatchResult",
+    "force_upgrade_mod",
+    "force_upgrade_pack",
+    "force_upgrade_all_outdated",
+
+    # Collections
+    "COLLECTIONS_SCHEMA_VERSION",
+    "CollectionApplyMode",
+    "CollectionApplyResult",
+    "CollectionItemStatus",
+    "CollectionStatusReport",
+    "ModCollection",
+    "ModCollectionManager",
 ]

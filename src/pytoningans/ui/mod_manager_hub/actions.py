@@ -11,12 +11,19 @@ from PySide6.QtWidgets import QDialog, QFileDialog, QInputDialog, QMessageBox
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...core.mod_manager import (
+    CURRENT_CONFIG_VERSION,
+    ModCollection,
+    ModCollectionManager,
     ModPackRegistry,
     add_mod_to_pack,
     create_pack_script,
     delete_mod_or_pack,
     export_mod_or_pack_to_zip,
     extract_mod_or_pack_from_zip,
+    force_upgrade_all_outdated,
+    force_upgrade_mod,
+    force_upgrade_pack,
+    get_pack_compatibility,
     get_pack_script_path,
     has_pack_script,
     remove_mod_from_pack,
@@ -26,17 +33,19 @@ from ...core.mod_manager import (
 from ...core.mod_manager.script_imports import resolve_behavior_script_path
 from ...core.settings import SettingsManager
 from ...utils import (
+    get_app_version,
     open_folder_in_vscode,
     open_script_in_editor,
     restart_application,
 )
 from ..mod_catalog import clear_mod_preview_cache
+from ..mod_collections import ModCollectionsDialog
 from ..mod_creation_dialog import ModCreationDialog
 from ..mod_inspector import ModInspectorDialog
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QAbstractButton, QPushButton
-    from ...core.mod_manager import ModEntryInfo, ModManager
+    from ...core.mod_manager import ModEntryInfo, ModManager, ModPack
     from ...core.entity_manager import EntityManager
     from ..mod_catalog import CatalogFolderInfo
     from .hub import ModManagerHub
@@ -54,7 +63,7 @@ class _DeleteTarget:
     parent_pack_dir: Optional[Path]
     deleted_pack_id: Optional[str]
 
-
+# TODO: Segragate actions.py into organized subfolders
 def refresh_hub_after_change(
     hub: ModManagerHub, *, select_mod_id: Optional[str] = None
 ) -> None:
@@ -746,3 +755,359 @@ def remove_pack_controller(hub: ModManagerHub, pack_dir: Path, pack_name: str) -
         return
     refresh_hub_after_change(hub)
     _reload_editor_pack_controller(hub)
+
+
+def _reload_editor_if_upgraded(
+    hub: ModManagerHub,
+    *,
+    upgraded_ids: set[str],
+    pack_id: Optional[str] = None,
+) -> None:
+    editor = hub.editor_window
+    if editor is None or not editor.isVisible():
+        return
+    cur_mod: Optional[str] = editor._current_loaded_mod
+    if not cur_mod:
+        return
+    if cur_mod in upgraded_ids or (pack_id and cur_mod.startswith(f"{pack_id}:")):
+        editor.load_mod(cur_mod)
+
+
+def force_upgrade_pack_folder(hub: ModManagerHub, folder: CatalogFolderInfo) -> None:
+    """Force-upgrades every sub-mod config in the given modpack folder."""
+    if folder.pack_id is None:
+        return
+    app_ver: str = get_app_version()
+    confirm = QMessageBox.question(
+        hub,
+        "Force Upgrade Pack Configs",
+        f"Re-save all sub-mod configs in '{folder.name}' to PyToNingans v{app_ver} "
+        f"(schema v{CURRENT_CONFIG_VERSION}) and sync pack.json?\n\n"
+        "This performs the same migration as opening and saving each mod in Mod Editor.",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    )
+    if confirm != QMessageBox.StandardButton.Yes:
+        return
+    result = force_upgrade_pack(hub.mod_manager.mods_dir, folder.pack_id)
+    refresh_hub_after_change(hub)
+    upgraded_ids: set[str] = {item.target_id for item in result.upgraded}
+    _reload_editor_if_upgraded(hub, upgraded_ids=upgraded_ids, pack_id=folder.pack_id)
+    if result.success:
+        QMessageBox.information(hub, "Force Upgrade Complete", result.message)
+    else:
+        QMessageBox.warning(hub, "Force Upgrade Completed with Errors", result.message)
+
+
+def force_upgrade_selected(hub: ModManagerHub) -> None:
+    """Force-upgrades the currently selected modpack or mod entry."""
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    if folder is not None:
+        force_upgrade_pack_folder(hub, folder)
+        return
+
+    entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
+    if entry is None:
+        return
+    app_ver: str = get_app_version()
+    confirm = QMessageBox.question(
+        hub,
+        "Force Upgrade Config",
+        f"Re-save '{entry.display_name}' to PyToNingans v{app_ver} "
+        f"(schema v{CURRENT_CONFIG_VERSION})?\n\n"
+        "This performs the same migration as opening and saving it in Mod Editor.",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    )
+    if confirm != QMessageBox.StandardButton.Yes:
+        return
+    result = force_upgrade_mod(hub.mod_manager.mods_dir, entry.mod_id)
+    refresh_hub_after_change(hub, select_mod_id=entry.mod_id)
+    if not result.success:
+        QMessageBox.critical(hub, "Force Upgrade Failed", result.error)
+        return
+    _reload_editor_if_upgraded(hub, upgraded_ids={entry.mod_id})
+    prev_label: str = (
+        f"v{result.previous_app_version} (schema v{result.previous_config_version})"
+        if result.previous_app_version
+        else f"schema v{result.previous_config_version}"
+    )
+    QMessageBox.information(
+        hub,
+        "Force Upgrade Complete",
+        f"Upgraded '{result.display_name}' from {prev_label} to "
+        f"v{result.new_app_version} (schema v{result.new_config_version}).",
+    )
+
+
+def force_upgrade_all_outdated_mods(hub: ModManagerHub) -> None:
+    """Scans for and force-upgrades all outdated modpacks and standalone mods."""
+    mods_dir: Path = hub.mod_manager.mods_dir
+    packs: dict[str, ModPack] = hub.mod_manager.get_available_packs(include_disabled=True)
+    entries: list[ModEntryInfo] = hub.mod_manager.get_detailed_mod_list(
+        force_refresh=True, include_disabled=True
+    )
+    entries_by_pack: dict[str, list[ModEntryInfo]] = {}
+    outdated_standalone_count: int = 0
+    for entry in entries:
+        if entry.pack_id:
+            entries_by_pack.setdefault(entry.pack_id, []).append(entry)
+        elif entry.is_outdated:
+            outdated_standalone_count += 1
+
+    outdated_pack_count: int = 0
+    for pid, pack in packs.items():
+        children = entries_by_pack.get(pid, [])
+        if any(c.is_outdated for c in children):
+            outdated_pack_count += 1
+            continue
+        child_versions = [(c.app_version, c.config_version) for c in children]
+        if get_pack_compatibility(pack.manifest.app_version, child_versions).is_outdated:
+            outdated_pack_count += 1
+
+    if outdated_pack_count == 0 and outdated_standalone_count == 0:
+        QMessageBox.information(
+            hub,
+            "All Up to Date",
+            "All installed mods and modpacks are already up to date.",
+        )
+        return
+
+    app_ver: str = get_app_version()
+    confirm = QMessageBox.question(
+        hub,
+        "Force Upgrade All Outdated",
+        f"Found {outdated_pack_count} outdated modpack(s) and "
+        f"{outdated_standalone_count} outdated standalone mod(s).\n\n"
+        f"Force-upgrade all of them to PyToNingans v{app_ver} "
+        f"(schema v{CURRENT_CONFIG_VERSION})?",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    )
+    if confirm != QMessageBox.StandardButton.Yes:
+        return
+
+    result = force_upgrade_all_outdated(mods_dir)
+    refresh_hub_after_change(hub, select_mod_id=hub._get_selected_folder())
+    upgraded_ids = {item.target_id for item in result.upgraded}
+    _reload_editor_if_upgraded(hub, upgraded_ids=upgraded_ids)
+    if result.success:
+        QMessageBox.information(hub, "Force Upgrade Complete", result.message)
+    else:
+        QMessageBox.warning(hub, "Force Upgrade Completed with Errors", result.message)
+
+
+def open_collections_dialog(hub: ModManagerHub) -> None:
+    """Opens the Mod Collections manager dialog."""
+    dialog = ModCollectionsDialog(
+        hub.mod_manager, main_menu=hub.main_menu, parent=hub
+    )
+    dialog.collections_applied.connect(lambda: refresh_hub_after_change(hub))
+    DiscordRPCManager.get().push_context(
+        "mod_manager_hub:collections",
+        details="Managing Mods",
+        state="Browsing Collections",
+        widget=dialog,
+    )
+    try:
+        dialog.exec()
+    finally:
+        DiscordRPCManager.get().pop_context("mod_manager_hub:collections")
+
+
+def add_selected_to_collection(hub: ModManagerHub) -> None:
+    """Adds the currently selected modpack or mod to an existing or new collection."""
+    folder: Optional[CatalogFolderInfo] = hub.catalog_table.get_selected_folder()
+    item_id: Optional[str] = None
+    display_name: str = ""
+    is_pack: bool = False
+    if folder is not None and folder.pack_id is not None:
+        item_id = folder.pack_id
+        display_name = folder.name
+        is_pack = True
+    else:
+        entry: Optional[ModEntryInfo] = hub.catalog_table.get_selected_entry()
+        if entry is not None:
+            item_id = entry.mod_id
+            display_name = entry.display_name
+            is_pack = False
+    if not item_id:
+        return
+
+    col_mgr = ModCollectionManager()
+    collections: list[ModCollection] = col_mgr.list_collections()
+    create_sentinel: str = "<Create New Collection...>"
+    if not collections:
+        reply = QMessageBox.question(
+            hub,
+            "No Collections Yet",
+            f"You don't have any collections yet.\n\n"
+            f"Create a new collection containing '{display_name}'?",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        choice = create_sentinel
+    else:
+        labels: list[str] = [c.name for c in collections] + [create_sentinel]
+        choice, ok = QInputDialog.getItem(
+            hub,
+            "Add to Collection",
+            f"Select a collection for '{display_name}':",
+            labels,
+            current=0,
+            editable=False,
+        )
+        if not ok or not choice:
+            return
+
+    if choice == create_sentinel:
+        new_name, ok = QInputDialog.getText(
+            hub,
+            "New Collection",
+            "Name for the new collection:",
+            text=f"{display_name} Collection",
+        )
+        cleaned: str = new_name.strip()
+        if not ok or not cleaned:
+            return
+        new_col = ModCollection(
+            id=col_mgr.make_unique_id(cleaned),
+            name=cleaned,
+            author=SettingsManager.get().settings.creator_name,
+            packs=[item_id] if is_pack else [],
+            mods=[] if is_pack else [item_id],
+        )
+        col_mgr.save_collection(new_col)
+        QMessageBox.information(
+            hub,
+            "Added to Collection",
+            f"Created '{new_col.name}' and added '{display_name}'.",
+        )
+        return
+
+    chosen_idx: int = [c.name for c in collections].index(choice)
+    target_col = collections[chosen_idx]
+    ok, msg = col_mgr.add_item_to_collection(
+        target_col.id, item_id, is_pack=is_pack
+    )
+    if ok:
+        QMessageBox.information(hub, "Added to Collection", msg)
+    else:
+        QMessageBox.warning(hub, "Add to Collection Failed", msg)
+
+
+def enable_all_mods(hub: ModManagerHub) -> None:
+    """Clears all user-disabled modpacks and mods, prompting restart if scripts exist."""
+    settings_mgr = SettingsManager.get()
+    disabled_packs: list[str] = list(settings_mgr.settings.disabled_packs)
+    disabled_mods: list[str] = list(settings_mgr.settings.disabled_mods)
+    if not disabled_packs and not disabled_mods:
+        QMessageBox.information(
+            hub,
+            "Already Enabled",
+            "All installed mods and modpacks are already enabled.",
+        )
+        return
+
+    confirm = QMessageBox.question(
+        hub,
+        "Enable All Mods",
+        f"Re-enable {len(disabled_packs)} disabled modpack(s) and "
+        f"{len(disabled_mods)} disabled mod(s)?",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    )
+    if confirm != QMessageBox.StandardButton.Yes:
+        return
+
+    settings_mgr.update_settings(disabled_packs=[], disabled_mods=[])
+    hub.mod_manager.invalidate_mod_list_cache()
+    refresh_hub_after_change(hub)
+
+    needs_restart: bool = False
+    for pid in disabled_packs:
+        if has_pack_script(hub.mod_manager.mods_dir / pid):
+            needs_restart = True
+            break
+    if not needs_restart:
+        for mid in disabled_mods:
+            resolved = resolve_mod_path(hub.mod_manager.mods_dir, mid)
+            if (
+                resolved.mod_dir is not None and
+                resolve_behavior_script_path(resolved.mod_dir) is not None
+            ):
+                needs_restart = True
+                break
+
+    if needs_restart:
+        _prompt_restart_for_toggle(hub, "all mods", "enabling")
+
+
+def disable_all_mods(hub: ModManagerHub) -> None:
+    """Disables all currently enabled modpacks and standalone mods."""
+    settings_mgr = SettingsManager.get()
+    packs = hub.mod_manager.get_available_packs(include_disabled=True)
+    entries = hub.mod_manager.get_detailed_mod_list(
+        force_refresh=True, include_disabled=True
+    )
+    enabled_packs: list[str] = [
+        pid for pid in packs if not settings_mgr.is_pack_disabled(pid)
+    ]
+    enabled_standalone: list[str] = [
+        e.mod_id
+        for e in entries
+        if e.pack_id is None and not settings_mgr.is_mod_disabled(e.mod_id)
+    ]
+    if not enabled_packs and not enabled_standalone:
+        QMessageBox.information(
+            hub,
+            "Already Disabled",
+            "All installed mods and modpacks are already disabled.",
+        )
+        return
+
+    confirm = QMessageBox.question(
+        hub,
+        "Disable All Mods",
+        f"Disable {len(enabled_packs)} modpack(s) and "
+        f"{len(enabled_standalone)} standalone mod(s)?",
+        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+    )
+    if confirm != QMessageBox.StandardButton.Yes:
+        return
+
+    new_disabled_packs: list[str] = sorted(
+        set(settings_mgr.settings.disabled_packs) | set(enabled_packs)
+    )
+    new_disabled_mods: list[str] = sorted(
+        set(settings_mgr.settings.disabled_mods) | set(enabled_standalone)
+    )
+    settings_mgr.update_settings(
+        disabled_packs=new_disabled_packs,
+        disabled_mods=new_disabled_mods,
+    )
+    hub.mod_manager.invalidate_mod_list_cache()
+    refresh_hub_after_change(hub)
+
+    needs_restart: bool = False
+    for pid in enabled_packs:
+        pack_dir: Path = hub.mod_manager.mods_dir / pid
+        if (
+            has_pack_script(pack_dir) or
+            ModPackRegistry.is_pack_loaded(pid) or
+            _has_active_instances(hub, pack_id=pid)
+        ):
+            needs_restart = True
+            break
+    if not needs_restart:
+        entries_by_id = {e.mod_id: e for e in entries}
+        for mid in enabled_standalone:
+            entry: Optional[ModEntryInfo] = entries_by_id.get(mid)
+            if (
+                (
+                    entry is not None and
+                    resolve_behavior_script_path(entry.folder_path) is not None
+                ) or _has_active_instances(hub, mod_id=mid)
+            ):
+                needs_restart = True
+                break
+
+    if needs_restart:
+        _prompt_restart_for_toggle(hub, "all mods", "disabling")

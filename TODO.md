@@ -46,8 +46,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Add a way to let modders to a "force upgrade" for a mod/pack. This will just do the same action as opening a mod, then saving to make an update to its configs.
-- [P4] Try making a way to make a collection of mods/modpacks, which will serve as a generic collection, that serves as an experience (similar to how Minecraft does it, with their modpacks, but since that term is different in this app, it'll be called as a "mod collection" instead).
+- [P2] Implement feature of letting people upload their own mod/pack collections.
 
 ## Mod Editor Improvements
 

@@ -52,6 +52,15 @@ def get_settings_path() -> Path:
     app_dir.mkdir(parents=True, exist_ok=True)
     return app_dir / "settings.json"
 
+def get_collections_path() -> Path:
+    """Safely resolves Documents/PyToNingans/collections.json."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    )
+    app_dir: Path = docs_path / APP_CONFIG.name
+    app_dir.mkdir(parents=True, exist_ok=True)
+    return app_dir / "collections.json"
+
 def get_logs_directory() -> Path:
     """Safely resolves and creates Documents/PyToNingans/logs."""
     docs_path = Path(

@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
-    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QVBoxLayout, QWidget,
+    QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget,
 )
 
 from ...core.discord_rpc import DiscordRPCManager
@@ -13,6 +13,7 @@ from ...utils import get_main_icon
 from ..mod_catalog import ModCatalogTableWidget, clear_mod_preview_cache
 from ..mod_editor import ModEditorWindow
 from ..mod_editor.components import CustomSizeGrip
+from ..theme import UiIcon, apply_button_icon
 from ..title_bar import CustomTitleBar
 from . import actions
 from .context_menu import build_catalog_context_menu
@@ -76,7 +77,7 @@ class ModManagerHub(QWidget):
         right_panel = QWidget()
         right_panel.setObjectName("TransparentScrollContent")
         btn_layout = QVBoxLayout(right_panel)
-        btn_layout.setContentsMargins(0, 0, 4, 0)
+        btn_layout.setContentsMargins(0, 0, 8, 0)
         btn_layout.setSpacing(8)
 
         self.preview_card = ModPreviewCard(right_panel)
@@ -92,19 +93,24 @@ class ModManagerHub(QWidget):
         self.edit_btn.clicked.connect(self._on_edit_clicked)
         btn_layout.addWidget(self.edit_btn)
 
-        self.rename_btn = QPushButton("Rename Selected")
+        sel_pair_row = QHBoxLayout()
+        sel_pair_row.setContentsMargins(0, 0, 0, 0)
+        sel_pair_row.setSpacing(6)
+
+        self.rename_btn = QPushButton("Rename")
         self.rename_btn.setToolTip("Rename the selected mod or modpack")
         self.rename_btn.setEnabled(False)
         self.rename_btn.clicked.connect(self._on_rename_clicked)
-        btn_layout.addWidget(self.rename_btn)
+        sel_pair_row.addWidget(self.rename_btn, stretch=1)
 
-        self.toggle_enabled_btn = QPushButton("Disable Selected")
+        self.toggle_enabled_btn = QPushButton("Disable")
         self.toggle_enabled_btn.setToolTip(
             "Enable or disable the selected mod or modpack"
         )
         self.toggle_enabled_btn.setEnabled(False)
         self.toggle_enabled_btn.clicked.connect(self._on_toggle_enabled_clicked)
-        btn_layout.addWidget(self.toggle_enabled_btn)
+        sel_pair_row.addWidget(self.toggle_enabled_btn, stretch=1)
+        btn_layout.addLayout(sel_pair_row)
 
         self.delete_btn = QPushButton("Delete Selected")
         self.delete_btn.setObjectName("DangerBtn")
@@ -120,25 +126,73 @@ class ModManagerHub(QWidget):
         self.browser_btn = QPushButton("Browse Online Mods")
         self.browser_btn.setToolTip("Explore, install, and rate community mods and modpacks")
         self.browser_btn.setObjectName("PrimaryBtn")
+        apply_button_icon(self.browser_btn, UiIcon.CLOUD, size=13)
         self.browser_btn.clicked.connect(self.main_menu.open_browser)
         btn_layout.addWidget(self.browser_btn)
 
-        self.create_btn = QPushButton("Create New Mod")
-        self.create_btn.setToolTip("Create a new custom entity, item, or structure mod")
-        self.create_btn.clicked.connect(self._on_create_clicked)
-        btn_layout.addWidget(self.create_btn)
+        self.collections_btn = QPushButton("Mod Collections")
+        self.collections_btn.setToolTip(
+            "Create, switch, and share curated collections of mods and modpacks"
+        )
+        apply_button_icon(self.collections_btn, UiIcon.FLAT_LIST, size=13)
+        self.collections_btn.clicked.connect(self._on_collections_clicked)
+        btn_layout.addWidget(self.collections_btn)
 
-        self.import_zip_btn = QPushButton("Import (.zip)")
+        lib_pair_row = QHBoxLayout()
+        lib_pair_row.setContentsMargins(0, 0, 0, 0)
+        lib_pair_row.setSpacing(6)
+
+        self.create_btn = QPushButton("New Mod")
+        self.create_btn.setToolTip("Create a new custom entity, item, or structure mod")
+        apply_button_icon(self.create_btn, UiIcon.PLUS, size=13)
+        self.create_btn.clicked.connect(self._on_create_clicked)
+        lib_pair_row.addWidget(self.create_btn, stretch=1)
+
+        self.import_zip_btn = QPushButton("Import .zip")
         self.import_zip_btn.setToolTip("Safely extract and install a mod or modpack .zip package")
+        apply_button_icon(self.import_zip_btn, UiIcon.DOWNLOAD, size=13)
         self.import_zip_btn.clicked.connect(self._on_import_clicked)
-        btn_layout.addWidget(self.import_zip_btn)
+        lib_pair_row.addWidget(self.import_zip_btn, stretch=1)
+        btn_layout.addLayout(lib_pair_row)
+
+        bulk_header = QLabel("Bulk Tools:")
+        bulk_header.setObjectName("SectionHeader")
+        btn_layout.addWidget(bulk_header)
+
+        bulk_pair_row = QHBoxLayout()
+        bulk_pair_row.setContentsMargins(0, 0, 0, 0)
+        bulk_pair_row.setSpacing(6)
+
+        self.enable_all_btn = QPushButton("Enable All")
+        self.enable_all_btn.setToolTip("Enable all installed modpacks and mods")
+        apply_button_icon(self.enable_all_btn, UiIcon.CHECK, size=13, color="#22c55e")
+        self.enable_all_btn.clicked.connect(self._on_enable_all_clicked)
+        bulk_pair_row.addWidget(self.enable_all_btn, stretch=1)
+
+        self.disable_all_btn = QPushButton("Disable All")
+        self.disable_all_btn.setToolTip("Disable all installed modpacks and standalone mods")
+        apply_button_icon(self.disable_all_btn, UiIcon.CROSS, size=13, color="#fbbf24")
+        self.disable_all_btn.clicked.connect(self._on_disable_all_clicked)
+        bulk_pair_row.addWidget(self.disable_all_btn, stretch=1)
+        btn_layout.addLayout(bulk_pair_row)
+
+        self.force_upgrade_all_btn = QPushButton("Force Upgrade Outdated")
+        self.force_upgrade_all_btn.setToolTip(
+            "Re-save all outdated mod and modpack configs to the latest schema and app version"
+        )
+        apply_button_icon(self.force_upgrade_all_btn, UiIcon.UPDATE, size=13)
+        self.force_upgrade_all_btn.clicked.connect(self._on_force_upgrade_all_clicked)
+        btn_layout.addWidget(self.force_upgrade_all_btn)
 
         self.open_mods_folder_btn = QPushButton("Open Mods Folder")
         self.open_mods_folder_btn.setToolTip("Open the mods folder in File Explorer")
+        apply_button_icon(self.open_mods_folder_btn, UiIcon.FOLDER, size=13)
         self.open_mods_folder_btn.clicked.connect(self._on_open_mods_folder_clicked)
         btn_layout.addWidget(self.open_mods_folder_btn)
 
-        context_hint = QLabel("Right-click an item for Inspect, Export, and Folder options.")
+        context_hint = QLabel(
+            "Right-click any item for Inspect, Export, Collections, and VS Code options."
+        )
         context_hint.setObjectName("HelperText")
         context_hint.setWordWrap(True)
         btn_layout.addWidget(context_hint)
@@ -151,9 +205,23 @@ class ModManagerHub(QWidget):
         scroll_area.setFrameShape(QFrame.Shape.NoFrame)
         scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         scroll_area.viewport().setObjectName("TransparentScrollContent")
-        scroll_area.setFixedWidth(256)
         scroll_area.setWidget(right_panel)
+        self._right_scroll_area: QScrollArea = scroll_area
+        self._right_panel: QWidget = right_panel
+        self._sync_right_panel_width()
         return scroll_area
+
+    def _sync_right_panel_width(self) -> None:
+        """Sizes the right panel scroll area to fit all styled buttons plus scrollbar."""
+        self._right_panel.ensurePolished()
+        sb_extent: int = self._right_scroll_area.style().pixelMetric(
+            QStyle.PixelMetric.PM_ScrollBarExtent
+        )
+        min_content_w: int = max(
+            self._right_panel.minimumSizeHint().width(),
+            self._right_panel.sizeHint().width(),
+        )
+        self._right_scroll_area.setFixedWidth(max(300, min_content_w + sb_extent + 8))
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
@@ -177,7 +245,7 @@ class ModManagerHub(QWidget):
         self.grip = CustomSizeGrip(self)
         self.grip.setFixedSize(16, 16)
 
-        target_w: int = max(1020, self.sizeHint().width())
+        target_w: int = max(1060, self.sizeHint().width())
         target_h: int = max(580, self.sizeHint().height())
         screen: Optional[QScreen] = QGuiApplication.primaryScreen()
         if screen is not None:
@@ -185,6 +253,7 @@ class ModManagerHub(QWidget):
             target_w = min(target_w, int(avail_geom.width() * 0.9))
             target_h = min(target_h, int(avail_geom.height() * 0.9))
         self.resize(target_w, target_h)
+        QTimer.singleShot(0, self._sync_right_panel_width)
         self._center_window()
 
     def resizeEvent(self, event: QResizeEvent) -> None:
@@ -246,9 +315,9 @@ class ModManagerHub(QWidget):
             self.edit_btn.setEnabled(True)
             self.rename_btn.setEnabled(is_pack)
             self.toggle_enabled_btn.setText(
-                ("Enable Pack" if folder.is_disabled else "Disable Pack")
+                ("Enable" if folder.is_disabled else "Disable")
                 if is_pack
-                else "Disable Selected"
+                else "Disable"
             )
             self.toggle_enabled_btn.setEnabled(is_pack)
             self.delete_btn.setText("Delete Pack" if is_pack else "Delete Selected")
@@ -262,9 +331,9 @@ class ModManagerHub(QWidget):
         self.edit_btn.setEnabled(has_selection)
         self.rename_btn.setEnabled(has_selection)
         self.toggle_enabled_btn.setText(
-            ("Enable Mod" if entry.is_disabled else "Disable Mod")
+            ("Enable" if entry.is_disabled else "Disable")
             if entry is not None
-            else "Disable Selected"
+            else "Disable"
         )
         self.toggle_enabled_btn.setEnabled(has_selection)
         self.delete_btn.setEnabled(has_selection)
@@ -370,6 +439,27 @@ class ModManagerHub(QWidget):
 
     def _on_remove_pack_controller(self, pack_dir: Path, pack_name: str) -> None:
         actions.remove_pack_controller(self, pack_dir, pack_name)
+
+    def _on_force_upgrade_clicked(self) -> None:
+        actions.force_upgrade_selected(self)
+
+    def _on_force_upgrade_pack_folder(self, folder: CatalogFolderInfo) -> None:
+        actions.force_upgrade_pack_folder(self, folder)
+
+    def _on_force_upgrade_all_clicked(self) -> None:
+        actions.force_upgrade_all_outdated_mods(self)
+
+    def _on_collections_clicked(self) -> None:
+        actions.open_collections_dialog(self)
+
+    def _on_add_to_collection_clicked(self) -> None:
+        actions.add_selected_to_collection(self)
+
+    def _on_enable_all_clicked(self) -> None:
+        actions.enable_all_mods(self)
+
+    def _on_disable_all_clicked(self) -> None:
+        actions.disable_all_mods(self)
 
     def mark_dirty(self) -> None:
         """Marks cached catalog stale so it refreshes on next show."""

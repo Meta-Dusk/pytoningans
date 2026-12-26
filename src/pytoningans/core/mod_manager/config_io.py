@@ -472,8 +472,28 @@ def ensure_config_file(config_path: Path, mod_folder_name: str) -> None:
         json.dump(new_config.to_dict(), f, indent=4)
 
 
+_PRESERVED_STANDALONE_META_KEYS: tuple[str, ...] = (
+    "mod_version",
+    "author",
+    "description",
+)
+
+
 def save_config_file(config_path: Path, config: ModConfig) -> None:
     """Serializes a ModConfig instance to config.json with indentation."""
+    payload: dict[str, Any] = config.to_dict()
+    if config_path.is_file():
+        try:
+            existing: Any = json.loads(config_path.read_text(encoding="utf-8"))
+            if isinstance(existing, dict):
+                for key in _PRESERVED_STANDALONE_META_KEYS:
+                    if (
+                        key not in payload and
+                        key in existing and existing[key] is not None
+                    ):
+                        payload[key] = existing[key]
+        except Exception:
+            pass
     with open(config_path, "w", encoding="utf-8") as f:
-        json.dump(config.to_dict(), f, indent=4)
+        json.dump(payload, f, indent=4)
 

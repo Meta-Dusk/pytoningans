@@ -201,3 +201,17 @@ controller and shared live module in three supported ways:
 !!! info
     Refer to the [BaseModPack](../api/modpack.md#pytoningans.core.api.BaseModPack) class for
     additional information regarding the methods you can hook into!
+
+---
+
+## Mod Collections vs. Modpacks
+
+While a **Modpack** bundles related entities, items, structures, and a shared `pack.py` controller into a single installable folder, a **Mod Collection** is a curated loadout that groups multiple modpacks and standalone mods into a switchable desktop experience.
+
+Open **Mod Collections** from the **Library** section of the **Mod Manager Hub** to:
+
+* **Create or Snapshot**: Build a collection manually or click **Snapshot Current Setup** to save all currently enabled packs and standalone mods. You can also right-click any pack or mod in the hub and choose **Add to Collection...**.
+* **Activate (`Switch` or `Additive`)**:
+  * *Switch to Collection* enables the collection (plus any installed transitive required dependencies) and disables other installed packs and standalone mods.
+  * *Enable Collection Only* enables the collection alongside whatever you already have active.
+* **Share via JSON**: Export collections to `.json` files and import them on another machine. If any listed mods or modpacks are not installed locally, click **Install Missing from Browser** to download available items from the community catalog.
