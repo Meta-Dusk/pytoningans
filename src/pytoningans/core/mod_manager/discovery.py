@@ -8,6 +8,12 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ..constants import EntityType
 from ..settings import SettingsManager
+from .dependencies import (
+    DependencyResolutionSnapshot,
+    invalidate_dependency_cache,
+    normalize_dependency_list,
+    resolve_dependency_states,
+)
 from .modpack import ModPack, ModPackRegistry, load_pack_manifest
 from .versioning import get_mod_compatibility
 
@@ -29,6 +35,7 @@ _MOD_LIST_CACHE: dict[_ModListCacheKey, list[ModEntryInfo]] = {}
 
 def invalidate_mod_list_cache(mods_dir: Optional[Path] = None) -> None:
     """Clears cached mod discovery entries for `mods_dir` (or all directories if None)."""
+    invalidate_dependency_cache(mods_dir)
     if mods_dir is None:
         _MOD_LIST_CACHE.clear()
         return
@@ -42,6 +49,8 @@ class _ParsedModMeta:
     display_name: str
     entity_type: str
     tags: list[str]
+    dependencies: list[str]
+    optional_dependencies: list[str]
     is_static: bool
     app_version: str
     config_version: int
@@ -58,12 +67,16 @@ class ModEntryInfo:
     pack_id: Optional[str] = None
     pack_name: Optional[str] = None
     tags: list[str] = field(default_factory=list)
+    dependencies: list[str] = field(default_factory=list)
+    optional_dependencies: list[str] = field(default_factory=list)
     app_version: str = ""
     config_version: int = 1
     is_outdated: bool = False
     outdated_reason: str = ""
     is_disabled: bool = False
     disabled_by_pack: bool = False
+    disabled_by_dependency: bool = False
+    dependency_error: str = ""
 
 
 def _iter_pack_sub_mod_dirs(pack_dir: Path) -> list[tuple[Path, str, EntityType]]:
@@ -146,6 +159,8 @@ def _scan_sub_entities_in_pack(
                 pack_id=pack_id,
                 pack_name=pack_name,
                 tags=meta.tags,
+                dependencies=meta.dependencies,
+                optional_dependencies=meta.optional_dependencies,
                 app_version=meta.app_version,
                 config_version=meta.config_version,
                 is_outdated=compat.is_outdated,
@@ -163,6 +178,8 @@ def _parse_mod_meta(
     display_name: str = mod_dir.name
     entity_type: str = default_type
     tags: list[str] = []
+    dependencies: list[str] = []
+    optional_dependencies: list[str] = []
     is_static: bool = False
     app_version: str = ""
     config_version: int = 1
@@ -180,6 +197,10 @@ def _parse_mod_meta(
                     t.lower().strip() for t in raw_tags
                     if isinstance(t, str) and t.strip()
                 ]
+                dependencies = normalize_dependency_list(data.get("dependencies"))
+                optional_dependencies = normalize_dependency_list(
+                    data.get("optional_dependencies")
+                )
                 is_static = data.get("is_static", False)
                 if not is_static and entity_type in (
                     EntityType.ITEM, EntityType.STRUCTURE
@@ -199,6 +220,8 @@ def _parse_mod_meta(
         display_name=display_name,
         entity_type=entity_type,
         tags=tags,
+        dependencies=dependencies,
+        optional_dependencies=optional_dependencies,
         is_static=is_static,
         app_version=app_version,
         config_version=config_version,
@@ -242,21 +265,31 @@ def _load_pack_entries(
     *,
     include_disabled: bool,
     settings_mgr: SettingsManager,
+    dep_snap: DependencyResolutionSnapshot,
 ) -> tuple[str, list[ModEntryInfo]]:
     pack_manifest = load_pack_manifest(item)
     pack_id: str = pack_manifest.id if pack_manifest else item.name
     pack_name: str = pack_manifest.name if pack_manifest else pack_id
-    pack_disabled: bool = settings_mgr.is_pack_disabled(pack_id)
+    pack_user_disabled: bool = settings_mgr.is_pack_disabled(pack_id)
+    pack_dep_error: str = dep_snap.disabled_packs_by_dep.get(pack_id, "")
+    pack_dep_disabled: bool = bool(pack_dep_error)
+    pack_disabled: bool = pack_user_disabled or pack_dep_disabled
 
-    if pack_disabled and not include_disabled:
-        return pack_name, []
+    if pack_disabled:
+        ModPackRegistry.unload_pack(pack_id)
+        if not include_disabled:
+            return pack_name, []
 
     sub_entries = _scan_sub_entities_in_pack(item, pack_id, pack_name)
     visible: list[ModEntryInfo] = []
     for sub in sub_entries:
         sub_self_disabled: bool = settings_mgr.is_mod_disabled(sub.mod_id)
+        sub_dep_error: str = dep_snap.disabled_mods_by_dep.get(sub.mod_id, "")
+        sub_dep_disabled: bool = pack_dep_disabled or bool(sub_dep_error)
         sub.disabled_by_pack = pack_disabled
-        sub.is_disabled = pack_disabled or sub_self_disabled
+        sub.disabled_by_dependency = sub_dep_disabled
+        sub.dependency_error = sub_dep_error or pack_dep_error
+        sub.is_disabled = pack_disabled or sub_self_disabled or sub_dep_disabled
         if include_disabled or not sub.is_disabled:
             visible.append(sub)
 
@@ -310,6 +343,9 @@ def get_detailed_mod_list(
             and item.name.lower() not in ignored_folders
         )
     ]
+    dep_snap: DependencyResolutionSnapshot = resolve_dependency_states(
+        mods_dir, ignored_folders, force_refresh=force_refresh
+    )
     total: int = len(candidates)
 
     for idx, item in enumerate(candidates, start=1):
@@ -318,6 +354,7 @@ def get_detailed_mod_list(
                 item,
                 include_disabled=include_disabled,
                 settings_mgr=settings_mgr,
+                dep_snap=dep_snap,
             )
             results.extend(sub_entries)
             if on_progress is not None:
@@ -325,7 +362,10 @@ def get_detailed_mod_list(
             continue
 
         if (item / "sprite_sheet.png").exists() or (item / "config.json").exists():
-            mod_disabled: bool = settings_mgr.is_mod_disabled(item.name)
+            mod_user_disabled: bool = settings_mgr.is_mod_disabled(item.name)
+            mod_dep_error: str = dep_snap.disabled_mods_by_dep.get(item.name, "")
+            mod_dep_disabled: bool = bool(mod_dep_error)
+            mod_disabled: bool = mod_user_disabled or mod_dep_disabled
             if mod_disabled and not include_disabled:
                 if on_progress is not None:
                     on_progress(idx, total, f"Skipped: {item.name}")
@@ -342,12 +382,16 @@ def get_detailed_mod_list(
                     pack_id=None,
                     pack_name=None,
                     tags=meta.tags,
+                    dependencies=meta.dependencies,
+                    optional_dependencies=meta.optional_dependencies,
                     app_version=meta.app_version,
                     config_version=meta.config_version,
                     is_outdated=compat.is_outdated,
                     outdated_reason=compat.reason,
                     is_disabled=mod_disabled,
                     disabled_by_pack=False,
+                    disabled_by_dependency=mod_dep_disabled,
+                    dependency_error=mod_dep_error,
                 )
             )
             if on_progress is not None:
@@ -381,19 +425,27 @@ def get_available_packs(
         return packs
 
     settings_mgr: SettingsManager = SettingsManager.get()
+    dep_snap: DependencyResolutionSnapshot = resolve_dependency_states(
+        mods_dir, ignored_folders
+    )
     for item in mods_dir.iterdir():
         if (
-            not item.is_dir()
-            or item.name.startswith(("_", "."))
-            or item.name.lower() in ignored_folders
-            or not (item / "pack.json").exists()
+            not item.is_dir() or
+            item.name.startswith(("_", ".")) or
+            item.name.lower() in ignored_folders or
+            not (item / "pack.json").exists()
         ):
             continue
 
         manifest: Optional[ModPackConfig] = load_pack_manifest(item)
         if manifest is None:
             continue
-        if settings_mgr.is_pack_disabled(manifest.id):
+        is_pack_disabled: bool = (
+            settings_mgr.is_pack_disabled(manifest.id)
+            or manifest.id in dep_snap.disabled_packs_by_dep
+        )
+        if is_pack_disabled:
+            ModPackRegistry.unload_pack(manifest.id)
             if include_disabled:
                 packs[manifest.id] = ModPack(manifest=manifest, folder_path=item)
             continue

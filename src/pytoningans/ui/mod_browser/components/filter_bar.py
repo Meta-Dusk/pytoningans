@@ -31,33 +31,36 @@ class FilterBarWidget(QWidget):
 
         # Search Bar
         self.search_input = QLineEdit()
-        self.search_input.setPlaceholderText("Search mods by name, author, tag, or pack contents...")
+        self.search_input.setPlaceholderText("Search mods, authors, tags...")
         self.search_input.setClearButtonEnabled(True)
         self.search_input.textChanged.connect(lambda: self.filters_changed.emit())
         layout.addWidget(self.search_input, stretch=3)
 
         # Category Filter
         self.category_combo = QComboBox()
-        self.category_combo.addItem("All Categories", "all")
-        self.category_combo.addItem("Local Creations Only", "local")
-        self.category_combo.addItem("Modpacks Only", "pack")
-        self.category_combo.addItem("Entities Only", EntityType.ENTITY)
-        self.category_combo.addItem("Items Only", EntityType.ITEM)
-        self.category_combo.addItem("Structures Only", EntityType.STRUCTURE)
-        self.category_combo.currentIndexChanged.connect(lambda: self.filters_changed.emit())
+        self.category_combo.addItem("All", "all")
+        self.category_combo.addItem("Local Drafts", "local")
+        self.category_combo.addItem("Modpacks", "pack")
+        self.category_combo.addItem("Entities", EntityType.ENTITY)
+        self.category_combo.addItem("Items", EntityType.ITEM)
+        self.category_combo.addItem("Structures", EntityType.STRUCTURE)
+        self.category_combo.currentIndexChanged.connect(
+            lambda: self.filters_changed.emit()
+        )
         layout.addWidget(self.category_combo, stretch=1)
 
         # Sort Filter
         self.sort_combo = QComboBox()
-        self.sort_combo.addItem("Highest Rated", "rating")
+        self.sort_combo.addItem("Top Rated", "rating")
         self.sort_combo.addItem("Most Downloaded", "downloads")
-        self.sort_combo.addItem("Newest Releases", "newest")
-        self.sort_combo.addItem("Alphabetical (A-Z)", "name")
+        self.sort_combo.addItem("Newest", "newest")
+        self.sort_combo.addItem("A-Z", "name")
         self.sort_combo.currentIndexChanged.connect(lambda: self.filters_changed.emit())
         layout.addWidget(self.sort_combo, stretch=1)
 
         # Installed Only Toggle
-        self.installed_checkbox = QCheckBox("Installed Only")
+        self.installed_checkbox = QCheckBox("Installed")
+        self.installed_checkbox.setToolTip("Show installed mods only")
         self.installed_checkbox.toggled.connect(lambda: self.filters_changed.emit())
         layout.addWidget(self.installed_checkbox)
 

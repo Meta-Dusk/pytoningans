@@ -3,8 +3,13 @@ from __future__ import annotations
 
 import os, subprocess, sys
 from pathlib import Path
+from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtCore import QTimer
+from PySide6.QtWidgets import QApplication, QDialog
+
+if TYPE_CHECKING:
+    from PySide6.QtCore import QCoreApplication
 
 
 RESTART_EXIT_CODE: int = 75
@@ -35,10 +40,16 @@ def restart_application() -> bool:
     Requests a clean exit with `RESTART_EXIT_CODE` so `main()` can finish
     teardown before launching a fresh PyToNingans instance.
     """
-    app = QApplication.instance()
+    app: Optional[QCoreApplication] = QApplication.instance()
     if app is None:
         return False
-    app.exit(RESTART_EXIT_CODE)
+    if isinstance(app, QApplication):
+        for widget in list(app.topLevelWidgets()):
+            if isinstance(widget, QDialog) and widget.isVisible():
+                widget.reject()
+            elif widget.isVisible():
+                widget.hide()
+    QTimer.singleShot(0, lambda: app.exit(RESTART_EXIT_CODE))
     return True
 
 

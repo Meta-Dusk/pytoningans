@@ -17,6 +17,7 @@ from .custom_ui import CustomUIManager
 
 from .world import WorldOverlay
 from .mod_manager import ModManager
+from .mod_manager.dependencies import parse_dependency_spec, resolve_dependency_states
 from .mod_manager.modpack import ModPackRegistry
 from .spawning import SpawningSystem
 from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
@@ -28,6 +29,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QScreen
     from .api import BaseBehavior, IEntity, IItem, IStructure
     from .entity import BaseEntity
+    from .mod_manager.dependencies import InstalledModVersion
     
 
 class EntityManager:
@@ -245,6 +247,41 @@ class EntityManager:
             self._stats_overlay.deleteLater()
             self._stats_overlay = None
 
+    def has_mod(self, spec: str) -> bool:
+        """
+        Returns True if the mod/modpack referenced by `spec` is installed,
+        enabled, and matches any version constraints in `spec`.
+        """
+        parsed = parse_dependency_spec(spec)
+        if not parsed.is_valid:
+            return False
+        snap = resolve_dependency_states(self.mod_manager.mods_dir)
+        entry: Optional[InstalledModVersion] = snap.installed.get(parsed.mod_id)
+        if entry is None or not entry.is_enabled:
+            return False
+        return parsed.matches_version(entry.version)
+
+    def get_mod_version(self, mod_id: str) -> Optional[str]:
+        """Returns the installed version string for `mod_id`, or None if absent."""
+        clean_id: str = str(mod_id).strip()
+        if not clean_id:
+            return None
+        snap = resolve_dependency_states(self.mod_manager.mods_dir)
+        entry: Optional[InstalledModVersion] = snap.installed.get(clean_id)
+        return entry.version if entry is not None else None
+
+    def get_mod_api(self, pack_id: str) -> Optional[Any]:
+        """Returns the public integration API exposed by a loaded modpack."""
+        clean_id: str = str(pack_id).strip()
+        if not clean_id:
+            return None
+        pack = ModPackRegistry.get_pack(clean_id)
+        return pack.get_public_api() if pack is not None else None
+
+    def get_loaded_pack_ids(self) -> list[str]:
+        """Returns the sorted list of currently loaded modpack IDs."""
+        return sorted(ModPackRegistry.get_loaded_pack_ids())
+
     def spawn_entity(
         self,
         mod_id: ModId,
@@ -257,6 +294,18 @@ class EntityManager:
     ) -> Optional[BaseEntity]:
         """Dynamically spawns a living Entity, Structure, or Item based on mod config."""
         mod_folder: str = str(mod_id)
+        dep_snap = resolve_dependency_states(self.mod_manager.mods_dir)
+        dep_error: str = dep_snap.disabled_mods_by_dep.get(mod_folder, "")
+        if not dep_error and ":" in mod_folder:
+            pack_key: str = mod_folder.split(":", 1)[0]
+            dep_error = dep_snap.disabled_packs_by_dep.get(pack_key, "")
+        if dep_error:
+            print(
+                f"[EntityManager] Cannot spawn '{mod_folder}': disabled due to "
+                f"unsatisfied required dependencies ({dep_error})."
+            )
+            return None
+
         mod_manager = ModManager(self.mod_manager.mods_dir)
         mod_manager.load_mod(mod_folder)
         if fade_in is not None:
@@ -343,23 +392,59 @@ class EntityManager:
             entity.mod_manager.pack.on_entity_spawned(entity)
 
         behavior: Optional[BaseBehavior] = entity.behavior
-        if behavior is None: return
-        
-        try:
-            if isinstance(entity, Entity) and isinstance(behavior, BaseEntityBehavior):
-                behavior.on_spawn(cast("IEntity", entity))
-                
-            elif isinstance(entity, BaseStructure) and isinstance(behavior, BaseStructureBehavior):
-                behavior.on_spawn(cast("IStructure", entity))
+        if behavior is not None:
+            try:
+                if (
+                    isinstance(entity, Entity) and
+                    isinstance(behavior, BaseEntityBehavior)
+                ):
+                    behavior.on_spawn(cast("IEntity", entity))
+                elif (
+                    isinstance(entity, BaseStructure) and
+                    isinstance(behavior, BaseStructureBehavior)
+                ):
+                    behavior.on_spawn(cast("IStructure", entity))
+                elif (
+                    isinstance(entity, BaseItem) and
+                    isinstance(behavior, BaseItemBehavior)
+                ):
+                    behavior.on_spawn(cast("IItem", entity))
+            except Exception as e:
+                mod_folder: str = (
+                    "?" if self.mod_manager is None
+                    else self.mod_manager.current_mod_folder
+                )
+                print(
+                    "Custom Behavior on_spawn Error "
+                    f"({mod_folder}): {e}"
+                )
 
-            elif isinstance(entity, BaseItem) and isinstance(behavior, BaseItemBehavior):
-                behavior.on_spawn(cast("IItem", entity))
-        except Exception as e:
-            mod_folder: str = "?" if self.mod_manager is None else self.mod_manager.current_mod_folder
-            print(
-                "Custom Behavior on_spawn Error "
-                f"({mod_folder}): {e}"
-            )
+        # Attach cross-modpack behavior integrations after the entity's own on_spawn
+        # so the entity can configure preferences via get_mod_api() first.
+        for pack in list(ModPackRegistry.get_all_packs().values()):
+            for integration in pack.get_entity_integrations(entity):
+                if not entity.attach_behavior(integration):
+                    continue
+                try:
+                    if (
+                        isinstance(entity, Entity) and
+                        isinstance(integration, BaseEntityBehavior)
+                    ):
+                        integration.on_spawn(cast("IEntity", entity))
+                    elif (
+                        isinstance(entity, BaseStructure) and
+                        isinstance(integration, BaseStructureBehavior)
+                    ):
+                        integration.on_spawn(cast("IStructure", entity))
+                    elif (
+                        isinstance(entity, BaseItem) and
+                        isinstance(integration, BaseItemBehavior)
+                    ):
+                        integration.on_spawn(cast("IItem", entity))
+                except Exception as e:
+                    print(
+                        f"Modpack Integration on_spawn Error ({pack.id}): {e}"
+                    )
     
     def remove_entity(self, entity: BaseEntity) -> None:
         mod_folder: Optional[str] = (

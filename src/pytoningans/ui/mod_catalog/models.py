@@ -31,6 +31,7 @@ COUNT_BADGE_COLOR = QColor("#475569")
 VERSION_BADGE_COLOR = QColor("#059669")
 OUTDATED_BADGE_COLOR = QColor("#d97706")
 DISABLED_BADGE_COLOR = QColor("#64748b")
+MISSING_DEP_BADGE_COLOR = QColor("#dc2626")
 
 
 @dataclass(slots=True)
@@ -51,3 +52,7 @@ class CatalogFolderInfo:
     is_outdated: bool = False
     outdated_reason: str = ""
     is_disabled: bool = False
+    disabled_by_dependency: bool = False
+    dependency_error: str = ""
+    dependencies: list[str] = field(default_factory=list)
+    optional_dependencies: list[str] = field(default_factory=list)

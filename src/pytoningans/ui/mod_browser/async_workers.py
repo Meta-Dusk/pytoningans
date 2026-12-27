@@ -7,6 +7,7 @@ Keeps the main desktop UI responsive with 0ms freezing.
 """
 from __future__ import annotations
 
+from collections.abc import Sequence
 from typing import TYPE_CHECKING, Optional, Literal
 from PySide6.QtCore import QThread, Signal
 
@@ -96,6 +97,62 @@ class ModInstallWorker(QThread):
             self.install_completed.emit(False, f"Operation failed: {e}", self.mod_item)
 
 
+class BatchModInstallWorker(QThread):
+    """Background worker installing/updating an ordered queue of mods and dependencies."""
+
+    progress_changed = Signal(int, int, str)
+    batch_completed = Signal(bool, str, object)
+    """Emits `(all_success, summary_message, results_list)`."""
+
+    def __init__(
+        self,
+        client: ModBrowserClient,
+        queue: Sequence[tuple[CommunityModItem, _InstallWorkerAction]],
+        parent: Optional[QObject] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.client: ModBrowserClient = client
+        self.queue: list[tuple[CommunityModItem, _InstallWorkerAction]] = list(queue)
+
+    def run(self) -> None:
+        total: int = len(self.queue)
+        results: list[tuple[str, bool, str]] = []
+        failed_msgs: list[str] = []
+        for idx, (mod_item, action) in enumerate(self.queue, start=1):
+            verb: str = (
+                "Updating"
+                if action == "update"
+                else ("Uninstalling" if action == "uninstall" else "Installing")
+            )
+            self.progress_changed.emit(idx, total, f"{verb} '{mod_item.name}' ({idx}/{total})...")
+            try:
+                match action:
+                    case "install":
+                        ok, msg = self.client.install_mod(mod_item)
+                    case "update":
+                        ok, msg = self.client.update_mod(mod_item)
+                    case "uninstall":
+                        ok, msg = self.client.uninstall_mod(mod_item)
+                    case _:
+                        ok, msg = False, f"Unknown action '{action}'."
+            except Exception as e:
+                ok, msg = False, f"Operation failed: {e}"
+            results.append((mod_item.name, ok, msg))
+            if not ok:
+                failed_msgs.append(f"{mod_item.name}: {msg}")
+
+        succeeded: int = sum(1 for _, ok, _ in results if ok)
+        if not failed_msgs:
+            summary: str = f"Successfully installed/updated {succeeded} of {total} mod(s)."
+            self.batch_completed.emit(True, summary, results)
+        else:
+            summary = (
+                f"Completed {succeeded} of {total} mod(s).\n\nErrors:\n• "
+                + "\n• ".join(failed_msgs)
+            )
+            self.batch_completed.emit(False, summary, results)
+
+
 class AuthWorker(QThread):
     """Background worker for asynchronous Supabase Auth sign-in and sign-up requests."""
 
@@ -175,3 +232,61 @@ class AdminCheckWorker(QThread):
             self.check_completed.emit(self.cloud.is_admin())
         except Exception:
             self.check_completed.emit(False)
+
+
+class CollectionsSyncWorker(QThread):
+    """Background worker for syncing community mod collections from Supabase."""
+
+    sync_completed = Signal(bool, str, int)
+
+    def __init__(
+        self, client: ModBrowserClient, parent: Optional[QObject] = None
+    ) -> None:
+        super().__init__(parent)
+        self.client: ModBrowserClient = client
+
+    def run(self) -> None:
+        try:
+            if not self.client._catalog_items and self.client.cloud.is_configured:
+                self.client.refresh_catalog_from_cloud()
+            ok, msg = self.client.refresh_collections_from_cloud()
+            self.sync_completed.emit(ok, msg, len(self.client._community_collections))
+        except Exception as exc:
+            self.sync_completed.emit(False, f"Collections sync error: {exc}", 0)
+
+
+class CollectionPublishWorker(QThread):
+    """Background worker for publishing or unpublishing a community mod collection."""
+
+    completed = Signal(bool, str, object)
+
+    def __init__(
+        self,
+        client: ModBrowserClient,
+        action: Literal["publish", "unpublish"],
+        *,
+        collection: object = None,
+        collection_id: str = "",
+        parent: Optional[QObject] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.client: ModBrowserClient = client
+        self.action: Literal["publish", "unpublish"] = action
+        self.collection: object = collection
+        self.collection_id: str = collection_id
+
+    def run(self) -> None:
+        try:
+            if self.action == "publish":
+                ok, msg, item = self.client.publish_community_collection(self.collection)
+                self.completed.emit(ok, msg, item)
+                return
+            if self.action == "unpublish":
+                ok, msg = self.client.unpublish_community_collection(self.collection_id)
+                self.completed.emit(ok, msg, None)
+                return
+            self.completed.emit(
+                False, f"Unknown collection action '{self.action}'.", None
+            )
+        except Exception as exc:
+            self.completed.emit(False, f"Collection request failed: {exc}", None)

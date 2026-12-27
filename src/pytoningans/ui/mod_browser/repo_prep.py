@@ -15,6 +15,8 @@ from typing import Any
 from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.mod_manager import (
     ModPackRegistry,
+    force_upgrade_mod,
+    force_upgrade_pack,
     invalidate_mod_list_cache,
     scan_pack_sub_mods,
 )
@@ -124,6 +126,14 @@ def _upgrade_pack_manifests(
     target_dir: Path, mod_id: str, author: str, app_ver: str
 ) -> tuple[list[str], str, str, str]:
     upgraded: list[str] = []
+    batch_res = force_upgrade_pack(
+        target_dir.parent, target_dir.name, invalidate_cache=False
+    )
+    for item_res in batch_res.upgraded:
+        if ":" in item_res.target_id:
+            rel_sub = item_res.target_id.split(":", 1)[1]
+            upgraded.append(f"{rel_sub}/config.json")
+
     pack_json: Path = target_dir / "pack.json"
     p_data: dict[str, Any] = _read_json(pack_json) if pack_json.is_file() else {}
     changed: bool = False
@@ -155,26 +165,6 @@ def _upgrade_pack_manifests(
         _write_json(pack_json, p_data)
         upgraded.append("pack.json")
 
-    for sub_cfg in target_dir.rglob("config.json"):
-        if any(part.startswith(".") or part == "__pycache__" for part in sub_cfg.parts):
-            continue
-        try:
-            c_data: dict[str, Any] = _read_json(sub_cfg)
-        except Exception:
-            continue
-        sub_changed: bool = False
-        raw_ver = c_data.get("version")
-        cur_cfg_ver: int = int(raw_ver) if isinstance(raw_ver, int) else 0
-        if cur_cfg_ver < CURRENT_CONFIG_VERSION:
-            c_data["version"] = CURRENT_CONFIG_VERSION
-            sub_changed = True
-        if c_data.get("app_version") != app_ver:
-            c_data["app_version"] = app_ver
-            sub_changed = True
-        if sub_changed:
-            _write_json(sub_cfg, c_data)
-            upgraded.append(sub_cfg.relative_to(target_dir).as_posix())
-
     title: str = str(p_data.get("name") or mod_id)
     version: str = str(p_data.get("version") or "1.0.0")
     desc: str = str(p_data.get("description") or f"A PyToNingans modpack ({title}).")
@@ -188,6 +178,16 @@ def _upgrade_standalone_manifest(
     cfg_path: Path = target_dir / "config.json"
     if not cfg_path.is_file():
         return upgraded, mod_id, "1.0.0", f"A PyToNingans mod ({mod_id})."
+
+    if (target_dir / "sprite_sheet.png").is_file():
+        mod_res = force_upgrade_mod(
+            target_dir.parent,
+            target_dir.name,
+            sync_pack=False,
+            invalidate_cache=False,
+        )
+        if mod_res.success:
+            upgraded.append("config.json")
 
     try:
         c_data: dict[str, Any] = _read_json(cfg_path)
@@ -212,7 +212,8 @@ def _upgrade_standalone_manifest(
 
     if changed:
         _write_json(cfg_path, c_data)
-        upgraded.append("config.json")
+        if "config.json" not in upgraded:
+            upgraded.append("config.json")
 
     title: str = str(c_data.get("name") or mod_id)
     version: str = str(c_data.get("mod_version") or "1.0.0")

@@ -5,7 +5,8 @@ from pathlib import Path
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QFontDatabase, QFont
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEvent, Qt, QTimer
+from shiboken6 import isValid
 
 from pytoningans.core.constants import APP_CONFIG, EntityType
 from pytoningans.core.discord_rpc import DiscordRPCManager
@@ -28,9 +29,16 @@ from pytoningans.utils import (
 
 
 def _close_open_windows(menu: MainMenu) -> None:
-    """Closes all cached child dialogs and the main control panel window."""
+    """
+    Closes all cached child dialogs, remaining top-level widgets, and the main window.
+    """
     menu.shutdown_dialogs()
     menu.close()
+    for widget in list(QApplication.topLevelWidgets()):
+        if not isValid(widget): continue
+        widget.hide()
+        widget.close()
+        widget.deleteLater()
 
 
 def main() -> None:
@@ -143,10 +151,13 @@ def main() -> None:
 
     exit_code: int = app.exec()
     tray.hide()
+    tray.deleteLater()
     _close_open_windows(menu)
     entity_manager.shutdown()
     discord_rpc.shutdown()
     log_manager.shutdown()
+    app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
+    app.processEvents()
     final_code: int = handle_post_exit_restart(exit_code)
     sys.exit(final_code)
 

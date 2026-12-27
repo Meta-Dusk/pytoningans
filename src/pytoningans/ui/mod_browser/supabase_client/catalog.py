@@ -71,6 +71,11 @@ class SupabaseCatalogMixin(SupabaseBase):
             rel_app_ver if _psv(rel_app_ver) >= _psv(row_app_ver) else row_app_ver
         )
 
+        row_deps: list[str] = list(row.get("dependencies") or [])
+        rel_deps: list[str] = list(latest_release.get("dependencies") or [])
+        row_opt_deps: list[str] = list(row.get("optional_dependencies") or [])
+        rel_opt_deps: list[str] = list(latest_release.get("optional_dependencies") or [])
+
         return {
             "id": row.get("id"),
             "name": row.get("name"),
@@ -78,8 +83,13 @@ class SupabaseCatalogMixin(SupabaseBase):
             "version": row.get("version"),
             "author": row.get("author"),
             "author_id": row.get("author_id"),
+            "author_badges": list(row.get("author_badges") or []),
+            "github_username": row.get("github_username"),
+            "author_avatar_url": row.get("author_avatar_url"),
             "description": row.get("description", ""),
             "tags": list(row.get("tags") or []),
+            "dependencies": rel_deps if rel_deps else row_deps,
+            "optional_dependencies": rel_opt_deps if rel_opt_deps else row_opt_deps,
             "rating": avg_rating,
             "rating_count": rating_count,
             "downloads": int(row.get("downloads", 0)),
@@ -87,6 +97,7 @@ class SupabaseCatalogMixin(SupabaseBase):
             "is_pack": bool(row.get("is_pack", False)),
             "contained_entities": list(row.get("contained_entities") or []),
             "icon_url": row.get("icon_url"),
+            "preview_image_path": row.get("preview_image_path"),
             "package_url": row.get("package_url"),
             "repo_url": row.get("repo_url"),
             "config_version": effective_config_version,
@@ -107,6 +118,8 @@ class SupabaseCatalogMixin(SupabaseBase):
                     "target_app_version": r.get("target_app_version", _DEFAULT_APP_VERSION),
                     "download_url": r.get("download_url"),
                     "package_hash": r.get("package_hash"),
+                    "dependencies": list(r.get("dependencies") or []),
+                    "optional_dependencies": list(r.get("optional_dependencies") or []),
                 }
                 for r in releases_list
             ],

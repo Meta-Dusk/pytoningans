@@ -7,6 +7,7 @@ from .dialogue_panel import DialoguePanel
 from .physics_panel import PhysicsPanel
 from .instance_names_panel import InstanceNamesPanel
 from .tags_panel import TagsPanel
+from .dependencies_panel import DependenciesPanel
 from .modpack_panel import ModPackControllerPanel
 
 __all__ = [
@@ -20,6 +21,7 @@ __all__ = [
     "PhysicsPanel",
     "InstanceNamesPanel",
     "TagsPanel",
+    "DependenciesPanel",
     "ModPackControllerPanel",
 ]
 

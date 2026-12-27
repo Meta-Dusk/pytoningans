@@ -11,6 +11,7 @@ from ..theme import UiIcon, paint_themed_icon
 from .models import (
     COUNT_BADGE_COLOR,
     DISABLED_BADGE_COLOR,
+    MISSING_DEP_BADGE_COLOR,
     OUTDATED_BADGE_COLOR,
     PACK_BADGE_COLOR,
     ROLE_ENTRY,
@@ -145,7 +146,15 @@ class ModCatalogDelegate(QStyledItemDelegate):
         pack_label: str = entry.pack_name or ""
         pack_w: int = (badge_fm.horizontalAdvance(pack_label) + 12) if pack_label else 0
 
-        dis_label: str = "Disabled" if entry.is_disabled else ""
+        if entry.disabled_by_dependency:
+            dis_label: str = "Missing Dep"
+            dis_color: QColor = MISSING_DEP_BADGE_COLOR
+        elif entry.is_disabled:
+            dis_label = "Disabled"
+            dis_color = DISABLED_BADGE_COLOR
+        else:
+            dis_label = ""
+            dis_color = DISABLED_BADGE_COLOR
         dis_w: int = (badge_fm.horizontalAdvance(dis_label) + 12) if dis_label else 0
 
         pills_total_w: int = (
@@ -181,7 +190,7 @@ class ModCatalogDelegate(QStyledItemDelegate):
             pill_x -= dis_w
             dis_rect = QRect(pill_x, pill_y, dis_w, pill_h)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(DISABLED_BADGE_COLOR))
+            painter.setBrush(QBrush(dis_color))
             painter.drawRoundedRect(dis_rect, 4, 4)
             painter.setPen(QColor("#ffffff"))
             painter.drawText(dis_rect, Qt.AlignmentFlag.AlignCenter, dis_label)
@@ -308,7 +317,15 @@ class ModCatalogDelegate(QStyledItemDelegate):
         ver_label: str = f"v{folder.version}" if folder.version else ""
         ver_w: int = (badge_fm.horizontalAdvance(ver_label) + 12) if ver_label else 0
 
-        dis_label: str = "Disabled" if folder.is_disabled else ""
+        if folder.disabled_by_dependency:
+            dis_label: str = "Missing Dep"
+            dis_color: QColor = MISSING_DEP_BADGE_COLOR
+        elif folder.is_disabled:
+            dis_label = "Disabled"
+            dis_color = DISABLED_BADGE_COLOR
+        else:
+            dis_label = ""
+            dis_color = DISABLED_BADGE_COLOR
         dis_w: int = (badge_fm.horizontalAdvance(dis_label) + 12) if dis_label else 0
 
         pills_total_w: int = (
@@ -353,7 +370,7 @@ class ModCatalogDelegate(QStyledItemDelegate):
             pill_x -= dis_w
             dis_rect = QRect(pill_x, pill_y, dis_w, pill_h)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(DISABLED_BADGE_COLOR))
+            painter.setBrush(QBrush(dis_color))
             painter.drawRoundedRect(dis_rect, 4, 4)
             painter.setPen(QColor("#ffffff"))
             painter.drawText(dis_rect, Qt.AlignmentFlag.AlignCenter, dis_label)

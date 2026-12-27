@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Optional, cast
 
 from ..api.modpack import ModPackConfig
 from .behavior_loader import register_api_aliases
+from .dependencies import normalize_dependency_list
 from .script_imports import (
     ensure_package_chain,
     load_mods_enum_module,
@@ -26,7 +27,7 @@ from .script_imports import (
 if TYPE_CHECKING:
     from ..entity import BaseEntity
     from ..entity_manager import EntityManager
-    from ..api import BaseModPack, PackMenuAction, IBaseEntity, IEntityManager
+    from ..api import BaseBehavior, BaseModPack, PackMenuAction, IBaseEntity, IEntityManager
 
 
 class ModPack:
@@ -105,6 +106,41 @@ class ModPack:
                 print(f"Error in {self.id} get_context_menu_actions: {e}")
         return []
 
+    def get_entity_integrations(self, entity: BaseEntity) -> list[BaseBehavior]:
+        """Collects cross-modpack `BaseBehavior` integrations for a spawning object."""
+        if self.controller is None:
+            return []
+        if (
+            self.controller.entity_manager is None and
+            ModPackRegistry._entity_manager is not None
+        ):
+            self.controller.entity_manager = cast(
+                "IEntityManager", ModPackRegistry._entity_manager
+            )
+        try:
+            result = self.controller.get_entity_integrations(cast("IBaseEntity", entity))
+            return list(result) if result else []
+        except Exception as e:
+            print(f"Error in {self.id} get_entity_integrations: {e}")
+            return []
+
+    def get_public_api(self) -> Optional[Any]:
+        """Returns this pack controller's public integration API object, if any."""
+        if self.controller is None:
+            return None
+        if (
+            self.controller.entity_manager is None and
+            ModPackRegistry._entity_manager is not None
+        ):
+            self.controller.entity_manager = cast(
+                "IEntityManager", ModPackRegistry._entity_manager
+            )
+        try:
+            return self.controller.get_public_api()
+        except Exception as e:
+            print(f"Error in {self.id} get_public_api: {e}")
+            return None
+
 
 def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
     """Reads and parses pack.json from pack_dir. Returns None if invalid or missing."""
@@ -131,6 +167,10 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
             s.strip() for s in data.get("sub_mods", [])
             if isinstance(s, str) and s.strip()
         ]
+        dependencies: list[str] = normalize_dependency_list(data.get("dependencies"))
+        optional_dependencies: list[str] = normalize_dependency_list(
+            data.get("optional_dependencies")
+        )
 
         return ModPackConfig(
             id=pack_id,
@@ -142,6 +182,8 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
             shared_script=shared_script,
             tags=tags,
             sub_mods=sub_mods,
+            dependencies=dependencies,
+            optional_dependencies=optional_dependencies,
         )
     except Exception as e:
         print(f"Failed to read pack.json at {pack_dir}: {e}")
@@ -531,6 +573,16 @@ class ModPackRegistry:
     def get_all_packs(cls) -> dict[str, ModPack]:
         """Returns a shallow copy of all currently loaded ModPack instances."""
         return dict(cls._active_packs)
+
+    @classmethod
+    def unload_pack(cls, pack_id: str) -> None:
+        """Unloads a single cached ModPack instance and its registered modules."""
+        pack: Optional[ModPack] = cls._active_packs.pop(pack_id, None)
+        if pack is None:
+            return
+        for mod_name in pack._registered_module_names:
+            sys.modules.pop(mod_name, None)
+        pack._local_modules.clear()
 
     @classmethod
     def clear(cls) -> None:

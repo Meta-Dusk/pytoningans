@@ -28,7 +28,9 @@ jobs:
       PYTHONIOENCODING: "utf-8"
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
 
       - name: Check release version
         id: version
@@ -59,7 +61,7 @@ jobs:
 
       - name: Set up uv
         if: steps.version.outputs.should_build == 'true'
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v7
         with:
           enable-cache: true
 
@@ -160,27 +162,13 @@ jobs:
           VERSION: ${{ steps.version.outputs.version }}
           TAG: ${{ steps.version.outputs.tag }}
         run: |
-          $prBody = ""
-          try {
-            $fetched = gh api "repos/$($env:GITHUB_REPOSITORY)/commits/$($env:GITHUB_SHA)/pulls" --jq '.[0].body // ""' 2>$null
-            if ($LASTEXITCODE -eq 0 -and $fetched) {
-              $prBody = ($fetched -join "`n").Trim()
-            }
-          } catch {
-            $prBody = ""
-          }
-          $global:LASTEXITCODE = 0
-          if (-not $prBody) {
-            $prBody = "<!-- Paste PR changelog here -->"
-          }
-
-          $templatePath = ".github/RELEASE_TEMPLATE.md"
-          $template = Get-Content -Path $templatePath -Raw -Encoding utf8
-          $rendered = $template.Replace("{{VERSION}}", $env:VERSION).Replace("{{TAG}}", $env:TAG).Replace("{{PR_NOTES}}", $prBody)
-
           $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
-          $rendered | Set-Content -Path $notesFile -Encoding utf8
-          Write-Host "Rendered draft release notes to $notesFile."
+          uv run python src/tools/render_release_notes.py `
+            --version $env:VERSION `
+            --tag $env:TAG `
+            --template .github/RELEASE_TEMPLATE.md `
+            --output $notesFile
+          $global:LASTEXITCODE = 0
           exit 0
 
       - name: Publish GitHub Release

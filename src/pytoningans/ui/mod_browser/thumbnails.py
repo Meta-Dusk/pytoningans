@@ -23,8 +23,15 @@ if TYPE_CHECKING:
 _MAX_REMOTE_IMAGE_BYTES: int = 5 * 1024 * 1024
 _DEFAULT_TIMEOUT_SEC: float = 5.0
 ICON_FILENAMES: tuple[str, ...] = ("icon.png", "icon.webp", "icon.jpg", "icon.jpeg")
+BANNER_FILENAMES: tuple[str, ...] = (
+    "banner.png",
+    "banner.webp",
+    "banner.jpg",
+    "banner.jpeg",
+)
 _LOCAL_THUMB_CACHE: dict[tuple[str, int, int], QPixmap] = {}
-_REMOTE_THUMB_CACHE: dict[tuple[str, int], QPixmap] = {}
+_LOCAL_BANNER_CACHE: dict[tuple[str, int, int, int], QPixmap] = {}
+_REMOTE_THUMB_CACHE: dict[tuple[str, int, int], QPixmap] = {}
 
 _TYPE_SORT_ORDER: dict[str, int] = {
     EntityType.ENTITY: 0,
@@ -57,6 +64,7 @@ class PackSubModPreview:
 def clear_thumbnail_caches() -> None:
     """Clears in-memory local and remote thumbnail caches."""
     _LOCAL_THUMB_CACHE.clear()
+    _LOCAL_BANNER_CACHE.clear()
     _REMOTE_THUMB_CACHE.clear()
 
 
@@ -93,21 +101,30 @@ def validate_image_url_syntax(url: str) -> tuple[bool, str]:
     return True, "URL syntax is valid."
 
 
-def _scale_image(img: QImage, size: int) -> QImage:
+def _scale_image(
+    img: QImage, size: int, max_height: Optional[int] = None
+) -> QImage:
+    target_h: int = max_height if max_height is not None else size
     return img.scaled(
         size,
-        size,
+        target_h,
         Qt.AspectRatioMode.KeepAspectRatio,
         Qt.TransformationMode.SmoothTransformation,
     )
 
 
-def _scale_image_to_pixmap(img: QImage, size: int) -> QPixmap:
-    return QPixmap.fromImage(_scale_image(img, size))
+def _scale_image_to_pixmap(
+    img: QImage, size: int, max_height: Optional[int] = None
+) -> QPixmap:
+    return QPixmap.fromImage(_scale_image(img, size, max_height))
 
 
 def resolve_result_pixmap(
-    url: str, size: int, result: ImageUrlCheckResult
+    url: str,
+    size: int,
+    result: ImageUrlCheckResult,
+    *,
+    max_height: Optional[int] = None,
 ) -> Optional[QPixmap]:
     """Converts a worker `ImageUrlCheckResult` to a cached `QPixmap` on the GUI thread."""
     if not result.valid:
@@ -116,9 +133,10 @@ def resolve_result_pixmap(
         return result.pixmap
     if result.image is None or result.image.isNull():
         return None
+    target_h: int = max_height if max_height is not None else size
     pix = QPixmap.fromImage(result.image)
     if not pix.isNull():
-        _REMOTE_THUMB_CACHE[(url.strip(), size)] = pix
+        _REMOTE_THUMB_CACHE[(url.strip(), size, target_h)] = pix
     return pix
 
 
@@ -131,6 +149,7 @@ def fetch_and_verify_image_url(
     url: str,
     *,
     size: int = 64,
+    max_height: Optional[int] = None,
     max_bytes: int = _MAX_REMOTE_IMAGE_BYTES,
     timeout: float = _DEFAULT_TIMEOUT_SEC,
     decode_pixmap: bool = True,
@@ -141,7 +160,8 @@ def fetch_and_verify_image_url(
     if not ok:
         return ImageUrlCheckResult(valid=False, message=reason)
 
-    mem_key: tuple[str, int] = (cleaned, size)
+    target_h: int = max_height if max_height is not None else size
+    mem_key: tuple[str, int, int] = (cleaned, size, target_h)
     if decode_pixmap:
         cached_pix: Optional[QPixmap] = _REMOTE_THUMB_CACHE.get(mem_key)
         if cached_pix is not None and not cached_pix.isNull():
@@ -162,11 +182,11 @@ def fetch_and_verify_image_url(
                     return ImageUrlCheckResult(
                         valid=True,
                         message="Loaded from disk cache.",
-                        image=_scale_image(img, size),
+                        image=_scale_image(img, size, target_h),
                         content_type="image/*",
                         size_bytes=len(raw),
                     )
-                pix: QPixmap = _scale_image_to_pixmap(img, size)
+                pix: QPixmap = _scale_image_to_pixmap(img, size, target_h)
                 _REMOTE_THUMB_CACHE[mem_key] = pix
                 return ImageUrlCheckResult(
                     valid=True,
@@ -228,12 +248,12 @@ def fetch_and_verify_image_url(
         return ImageUrlCheckResult(
             valid=True,
             message=f"Verified image ({content_type}, {img.width()}x{img.height()}).",
-            image=_scale_image(img, size),
+            image=_scale_image(img, size, target_h),
             content_type=content_type,
             size_bytes=len(data),
         )
 
-    pix: QPixmap = _scale_image_to_pixmap(img, size)
+    pix: QPixmap = _scale_image_to_pixmap(img, size, target_h)
     _REMOTE_THUMB_CACHE[mem_key] = pix
     return ImageUrlCheckResult(
         valid=True,
@@ -379,6 +399,53 @@ def export_default_icon_png(folder_path: Path, size: int = 128) -> Optional[Path
     return None
 
 
+def find_local_mod_banner_path(folder_path: Path) -> Optional[Path]:
+    """Returns the root-level banner preview file path if present."""
+    if not folder_path.is_dir():
+        return None
+    for fname in BANNER_FILENAMES:
+        banner_path: Path = folder_path / fname
+        if banner_path.is_file():
+            return banner_path
+    return None
+
+
+def load_local_mod_banner(
+    folder_path: Path,
+    *,
+    max_width: int = 760,
+    max_height: int = 160,
+) -> QPixmap:
+    """Loads and caches a root-level banner image scaled within max dimensions."""
+    banner_path: Optional[Path] = find_local_mod_banner_path(folder_path)
+    if banner_path is None:
+        return QPixmap()
+    try:
+        mtime_ns: int = banner_path.stat().st_mtime_ns
+    except OSError:
+        mtime_ns = 0
+    key: tuple[str, int, int, int] = (
+        str(banner_path),
+        max_width,
+        max_height,
+        mtime_ns,
+    )
+    cached: Optional[QPixmap] = _LOCAL_BANNER_CACHE.get(key)
+    if cached is not None:
+        return cached
+    pix = QPixmap(str(banner_path))
+    if pix.isNull():
+        return QPixmap()
+    scaled: QPixmap = pix.scaled(
+        max_width,
+        max_height,
+        Qt.AspectRatioMode.KeepAspectRatio,
+        Qt.TransformationMode.SmoothTransformation,
+    )
+    _LOCAL_BANNER_CACHE[key] = scaled
+    return scaled
+
+
 def load_local_mod_thumbnail(folder_path: Path, size: int = 64) -> QPixmap:
     """Loads root icon file if present, otherwise frame 0 from a mod or pack sub-mod."""
     if not folder_path.is_dir():
@@ -449,14 +516,23 @@ class RemoteThumbnailWorker(QThread):
     result_ready = Signal(object)
 
     def __init__(
-        self, url: str, *, size: int = 64, parent: Optional[Any] = None
+        self,
+        url: str,
+        *,
+        size: int = 64,
+        max_height: Optional[int] = None,
+        parent: Optional[Any] = None,
     ) -> None:
         super().__init__(parent)
         self.url: str = url
         self.size: int = size
+        self.max_height: Optional[int] = max_height
 
     def run(self) -> None:
         result: ImageUrlCheckResult = fetch_and_verify_image_url(
-            self.url, size=self.size, decode_pixmap=False
+            self.url,
+            size=self.size,
+            max_height=self.max_height,
+            decode_pixmap=False,
         )
         self.result_ready.emit(result)

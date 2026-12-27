@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from dataclasses import asdict, dataclass, field
 
 if TYPE_CHECKING:
+    from .behaviors import BaseBehavior
     from .protocol import IBaseEntity, IEntityManager
     from .tags import TagContext
     from .ui import IUIContainer
@@ -34,6 +35,8 @@ class ModPackConfig:
     shared_script: str = "pack.py"
     tags: list[str] = field(default_factory=list)
     sub_mods: list[str] = field(default_factory=list)
+    dependencies: list[str] = field(default_factory=list)
+    optional_dependencies: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
@@ -82,3 +85,18 @@ class BaseModPack:
         modpack, shown in the Mod Editor with automatic conflict detection.
         """
         return []
+
+    def get_entity_integrations(self, entity: IBaseEntity) -> list[BaseBehavior]:
+        """
+        Optional hook returning additional `BaseBehavior` instances to attach
+        to *any* spawning entity, item, or structure in the world (including
+        from other mods). The entity's primary `behavior.py` always runs first.
+        """
+        return []
+
+    def get_public_api(self) -> Optional[Any]:
+        """
+        Optional hook returning a public integration API object that other mods
+        can retrieve via `entity_manager.get_mod_api(pack_id)`.
+        """
+        return None

@@ -10,6 +10,7 @@ from ....core.mod_manager import (
     get_available_mods_with_type,
     get_available_packs,
     get_pack_compatibility,
+    normalize_dependency_list,
     resolve_mod_path,
 )
 from ....utils import get_app_version
@@ -24,14 +25,18 @@ if TYPE_CHECKING:
 
 def _resolve_local_author_meta(
     author: str,
-) -> tuple[Optional[str], list[str], Optional[str]]:
+) -> tuple[Optional[str], list[str], Optional[str], Optional[str]]:
     current_user: Optional[UserProfile] = AuthManager.get().current_user
     if current_user is None or current_user.username != author:
-        return None, [], None
+        return None, [], None, None
+    avatar_source: Optional[str] = (
+        current_user.custom_avatar_path or current_user.avatar_url
+    )
     return (
         current_user.id,
         list(current_user.badges),
         current_user.github_username,
+        avatar_source,
     )
 
 
@@ -128,7 +133,9 @@ class LocalModScannerMixin(ModBrowserClientBase):
             )
             pack_target_app: str = pack_compat.effective_app_version or get_app_version()
             author_val: str = pack.manifest.author or "LocalCreator"
-            author_id, author_badges, author_gh = _resolve_local_author_meta(author_val)
+            author_id, author_badges, author_gh, author_avatar = (
+                _resolve_local_author_meta(author_val)
+            )
 
             items.append(
                 CommunityModItem(
@@ -140,6 +147,7 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     author_id=author_id,
                     author_badges=author_badges,
                     github_username=author_gh,
+                    author_avatar_url=author_avatar,
                     description=(
                         pack.manifest.description
                         or (
@@ -148,6 +156,10 @@ class LocalModScannerMixin(ModBrowserClientBase):
                         )
                     ),
                     tags=["local", "pack"] + getattr(pack.manifest, "tags", []),
+                    dependencies=list(getattr(pack.manifest, "dependencies", [])),
+                    optional_dependencies=list(
+                        getattr(pack.manifest, "optional_dependencies", [])
+                    ),
                     rating=10.0,
                     rating_count=0,
                     downloads=0,
@@ -181,18 +193,26 @@ class LocalModScannerMixin(ModBrowserClientBase):
             cfg_ver: int = CURRENT_CONFIG_VERSION
             author: str = "LocalCreator"
             tags: list[str] = ["local"]
+            deps: list[str] = []
+            opt_deps: list[str] = []
             config_file: Path = folder / "config.json"
             if config_file.exists():
                 try:
-                    config_data = _read_config_json(config_file)
+                    config_data: dict[str, Any] = _read_config_json(config_file)
                     ver, cfg_ver = _extract_mod_version_and_cfg(config_data)
                     author = str(config_data.get("author", author))
                     if isinstance(config_data.get("tags"), list):
                         tags = list(set(tags + config_data["tags"]))
+                    deps = normalize_dependency_list(config_data.get("dependencies"))
+                    opt_deps = normalize_dependency_list(
+                        config_data.get("optional_dependencies")
+                    )
                 except Exception:
                     pass
 
-            author_id, author_badges, author_gh = _resolve_local_author_meta(author)
+            author_id, author_badges, author_gh, author_avatar = (
+                _resolve_local_author_meta(author)
+            )
             items.append(
                 CommunityModItem(
                     id=mod_id,
@@ -203,8 +223,11 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     author_id=author_id,
                     author_badges=author_badges,
                     github_username=author_gh,
+                    author_avatar_url=author_avatar,
                     description=f"Locally authored {entity_type} mod.",
                     tags=tags,
+                    dependencies=deps,
+                    optional_dependencies=opt_deps,
                     rating=10.0,
                     rating_count=0,
                     downloads=0,

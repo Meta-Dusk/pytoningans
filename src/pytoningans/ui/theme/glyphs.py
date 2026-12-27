@@ -52,6 +52,9 @@ class UiIcon(StrEnum):
     ERROR_CIRCLE = "error_circle"
     POWER = "power"
     SETTINGS = "settings"
+    EDIT = "edit"
+    TRASH = "trash"
+    PLUS = "plus"
 
 
 _GlyphDrawer = Callable[[QPainter, QColor], None]
@@ -425,6 +428,40 @@ def _draw_settings(p: QPainter, c: QColor) -> None:
     p.drawEllipse(QPointF(6.8, 11.8), 1.4, 1.4)
 
 
+def _draw_edit(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    path = QPainterPath()
+    path.moveTo(3.0, 13.0)
+    path.lineTo(3.6, 10.2)
+    path.lineTo(10.6, 3.2)
+    path.lineTo(12.8, 5.4)
+    path.lineTo(5.8, 12.4)
+    path.closeSubpath()
+    p.drawPath(path)
+    p.drawLine(QPointF(9.0, 4.8), QPointF(11.2, 7.0))
+
+
+def _draw_trash(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawLine(QPointF(2.8, 4.4), QPointF(13.2, 4.4))
+    p.drawLine(QPointF(6.2, 4.4), QPointF(6.2, 2.6))
+    p.drawLine(QPointF(6.2, 2.6), QPointF(9.8, 2.6))
+    p.drawLine(QPointF(9.8, 2.6), QPointF(9.8, 4.4))
+    p.drawLine(QPointF(4.2, 4.4), QPointF(4.8, 13.2))
+    p.drawLine(QPointF(4.8, 13.2), QPointF(11.2, 13.2))
+    p.drawLine(QPointF(11.2, 13.2), QPointF(11.8, 4.4))
+    p.drawLine(QPointF(6.8, 6.8), QPointF(6.8, 10.8))
+    p.drawLine(QPointF(9.2, 6.8), QPointF(9.2, 10.8))
+
+
+def _draw_plus(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.8))
+    p.drawLine(QPointF(8.0, 3.0), QPointF(8.0, 13.0))
+    p.drawLine(QPointF(3.0, 8.0), QPointF(13.0, 8.0))
+
+
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
@@ -465,6 +502,9 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.ERROR_CIRCLE: _draw_error_circle,
     UiIcon.POWER: _draw_power,
     UiIcon.SETTINGS: _draw_settings,
+    UiIcon.EDIT: _draw_edit,
+    UiIcon.TRASH: _draw_trash,
+    UiIcon.PLUS: _draw_plus,
 }
 
 

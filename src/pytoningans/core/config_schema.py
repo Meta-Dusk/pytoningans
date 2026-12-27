@@ -77,6 +77,8 @@ class ModConfig:
     entity_type: str = EntityType.ENTITY
     is_static: bool = False
     tags: list[str] = field(default_factory=list)
+    dependencies: list[str] = field(default_factory=list)
+    optional_dependencies: list[str] = field(default_factory=list)
     version: int = CURRENT_CONFIG_VERSION
     app_version: str = field(default_factory=_default_app_version)
     columns: int = 4

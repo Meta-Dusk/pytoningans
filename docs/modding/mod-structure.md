@@ -52,6 +52,8 @@ Below is a simplified example matching the current schema (`v12`):
   "entity_type": "entity",
   "is_static": false,
   "tags": ["friendly"],
+  "dependencies": ["basketball_stuff>=1.0.0"],
+  "optional_dependencies": ["festivities~=1.0"],
   "version": 12,
   "app_version": "0.12.2",
   "columns": 4,
@@ -156,3 +158,13 @@ line breaks in speech bubbles (for example, `<g>φ(゜▽゜*)♪</g>`).
 
 * The **Mod Editor** organizes editing into 4 tabs (**General and Sprites**, **Animations and Hitboxes**, **Behavior and Physics**, and **Dialogue and Tags**).
 * The **Mod Manager Hub** lets you **enable or disable** installed mods (with a restart prompt when needed), **transfer** standalone mods into or out of modpacks, and displays a startup loading screen while scanning large mod libraries.
+
+### Force Upgrading Configs
+
+To migrate legacy mod or modpack configurations without opening every entity in the Mod Editor:
+
+* Right-click a **mod** and choose **Force Upgrade Config**.
+* Right-click a **modpack** (or empty space inside a pack) and choose **Force Upgrade Pack Configs**.
+* Click **Force Upgrade Outdated** in the **Library** section (or right-click empty space) to batch-upgrade every outdated standalone mod and modpack.
+
+Force upgrading runs the same schema migration and `animations.py` regeneration pipeline as opening and saving in the Mod Editor, while skipping Python behavior script execution (`behavior.py` / `pack.py`) and preserving standalone metadata keys (`mod_version`, `author`, `description`).

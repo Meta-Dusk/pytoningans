@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.constants import EntityType
+from ...core.mod_manager.dependencies import resolve_dependency_states
 from ...core.mod_manager.modpack import ModPackRegistry
 from ...core.mod_manager.versioning import get_pack_compatibility
 from ...core.settings import SettingsManager
@@ -34,6 +35,7 @@ from .models import (
 )
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from ...core.mod_manager.discovery import ModEntryInfo
     from ...core.mod_manager.modpack import ModPack
 
@@ -407,13 +409,15 @@ class ModCatalogTableWidget(QWidget):
     ) -> CatalogFolderInfo:
         pack_obj: Optional[ModPack] = self._packs_by_id.get(pack_id)
         if pack_obj is not None:
-            name = pack_obj.name
-            version = pack_obj.version
-            app_version = pack_obj.app_version
-            folder_path = pack_obj.folder_path
-            author = pack_obj.author
-            description = pack_obj.description
-            tags = list(pack_obj.manifest.tags)
+            name: str = pack_obj.name
+            version: str = pack_obj.version
+            app_version: str = pack_obj.app_version
+            folder_path: Optional[Path] = pack_obj.folder_path
+            author: str = pack_obj.author
+            description: str = pack_obj.description
+            tags: list[str] = list(pack_obj.manifest.tags)
+            deps: list[str] = list(pack_obj.manifest.dependencies)
+            opt_deps: list[str] = list(pack_obj.manifest.optional_dependencies)
         else:
             name = (children[0].pack_name if children else None) or pack_id
             version = ""
@@ -422,6 +426,15 @@ class ModCatalogTableWidget(QWidget):
             author = ""
             description = ""
             tags = []
+            deps = []
+            opt_deps = []
+
+        dep_error: str = ""
+        if folder_path is not None:
+            dep_snap = resolve_dependency_states(folder_path.parent)
+            dep_error = dep_snap.disabled_packs_by_dep.get(pack_id, "")
+        dep_disabled: bool = bool(dep_error)
+        user_disabled: bool = SettingsManager.get().is_pack_disabled(pack_id)
 
         pack_compat = get_pack_compatibility(
             app_version,
@@ -441,7 +454,11 @@ class ModCatalogTableWidget(QWidget):
             entries=children,
             is_outdated=pack_compat.is_outdated,
             outdated_reason=pack_compat.reason,
-            is_disabled=SettingsManager.get().is_pack_disabled(pack_id),
+            is_disabled=user_disabled or dep_disabled,
+            disabled_by_dependency=dep_disabled,
+            dependency_error=dep_error,
+            dependencies=deps,
+            optional_dependencies=opt_deps,
         )
 
     def _build_folder_infos(self) -> list[CatalogFolderInfo]:
@@ -518,6 +535,10 @@ class ModCatalogTableWidget(QWidget):
             is_outdated=folder.is_outdated,
             outdated_reason=folder.outdated_reason,
             is_disabled=folder.is_disabled,
+            disabled_by_dependency=folder.disabled_by_dependency,
+            dependency_error=folder.dependency_error,
+            dependencies=list(folder.dependencies),
+            optional_dependencies=list(folder.optional_dependencies),
         )
 
     def _rebuild_folder_root_view(self, query: str, selected_type: str) -> None:
@@ -538,6 +559,8 @@ class ModCatalogTableWidget(QWidget):
             tip: str = display_folder.description or display_folder.name
             if display_folder.is_outdated and display_folder.outdated_reason:
                 tip = f"{tip}\nWarning: {display_folder.outdated_reason}"
+            if display_folder.disabled_by_dependency and display_folder.dependency_error:
+                tip = f"{tip}\nMissing Dependency: {display_folder.dependency_error}"
             item.setToolTip(tip)
             self.mod_list.addItem(item)
             shown_folders += 1
@@ -588,6 +611,8 @@ class ModCatalogTableWidget(QWidget):
             mod_tip: str = f"{entry.display_name} ({entry.mod_id})"
             if entry.is_outdated and entry.outdated_reason:
                 mod_tip = f"{mod_tip}\nWarning: {entry.outdated_reason}"
+            if entry.disabled_by_dependency and entry.dependency_error:
+                mod_tip = f"{mod_tip}\nMissing Dependency: {entry.dependency_error}"
             item.setToolTip(mod_tip)
             self.mod_list.addItem(item)
             shown_count += 1

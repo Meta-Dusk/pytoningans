@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ....core.config_schema import CURRENT_CONFIG_VERSION
 from ....core.constants import VerificationStatus
+from ....core.mod_manager.dependencies import normalize_dependency_list
 from ....utils import get_app_version
 from ..auth import AuthManager
 from ..installer_service import (
@@ -16,7 +17,7 @@ from ..installer_service import (
     uninstall_installed_mod,
     update_installed_mod,
 )
-from ..models import CommunityModItem, ModRelease, parse_semver
+from ..models import CommunityCollectionItem, CommunityModItem, ModRelease, parse_semver
 from .base import ModBrowserClientBase
 
 if TYPE_CHECKING:
@@ -61,11 +62,20 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str],
         package_hash: Optional[str],
         icon_url: Optional[str],
+        preview_image_path: Optional[str] = None,
+        dependencies: list[str],
+        optional_dependencies: list[str],
         today: str,
     ) -> PublishResult:
         resolved_repo: Optional[str] = repo_url or existing_item.repo_url
         resolved_pkg: Optional[str] = package_url or existing_item.package_url
         eff_size: int = size_bytes or existing_item.size_bytes
+        current_user: Optional[UserProfile] = AuthManager.get().current_user
+        author_avatar: Optional[str] = (
+            current_user.avatar_url
+            if current_user is not None and current_user.id == existing_item.author_id
+            else existing_item.author_avatar_url
+        )
         new_release = ModRelease(
             version=version,
             changelog=changelog or f"Updated to v{version}.",
@@ -74,6 +84,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             config_version=CURRENT_CONFIG_VERSION,
             download_url=resolved_pkg,
             package_hash=package_hash,
+            dependencies=tuple(dependencies),
+            optional_dependencies=tuple(optional_dependencies),
         )
 
         if self.cloud.is_configured:
@@ -89,6 +101,14 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                     if icon_url is not None
                     else existing_item.icon_url
                 ),
+                "preview_image_path": (
+                    (preview_image_path or None)
+                    if preview_image_path is not None
+                    else existing_item.preview_image_path
+                ),
+                "author_avatar_url": author_avatar,
+                "dependencies": dependencies,
+                "optional_dependencies": optional_dependencies,
                 "config_version": CURRENT_CONFIG_VERSION,
                 "target_app_version": get_app_version(),
                 "verification_status": VerificationStatus.PENDING,
@@ -102,6 +122,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                 "download_url": resolved_pkg,
                 "package_hash": package_hash,
                 "size_bytes": eff_size,
+                "dependencies": dependencies,
+                "optional_dependencies": optional_dependencies,
                 "config_version": CURRENT_CONFIG_VERSION,
                 "target_app_version": get_app_version(),
             }
@@ -136,6 +158,12 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             existing_item.contained_entities = contained_entities
         if icon_url is not None:
             existing_item.icon_url = icon_url or None
+        if preview_image_path is not None:
+            existing_item.preview_image_path = preview_image_path or None
+        if author_avatar is not None:
+            existing_item.author_avatar_url = author_avatar
+        existing_item.dependencies = list(dependencies)
+        existing_item.optional_dependencies = list(optional_dependencies)
 
         self._client()._save_cache()
         return PublishResult(
@@ -165,6 +193,9 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str],
         package_hash: Optional[str],
         icon_url: Optional[str],
+        preview_image_path: Optional[str] = None,
+        dependencies: list[str],
+        optional_dependencies: list[str],
         today: str,
     ) -> PublishResult:
         current_user: Optional[UserProfile] = AuthManager.get().current_user
@@ -184,6 +215,11 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             if (matches_user and current_user is not None)
             else None
         )
+        author_avatar: Optional[str] = (
+            current_user.avatar_url
+            if (matches_user and current_user is not None)
+            else None
+        )
 
         initial_release = ModRelease(
             version=version,
@@ -193,6 +229,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             config_version=CURRENT_CONFIG_VERSION,
             download_url=package_url,
             package_hash=package_hash,
+            dependencies=tuple(dependencies),
+            optional_dependencies=tuple(optional_dependencies),
         )
         new_item = CommunityModItem(
             id=mod_id,
@@ -203,8 +241,11 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             author_id=author_id,
             author_badges=author_badges,
             github_username=author_gh,
+            author_avatar_url=author_avatar,
             description=description,
             tags=tags,
+            dependencies=list(dependencies),
+            optional_dependencies=list(optional_dependencies),
             rating=10.0,
             rating_count=0,
             downloads=0,
@@ -212,6 +253,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             is_pack=is_pack,
             contained_entities=contained_entities,
             icon_url=icon_url or None,
+            preview_image_path=preview_image_path or None,
             package_url=package_url,
             repo_url=repo_url,
             created_at=today,
@@ -255,9 +297,14 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str] = None,
         package_hash: Optional[str] = None,
         icon_url: Optional[str] = None,
+        preview_image_path: Optional[str] = None,
+        dependencies: Optional[list[str]] = None,
+        optional_dependencies: Optional[list[str]] = None,
     ) -> PublishResult:
         """Publishes a new GitHub-hosted listing or updates an existing one."""
         contained_list: list[str] = contained_entities or []
+        deps_list: list[str] = normalize_dependency_list(dependencies)
+        opt_deps_list: list[str] = normalize_dependency_list(optional_dependencies)
         today: str = time.strftime("%Y-%m-%d")
         existing_item: Optional[CommunityModItem] = self._client().get_mod_by_id(mod_id)
 
@@ -300,6 +347,9 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                 package_url=package_url,
                 package_hash=package_hash,
                 icon_url=icon_url,
+                preview_image_path=preview_image_path,
+                dependencies=deps_list,
+                optional_dependencies=opt_deps_list,
                 today=today,
             )
 
@@ -319,6 +369,9 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             package_url=package_url,
             package_hash=package_hash,
             icon_url=icon_url,
+            preview_image_path=preview_image_path,
+            dependencies=deps_list,
+            optional_dependencies=opt_deps_list,
             today=today,
         )
 
@@ -368,3 +421,75 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
     def _create_placeholder_sprite(self, path: Path) -> None:
         """Generates a valid 32x32 transparent colored PNG sprite sheet placeholder."""
         create_placeholder_sprite(path)
+
+    def publish_community_collection(
+        self, collection: Any
+    ) -> tuple[bool, str, Optional[CommunityCollectionItem]]:
+        """Publishes or updates a local ModCollection in Supabase Cloud."""
+        current_user: Optional[UserProfile] = AuthManager.get().current_user
+        if current_user is None or not current_user.id or current_user.id.startswith("local_"):
+            return (
+                False,
+                "You must sign in to a cloud account to publish collections.",
+                None
+            )
+        if not self.cloud.is_configured:
+            return False, "Cloud database is not configured.", None
+        if not collection.packs and not collection.mods:
+            return False, "Collection must include at least one modpack or mod.", None
+
+        author_name: str = current_user.username or collection.author or "Creator"
+        payload: dict[str, Any] = {
+            "id": collection.id,
+            "name": collection.name,
+            "description": collection.description,
+            "author": author_name,
+            "author_id": current_user.id,
+            "author_badges": list(current_user.badges),
+            "github_username": current_user.github_username,
+            "author_avatar_url": current_user.avatar_url,
+            "tags": list(collection.tags),
+            "packs": list(collection.packs),
+            "mods": list(collection.mods),
+        }
+        ok, msg = self.cloud.publish_collection(payload)
+        if not ok:
+            return False, msg, None
+
+        published = CommunityCollectionItem.from_dict(payload)
+        existing_idx: int = next(
+            (
+                i for i,
+                c in enumerate(self._community_collections)
+                if c.id == published.id
+            ),
+            -1,
+        )
+        if existing_idx >= 0:
+            published.downloads = self._community_collections[existing_idx].downloads
+            self._community_collections[existing_idx] = published
+        else:
+            self._community_collections.insert(0, published)
+        self._client()._save_collections_cache()
+        return True, f"Published collection '{published.name}' to the community catalog!", published
+
+    def unpublish_community_collection(self, collection_id: str) -> tuple[bool, str]:
+        """Removes a community collection owned by the current user (or admin)."""
+        current_user: Optional[UserProfile] = AuthManager.get().current_user
+        if (
+            current_user is None or
+            not current_user.id or
+            current_user.id.startswith("local_")
+        ):
+            return False, "You must be signed in to unpublish collections."
+        if not self.cloud.is_configured:
+            return False, "Cloud database is not configured."
+
+        ok, msg = self.cloud.unpublish_collection(collection_id)
+        if not ok:
+            return False, msg
+        self._community_collections = [
+            c for c in self._community_collections if c.id != collection_id
+        ]
+        self._client()._save_collections_cache()
+        return True, msg

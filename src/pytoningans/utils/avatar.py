@@ -123,7 +123,7 @@ def make_initials_pixmap(
     painter.fillPath(path, QColor(bg_color))
 
     font: QFont = painter.font()
-    font.setPixelSize(max(10, int(size * 0.44)))
+    font.setPixelSize(max(9, int(size * 0.46)))
     font.setBold(True)
     painter.setFont(font)
     painter.setPen(QColor(text_color))
@@ -232,7 +232,7 @@ class AvatarLabel(QLabel):
             QLabel {{
                 border: {self._border_width}px solid {self._border_color};
                 border-radius: {radius}px;
-                background-color: #1e1e2e;
+                background-color: transparent;
             }}
         """)
 

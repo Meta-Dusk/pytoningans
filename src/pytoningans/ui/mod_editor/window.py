@@ -20,13 +20,13 @@ from ...utils import get_main_icon
 
 from ...ui.title_bar import CustomTitleBar
 from ...ui.theme import repolish
-from ...ui.mod_editor.components import CustomSizeGrip
+from ...ui.mod_editor.components import CollapsibleSection, CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
 from ...ui.mod_editor.resize_dialog import ResizeSpriteDialog
 from ...ui.mod_editor.panels import (
     BasePanel, AnimationSubsystem, BehaviorStatsPanel, BehaviorScriptPanel,
     StructureBehaviorPanel, ItemBehaviorPanel, DialoguePanel, PhysicsPanel,
-    InstanceNamesPanel, TagsPanel, ModPackControllerPanel,
+    InstanceNamesPanel, TagsPanel, DependenciesPanel, ModPackControllerPanel,
 )
 
 if TYPE_CHECKING:
@@ -132,13 +132,14 @@ class ModEditorWindow(QWidget):
         )
         self.instance_names_panel = InstanceNamesPanel(self.controller)
         self.tags_panel = TagsPanel(self.controller)
+        self.dependencies_panel = DependenciesPanel(self.controller)
         self.modpack_controller_panel = ModPackControllerPanel(self.controller)
 
         self.panels: list[BasePanel] = [
             self.dialogue_panel, self.behavior_stats, self.behavior_script,
             self.structure_behavior, self.item_behavior, self.anim_sys,
             self.physics_panel, self.instance_names_panel, self.tags_panel,
-            self.modpack_controller_panel,
+            self.dependencies_panel, self.modpack_controller_panel,
         ]
 
         # Responsive Splitter: Left Preview Pane | Right Categorized Tabs
@@ -222,6 +223,7 @@ class ModEditorWindow(QWidget):
         general_layout.addLayout(name_layout)
         general_layout.addWidget(self.instance_names_panel)
         general_layout.addWidget(self.tags_panel)
+        general_layout.addWidget(self.dependencies_panel)
         general_layout.addWidget(self.modpack_controller_panel)
         self.modpack_controller_panel.hide()
 
@@ -250,10 +252,13 @@ class ModEditorWindow(QWidget):
 
         self.right_layout = behavior_layout
 
-        self.category_tabs.addTab(general_scroll, "General")
-        self.category_tabs.addTab(anim_scroll, "Animations")
+        self._general_tab_idx: int = self.category_tabs.addTab(general_scroll, "General")
+        self._anim_tab_idx: int = self.category_tabs.addTab(anim_scroll, "Animations")
         self._physics_tab_idx: int = self.category_tabs.addTab(physics_scroll, "Physics")
-        self.category_tabs.addTab(behavior_scroll, "Behavior and Scripts")
+        self._behavior_tab_idx: int = self.category_tabs.addTab(
+            behavior_scroll, "Behavior and Scripts"
+        )
+        self._previous_tab_idx: int = self.category_tabs.currentIndex()
         self.category_tabs.currentChanged.connect(self._on_category_tab_changed)
 
         self.splitter.addWidget(left_scroll)
@@ -331,6 +336,22 @@ class ModEditorWindow(QWidget):
         )
     
     def _on_category_tab_changed(self, index: int) -> None:
+        if self._previous_tab_idx != index:
+            prev_widget = self.category_tabs.widget(self._previous_tab_idx)
+            if prev_widget is not None:
+                for sec in prev_widget.findChildren(CollapsibleSection):
+                    if sec.btn.isChecked():
+                        sec.btn.setChecked(False)
+            if self._previous_tab_idx == self._physics_tab_idx:
+                self.anim_sys.physics_overlay_check.setChecked(False)
+                self.physics_panel.show_range_check.setChecked(False)
+                if not self.anim_sys.range_check.isChecked():
+                    self.anim_sys.preview_label.show_attack_range = False
+                    self.anim_sys.preview_label.update()
+            elif self._previous_tab_idx == self._anim_tab_idx:
+                self.anim_sys.crop_check.setChecked(False)
+
+        self._previous_tab_idx = index
         if index == self._physics_tab_idx:
             if not self.physics_panel.section.btn.isChecked():
                 self.physics_panel.section.btn.setChecked(True)

@@ -26,6 +26,7 @@ from .discovery import (
     IGNORED_MOD_FOLDERS, get_available_mods_with_type, get_detailed_mod_list,
     get_available_packs, invalidate_mod_list_cache, resolve_mod_path,
 )
+from .dependencies import normalize_dependency_list
 from .modpack import ModPackRegistry
 from .physics import (
     get_frame_extra_hitbox_specs,
@@ -122,6 +123,8 @@ class ModManager:
         self.fade_in_on_spawn: bool = False
         self.instance_names: list[str] = []
         self.tags: list[str] = []
+        self.dependencies: list[str] = []
+        self.optional_dependencies: list[str] = []
 
         self.pack_id: Optional[str] = None
         self.pack: Optional[ModPack] = None
@@ -198,7 +201,7 @@ class ModManager:
         """Clears the cached mod list for this manager's mods directory."""
         invalidate_mod_list_cache(self.mods_dir)
 
-    def load_mod(self, mod_folder_name: str) -> bool:
+    def load_mod(self, mod_folder_name: str, *, compile_behavior: bool = True) -> bool:
         """Loads a mod folder by name or namespaced pack ID, parsing configuration and loading sprite sheet."""
         if mod_folder_name.lower() in self.IGNORED_MOD_FOLDERS:
             return False
@@ -214,7 +217,7 @@ class ModManager:
             self._resolved_mod_path = resolved_path
             self.pack_id = pack_id
             self.sub_id = sub_id
-            if pack_id:
+            if pack_id and compile_behavior:
                 pack_dir = self.mods_dir / pack_id
                 self.pack = ModPackRegistry.get_or_load(pack_dir)
             else:
@@ -243,6 +246,10 @@ class ModManager:
         behavior_data: dict[str, Any] = data.get("behavior", {})
         tags: list[str] = data.get("tags", behavior_data.get("tags", []))
         self.tags = [t.lower().strip() for t in tags if t.strip()]
+        self.dependencies = normalize_dependency_list(data.get("dependencies"))
+        self.optional_dependencies = normalize_dependency_list(
+            data.get("optional_dependencies")
+        )
 
         self._static_physics_cache = None
         self._static_hitbox_shape_cache = None
@@ -266,6 +273,8 @@ class ModManager:
             entity_type=entity_type,
             is_static=self.is_static,
             tags=self.tags,
+            dependencies=self.dependencies,
+            optional_dependencies=self.optional_dependencies,
             version=data.get("version", CURRENT_CONFIG_VERSION),
             app_version=parsed_app_version,
             columns=data.get("columns", 1),
@@ -382,7 +391,8 @@ class ModManager:
         self.window_triggers = dialogue_data.get("window_triggers", [])
 
         self.custom_behavior = None
-        self._compile_behavior_mod(mod_folder_name, mod_path)
+        if compile_behavior:
+            self._compile_behavior_mod(mod_folder_name, mod_path)
 
         if mod_folder_name not in shared_sheets:
             with open(sprite_path, "rb") as f:
@@ -408,7 +418,14 @@ class ModManager:
             behavior_script=self.behavior_script,
         )
 
-    def save_mod_config(self, mod_folder_name: str, name: str) -> None:
+    def save_mod_config(
+        self,
+        mod_folder_name: str,
+        name: str,
+        *,
+        sync_pack: bool = True,
+        invalidate_cache: bool = True,
+    ) -> None:
         """Saves current settings into config.json in the mod's directory."""
         mod_path: Path
         if self._resolved_mod_path is not None:
@@ -430,6 +447,8 @@ class ModManager:
             entity_type=self.entity_type,
             is_static=self.is_static,
             tags=self.tags,
+            dependencies=list(self.dependencies),
+            optional_dependencies=list(self.optional_dependencies),
             version=CURRENT_CONFIG_VERSION,
             app_version=current_app_ver,
             columns=self.global_columns,
@@ -480,7 +499,7 @@ class ModManager:
 
         self.config = config
         save_config_file(config_path, config)
-        if self.pack_id:
+        if self.pack_id and sync_pack:
             from .modpack import sync_pack_manifest
 
             pack_dir: Path = (
@@ -490,7 +509,8 @@ class ModManager:
             )
             if (pack_dir / "pack.json").is_file():
                 sync_pack_manifest(pack_dir)
-        self.invalidate_mod_list_cache()
+        if invalidate_cache:
+            self.invalidate_mod_list_cache()
         try:
             generate_animations_enum(mod_path, self.animations)
         except Exception as e:

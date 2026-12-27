@@ -9,11 +9,22 @@ from PySide6.QtWidgets import QDialog, QMessageBox
 from shiboken6 import isValid
 
 from ....core.discord_rpc import DiscordRPCManager
-from ....core.mod_manager import resolve_mod_path
+from ....core.mod_manager import (
+    evaluate_dependencies,
+    invalidate_mod_list_cache,
+    resolve_dependency_states,
+    resolve_mod_path,
+)
 from ...mod_inspector import ModInspectorDialog
-from ..async_workers import CatalogSyncWorker, ModInstallWorker, track_worker
+from ..async_workers import (
+    BatchModInstallWorker,
+    CatalogSyncWorker,
+    ModInstallWorker,
+    track_worker,
+)
 from ..components import (
     AuthDialog,
+    DependencyInstallDialog,
     ModCardWidget,
     PublishModDialog,
     RatingDialog,
@@ -105,6 +116,9 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
             self._pending_render_installed = sum(
                 1 for item in mod_items if item.is_installed
             )
+            self._pending_installed_versions = resolve_dependency_states(
+                self.mod_manager.mods_dir
+            ).installed
             self.count_label.setText(f"Loading {self._pending_render_total} mods...")
         finally:
             self.cards_container.setUpdatesEnabled(True)
@@ -130,6 +144,7 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
                         parent=self.cards_container,
                         online_mode=self._settings.online_mode,
                         mods_dir=self.mod_manager.mods_dir,
+                        installed_versions=self._pending_installed_versions,
                     )
                     card.install_requested.connect(self._on_install_requested)
                     card.uninstall_requested.connect(self._on_uninstall_requested)
@@ -138,6 +153,7 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
                     card.rate_requested.connect(self._on_rate_requested)
                     card.publish_requested.connect(self._on_card_publish_requested)
                     card.unpublish_requested.connect(self._on_unpublish_requested)
+                    card.dependency_clicked.connect(self._on_dependency_clicked)
 
                     self.cards_layout.addWidget(card)
                     self._cards.append(card)
@@ -173,25 +189,89 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
             self._refresh_catalog()
             self.mods_updated.emit()
 
+    def _on_dependency_clicked(self, mod_id: str) -> None:
+        """Filters the catalog search bar to locate a clicked dependency."""
+        self.filter_bar.search_input.setText(mod_id)
+
+    def _run_install_flow(self, item: CommunityModItem, *, action: str) -> None:
+        installed = resolve_dependency_states(self.mod_manager.mods_dir).installed
+        has_deps: bool = bool(item.dependencies or item.optional_dependencies)
+        if has_deps:
+            report = evaluate_dependencies(
+                item.dependencies,
+                item.optional_dependencies,
+                installed,
+                check_enabled=True,
+            )
+            should_prompt: bool = action == "install" or not report.is_satisfied
+            if should_prompt:
+                catalog_by_id = {m.id: m for m in self.client._catalog_items}
+                dlg = DependencyInstallDialog(
+                    item,
+                    catalog_by_id,
+                    installed,
+                    root_action="update" if action == "update" else "install",
+                    parent=self,
+                )
+                if dlg.exec() != QDialog.DialogCode.Accepted:
+                    return
+                queue = dlg.selected_plan.queue
+                if len(queue) > 1:
+                    self._show_loading(
+                        f"Downloading and installing {len(queue)} interconnected mods..."
+                    )
+                    worker = BatchModInstallWorker(self.client, queue, parent=None)
+                    self._active_workers.append(worker)
+                    track_worker(worker)
+                    worker.progress_changed.connect(self._on_batch_progress)
+                    worker.batch_completed.connect(self._on_batch_completed)
+                    worker.finished.connect(lambda: self._cleanup_worker(worker))
+                    worker.start()
+                    return
+
+        loading_text: str = (
+            f"Updating '{item.name}' to version {item.version}..."
+            if action == "update"
+            else f"Downloading and installing '{item.name}'..."
+        )
+        self._show_loading(loading_text)
+        worker_single = ModInstallWorker(
+            self.client,
+            item,
+            action="update" if action == "update" else "install",
+            parent=None,
+        )
+        self._active_workers.append(worker_single)
+        track_worker(worker_single)
+        worker_single.install_completed.connect(self._on_install_completed)
+        worker_single.finished.connect(lambda: self._cleanup_worker(worker_single))
+        worker_single.start()
+
+    def _on_batch_progress(self, _current: int, _total: int, text: str) -> None:
+        if isValid(self) and isValid(self.loading_status_lbl):
+            self.loading_status_lbl.setText(text)
+
+    def _on_batch_completed(
+        self, success: bool, message: str, _results: object
+    ) -> None:
+        if not isValid(self) or not isValid(self.loading_widget):
+            return
+        self._hide_loading()
+        invalidate_mod_list_cache(self.mod_manager.mods_dir)
+        if success:
+            QMessageBox.information(self, "Installation Complete", message)
+        else:
+            QMessageBox.warning(self, "Installation Completed with Errors", message)
+        self._apply_filters()
+        self.mods_updated.emit()
+
     def _on_install_requested(self, item: CommunityModItem) -> None:
         """Asynchronously installs a community mod or modpack package."""
-        self._show_loading(f"Downloading and installing '{item.name}'...")
-        worker = ModInstallWorker(self.client, item, action="install", parent=None)
-        self._active_workers.append(worker)
-        track_worker(worker)
-        worker.install_completed.connect(self._on_install_completed)
-        worker.finished.connect(lambda: self._cleanup_worker(worker))
-        worker.start()
+        self._run_install_flow(item, action="install")
 
     def _on_update_requested(self, item: CommunityModItem) -> None:
         """Asynchronously updates an installed mod or modpack."""
-        self._show_loading(f"Updating '{item.name}' to version {item.version}...")
-        worker = ModInstallWorker(self.client, item, action="update", parent=None)
-        self._active_workers.append(worker)
-        track_worker(worker)
-        worker.install_completed.connect(self._on_install_completed)
-        worker.finished.connect(lambda: self._cleanup_worker(worker))
-        worker.start()
+        self._run_install_flow(item, action="update")
 
     def _on_install_completed(
         self, success: bool, message: str, item: CommunityModItem
@@ -200,6 +280,7 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
         if not isValid(self) or not isValid(self.loading_widget):
             return
         self._hide_loading()
+        invalidate_mod_list_cache(self.mod_manager.mods_dir)
         if success:
             QMessageBox.information(self, "Installation Complete", message)
             self._apply_filters()
