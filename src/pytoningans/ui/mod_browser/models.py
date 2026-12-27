@@ -31,6 +31,21 @@ def parse_semver(ver: str) -> tuple[int, ...]:
         return (0, 0, 0)
 
 
+def resolve_author_avatar_source(
+    *,
+    author_avatar_url: Optional[str],
+    author_github: Optional[str],
+) -> Optional[str]:
+    """Resolves a creator avatar source URL/path, falling back to GitHub avatar."""
+    clean_url: str = (author_avatar_url or "").strip()
+    if clean_url:
+        return clean_url
+    clean_gh: str = (author_github or "").strip().lstrip("@")
+    if clean_gh:
+        return f"https://github.com/{clean_gh}.png?size=64"
+    return None
+
+
 @dataclass(kw_only=True, slots=True, frozen=True)
 class ModRelease:
     """
@@ -106,6 +121,7 @@ class CommunityModItem:
     author_id: Optional[str] = None
     author_badges: list[str] = field(default_factory=list)
     github_username: Optional[str] = None
+    author_avatar_url: Optional[str] = None
     description: str
     tags: list[str] = field(default_factory=list)
     dependencies: list[str] = field(default_factory=list)
@@ -144,6 +160,14 @@ class CommunityModItem:
         if self.github_username:
             return self.github_username.strip().lstrip("@")
         return get_github_for_creator(user_id=self.author_id or "", handle=self.author)
+
+    @property
+    def resolved_avatar_url(self) -> Optional[str]:
+        """Returns explicit author avatar source or GitHub avatar fallback."""
+        return resolve_author_avatar_source(
+            author_avatar_url=self.author_avatar_url,
+            author_github=self.author_github,
+        )
 
     @property
     def semver(self) -> tuple[int, ...]:
@@ -243,6 +267,7 @@ class CommunityModItem:
             "author_id": self.author_id,
             "author_badges": self.author_badges,
             "github_username": self.github_username,
+            "author_avatar_url": self.author_avatar_url,
             "description": self.description,
             "tags": self.tags,
             "dependencies": self.dependencies,
@@ -277,6 +302,7 @@ class CommunityModItem:
             "author_id": self.author_id,
             "author_badges": self.author_badges,
             "github_username": self.github_username,
+            "author_avatar_url": self.author_avatar_url,
             "description": self.description,
             "tags": self.tags,
             "dependencies": self.dependencies,
@@ -335,6 +361,7 @@ class CommunityModItem:
             author_id=data.get("author_id"),
             author_badges=list(data.get("author_badges") or []),
             github_username=data.get("github_username"),
+            author_avatar_url=data.get("author_avatar_url"),
             description=data.get("description", ""),
             tags=list(data.get("tags") or []),
             dependencies=normalize_dependency_list(data.get("dependencies")),
@@ -377,6 +404,7 @@ class CommunityCollectionItem:
     author_id: Optional[str] = None
     author_badges: list[str] = field(default_factory=list)
     github_username: Optional[str] = None
+    author_avatar_url: Optional[str] = None
     tags: list[str] = field(default_factory=list)
     packs: list[str] = field(default_factory=list)
     mods: list[str] = field(default_factory=list)
@@ -399,6 +427,14 @@ class CommunityCollectionItem:
         return get_github_for_creator(user_id=self.author_id or "", handle=self.author)
 
     @property
+    def resolved_avatar_url(self) -> Optional[str]:
+        """Returns explicit collection author avatar source or GitHub fallback."""
+        return resolve_author_avatar_source(
+            author_avatar_url=self.author_avatar_url,
+            author_github=self.author_github,
+        )
+
+    @property
     def total_items(self) -> int:
         return len(self.packs) + len(self.mods)
 
@@ -411,6 +447,7 @@ class CommunityCollectionItem:
             "author_id": self.author_id,
             "author_badges": list(self.author_badges),
             "github_username": self.github_username,
+            "author_avatar_url": self.author_avatar_url,
             "tags": list(self.tags),
             "packs": list(self.packs),
             "mods": list(self.mods),
@@ -429,6 +466,7 @@ class CommunityCollectionItem:
             author_id=data.get("author_id"),
             author_badges=list(data.get("author_badges") or []),
             github_username=data.get("github_username"),
+            author_avatar_url=data.get("author_avatar_url"),
             tags=[
                 str(t).strip().lower()
                 for t in (data.get("tags") or [])

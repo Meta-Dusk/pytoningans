@@ -120,8 +120,7 @@ class ModBrowserDialog(
         content_layout.setContentsMargins(16, 14, 16, 12)
         content_layout.setSpacing(12)
 
-        content_layout.addLayout(self._build_primary_bar())
-        content_layout.addLayout(self._build_secondary_bar())
+        content_layout.addLayout(self._build_header_bar())
 
         self.filter_bar = FilterBarWidget(self)
         self.filter_bar.filters_changed.connect(self._apply_filters)

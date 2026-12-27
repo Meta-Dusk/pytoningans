@@ -20,6 +20,7 @@ from pytoningans.core.mod_manager.dependencies import (
     DependencyStatus,
     evaluate_dependencies,
 )
+from pytoningans.utils import AvatarLabel
 from ....theme import (
     IconLabel,
     UiIcon,
@@ -99,15 +100,26 @@ def build_header_row(card: ModCardWidget) -> QHBoxLayout:
 
 
 def build_author_row(card: ModCardWidget) -> QHBoxLayout:
-    """Builds the author attribution row with role badge, GitHub link, and size."""
+    """Builds the author attribution row with circular avatar, badge, and size."""
     sub_layout = QHBoxLayout()
     sub_layout.setSpacing(6)
+    sub_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
 
     item = card.mod_item
     p: ThemePalette = get_active_palette()
+
     by_label = QLabel("by")
     by_label.setStyleSheet(f"color: {p.helper_text}; font-size: 12px;")
     sub_layout.addWidget(by_label)
+
+    avatar = AvatarLabel(
+        size=20,
+        parent=card,
+        border_color="#cba6f7" if item.is_developer else p.accent,
+        border_width=1,
+    )
+    avatar.set_avatar(item.resolved_avatar_url, initial=item.author[:1])
+    sub_layout.addWidget(avatar)
 
     author_label = QLabel(item.author)
     author_label.setStyleSheet(
@@ -152,35 +164,55 @@ def build_author_row(card: ModCardWidget) -> QHBoxLayout:
 
     author_gh: Optional[str] = item.author_github
     if author_gh is not None:
-        gh_wrap = QWidget()
-        gh_wrap.setStyleSheet("background: transparent; border: none;")
-        gh_row = QHBoxLayout(gh_wrap)
-        gh_row.setContentsMargins(0, 0, 0, 0)
-        gh_row.setSpacing(3)
+        if author_gh.lower() == item.author.lower():
+            gh_icon_btn = QPushButton(card)
+            gh_icon_btn.setFixedSize(18, 18)
+            gh_icon_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            gh_icon_btn.setStyleSheet(
+                "QPushButton { background: transparent; border: none; padding: 0px; }"
+            )
+            apply_button_icon(
+                gh_icon_btn, UiIcon.EXTERNAL_LINK, size=11, color="#89b4fa"
+            )
+            gh_icon_btn.setToolTip(
+                f"View GitHub profile of '{author_gh}' in your default browser"
+            )
+            gh_icon_btn.clicked.connect(
+                lambda _checked=False, gh=author_gh: QDesktopServices.openUrl(
+                    QUrl(f"https://github.com/{gh}")
+                )
+            )
+            sub_layout.addWidget(gh_icon_btn)
+        else:
+            gh_wrap = QWidget()
+            gh_wrap.setStyleSheet("background: transparent; border: none;")
+            gh_row = QHBoxLayout(gh_wrap)
+            gh_row.setContentsMargins(0, 0, 0, 0)
+            gh_row.setSpacing(3)
 
-        gh_link = QLabel(
-            f"<a href='https://github.com/{author_gh}' "
-            f"style='color: #89b4fa; text-decoration: none;'>{author_gh}</a>"
-        )
-        gh_link.setOpenExternalLinks(True)
-        gh_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        gh_link.setToolTip(
-            f"View the GitHub profile of '{author_gh}' in your default browser"
-        )
-        gh_link.setStyleSheet("font-size: 11px;")
-        gh_row.addWidget(gh_link)
+            gh_link = QLabel(
+                f"<a href='https://github.com/{author_gh}' "
+                f"style='color: #89b4fa; text-decoration: none;'>{author_gh}</a>"
+            )
+            gh_link.setOpenExternalLinks(True)
+            gh_link.setCursor(Qt.CursorShape.PointingHandCursor)
+            gh_link.setToolTip(
+                f"View the GitHub profile of '{author_gh}' in your default browser"
+            )
+            gh_link.setStyleSheet("font-size: 11px;")
+            gh_row.addWidget(gh_link)
 
-        gh_arrow = QLabel()
-        gh_arrow.setPixmap(
-            get_themed_pixmap(UiIcon.EXTERNAL_LINK, size=10, color="#89b4fa")
-        )
-        gh_arrow.setToolTip(
-            f"View the GitHub profile of '{author_gh}' in your default browser"
-        )
-        gh_arrow.setStyleSheet("background: transparent; border: none;")
-        gh_row.addWidget(gh_arrow)
+            gh_arrow = QLabel()
+            gh_arrow.setPixmap(
+                get_themed_pixmap(UiIcon.EXTERNAL_LINK, size=10, color="#89b4fa")
+            )
+            gh_arrow.setToolTip(
+                f"View the GitHub profile of '{author_gh}' in your default browser"
+            )
+            gh_arrow.setStyleSheet("background: transparent; border: none;")
+            gh_row.addWidget(gh_arrow)
 
-        sub_layout.addWidget(gh_wrap)
+            sub_layout.addWidget(gh_wrap)
 
     sub_type: str = " • Local Draft" if item.is_local_only else ""
     meta_label = QLabel(f"• v{item.version} • {item.formatted_size}{sub_type}")
@@ -303,10 +335,27 @@ def build_dependencies_section(card: ModCardWidget) -> QVBoxLayout:
     return sec_layout
 
 
+def _make_card_icon_btn(
+    card: ModCardWidget,
+    icon: UiIcon,
+    tooltip: str,
+    *,
+    danger: bool = False,
+    color: Optional[str] = None,
+) -> QPushButton:
+    """Creates a compact 28x28 icon-only footer button with a clear tooltip."""
+    btn = QPushButton(card)
+    btn.setFixedSize(28, 28)
+    btn.setObjectName("CardDangerIconBtn" if danger else "CardIconBtn")
+    btn.setToolTip(tooltip)
+    apply_button_icon(btn, icon, size=13, color=color)
+    return btn
+
+
 def build_footer_row(card: ModCardWidget) -> QHBoxLayout:
-    """Builds the bottom card bar with stats, changelog, rating, and install actions."""
+    """Builds the bottom card bar with stats, icon actions, and primary CTAs."""
     footer_layout = QHBoxLayout()
-    footer_layout.setSpacing(10)
+    footer_layout.setSpacing(6)
     item: CommunityModItem = card.mod_item
 
     if item.is_local_only:
@@ -317,19 +366,18 @@ def build_footer_row(card: ModCardWidget) -> QHBoxLayout:
         footer_layout.addWidget(draft_lbl)
         footer_layout.addStretch()
 
-        inspect_btn = QPushButton("Inspect")
-        inspect_btn.setToolTip(
-            "View files and run AST security audit on this local mod"
+        inspect_btn = _make_card_icon_btn(
+            card,
+            UiIcon.SHIELD,
+            "Inspect Local Files and Run AST Security Audit",
         )
-        inspect_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
         inspect_btn.clicked.connect(lambda: card.inspect_requested.emit(item))
         footer_layout.addWidget(inspect_btn)
 
-        pub_btn = QPushButton("Publish to Community", card)
+        pub_btn = QPushButton("Publish", card)
         pub_btn.setObjectName("SuccessBtn")
-        pub_btn.setToolTip(
-            f"Package and publish '{item.name}' to the community catalog"
-        )
+        apply_button_icon(pub_btn, UiIcon.CLOUD, size=12, color="#ffffff")
+        pub_btn.setToolTip(f"Publish '{item.name}' to Community")
         pub_btn.setStyleSheet(
             "padding: 4px 12px; font-size: 11px; font-weight: bold;"
         )
@@ -338,12 +386,20 @@ def build_footer_row(card: ModCardWidget) -> QHBoxLayout:
         pub_btn.setVisible(card.online_mode)
         return footer_layout
 
+    rating_text: str = (
+        "New" if item.rating_count == 0 else f"{item.rating:.1f} ({item.rating_count})"
+    )
     rating_lbl = IconLabel(
-        item.formatted_rating,
+        rating_text,
         icon_name=UiIcon.STAR,
         icon_size=12,
         icon_color="#f9e2af",
         spacing=4,
+    )
+    rating_lbl.setToolTip(
+        "No ratings yet"
+        if item.rating_count == 0
+        else f"Average rating: {item.rating:.1f}/10.0 ({item.rating_count} vote(s))"
     )
     rating_lbl.set_text_style(
         "color: #f9e2af; font-weight: bold; font-size: 12px;"
@@ -358,66 +414,81 @@ def build_footer_row(card: ModCardWidget) -> QHBoxLayout:
         icon_color=p.helper_text,
         spacing=4,
     )
+    dl_lbl.setToolTip(f"{item.downloads} download(s)")
     dl_lbl.set_text_style(f"color: {p.helper_text}; font-size: 12px;")
     footer_layout.addWidget(dl_lbl)
     footer_layout.addStretch()
 
     if item.releases:
-        changelog_btn = QPushButton("Changelog")
-        changelog_btn.setToolTip("View version history and release notes")
-        changelog_btn.setStyleSheet(
-            f"padding: 4px 8px; font-size: 11px; color: {p.helper_text};"
+        changelog_btn = _make_card_icon_btn(
+            card,
+            UiIcon.FILE_TEXT,
+            f"View Changelog ({len(item.releases)} release(s))",
         )
         changelog_btn.clicked.connect(card._show_changelog)
         footer_layout.addWidget(changelog_btn)
 
-    rate_btn = QPushButton("Rate", card)
-    rate_btn.setToolTip(f"Submit a rating (1.0-10.0) for {item.name}")
-    rate_btn.setStyleSheet("padding: 4px 8px; font-size: 11px;")
+    rate_btn = _make_card_icon_btn(
+        card,
+        UiIcon.STAR_EMPTY,
+        f"Rate '{item.name}' (1.0-10.0)",
+    )
     rate_btn.clicked.connect(lambda: card.rate_requested.emit(item))
     footer_layout.addWidget(rate_btn)
     rate_btn.setVisible(card.online_mode)
 
     repo_url: str = (item.repo_url or "").strip()
     if repo_url.startswith("https://github.com/"):
-        gh_btn = QPushButton("GitHub")
-        apply_button_icon(gh_btn, UiIcon.EXTERNAL_LINK, size=11)
-        gh_btn.setToolTip("Open source repository on GitHub")
-        gh_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
+        gh_btn = _make_card_icon_btn(
+            card,
+            UiIcon.EXTERNAL_LINK,
+            "Open GitHub Repository",
+        )
         gh_btn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(repo_url)))
         footer_layout.addWidget(gh_btn)
 
     if item.is_installed:
-        inspect_btn = QPushButton("Inspect")
-        inspect_btn.setToolTip(
-            "View local files, source code, and run AST security audit"
+        inspect_btn = _make_card_icon_btn(
+            card,
+            UiIcon.SHIELD,
+            "Inspect Local Files and Run AST Security Audit",
         )
-        inspect_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
         inspect_btn.clicked.connect(lambda: card.inspect_requested.emit(item))
         footer_layout.addWidget(inspect_btn)
 
         if item.has_update:
-            update_btn = QPushButton(f"Update (v{item.version})")
-            update_btn.setToolTip(f"Upgrade to version {item.version}")
+            update_btn = QPushButton("Update", card)
+            apply_button_icon(update_btn, UiIcon.UPDATE, size=12, color="#ffffff")
+            update_btn.setToolTip(f"Update to v{item.version}")
             update_btn.setObjectName("InfoBtn")
             update_btn.clicked.connect(lambda: card.update_requested.emit(item))
             footer_layout.addWidget(update_btn)
 
-        uninstall_btn = QPushButton("Uninstall")
-        uninstall_btn.setObjectName("DangerBtn")
+        uninstall_btn = _make_card_icon_btn(
+            card,
+            UiIcon.TRASH,
+            f"Uninstall '{item.name}' locally",
+            danger=True,
+            color="#f87171",
+        )
         uninstall_btn.clicked.connect(lambda: card.uninstall_requested.emit(item))
         footer_layout.addWidget(uninstall_btn)
     else:
-        install_btn = QPushButton("Install")
+        install_btn = QPushButton("Install", card)
+        apply_button_icon(install_btn, UiIcon.DOWNLOAD, size=12, color="#ffffff")
         install_btn.setObjectName("SuccessBtn")
+        install_btn.setToolTip(f"Download and install '{item.name}' (v{item.version})")
         install_btn.clicked.connect(lambda: card.install_requested.emit(item))
         footer_layout.addWidget(install_btn)
 
     if is_mod_owner(item):
-        unpub_btn = QPushButton("Unpublish")
-        unpub_btn.setObjectName("DangerBtn")
-        unpub_btn.setToolTip(f"Remove '{item.name}' from the community catalog")
-        unpub_btn.setStyleSheet("padding: 4px 10px; font-size: 11px;")
+        unpub_btn = _make_card_icon_btn(
+            card,
+            UiIcon.CROSS,
+            f"Unpublish '{item.name}' from Community Catalog",
+            danger=True,
+            color="#f87171",
+        )
         unpub_btn.clicked.connect(lambda: card.unpublish_requested.emit(item))
         footer_layout.addWidget(unpub_btn)
 

@@ -33,7 +33,8 @@ from ...core.mod_manager import (
     invalidate_mod_list_cache,
     parse_dependency_spec,
 )
-from ...utils import get_main_icon, restart_application, track_worker
+from ...core.roles import get_github_for_creator
+from ...utils import AvatarLabel, get_main_icon, restart_application, track_worker
 from ..mod_browser.async_workers import (
     BatchModInstallWorker,
     CatalogSyncWorker,
@@ -42,8 +43,16 @@ from ..mod_browser.async_workers import (
 from ..mod_browser.auth import AuthManager
 from ..mod_browser.client import ModBrowserClient
 from ..mod_browser.components.auth_dialog import AuthDialog
+from ..mod_browser.models import resolve_author_avatar_source
 from ..mod_editor.components import CustomSizeGrip
-from ..theme import IconLabel, UiIcon, apply_button_icon, get_themed_icon, repolish
+from ..theme import (
+    IconLabel,
+    UiIcon,
+    apply_button_icon,
+    get_active_palette,
+    get_themed_icon,
+    repolish,
+)
 from ..title_bar import CustomTitleBar
 from .community_tab import CommunityCollectionsTab
 from .editor_dialog import CollectionEditorDialog
@@ -55,6 +64,7 @@ if TYPE_CHECKING:
     from ..main_menu import MainMenu
     from ..mod_browser import CommunityModItem
     from ..mod_browser.auth import UserProfile
+    from ..theme import ThemePalette
 
 _ROLE_COL_ID: int = int(Qt.ItemDataRole.UserRole)
 
@@ -128,6 +138,11 @@ class ModCollectionsDialog(QDialog):
         left_layout.addWidget(left_header)
 
         self.collections_list = QListWidget()
+        self.collections_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.collections_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.collections_list.setWordWrap(False)
         self.collections_list.currentItemChanged.connect(
             lambda _cur, _prev: self._update_detail_panel()
         )
@@ -236,10 +251,25 @@ class ModCollectionsDialog(QDialog):
         title_row.addWidget(self.status_pill)
         card_layout.addLayout(title_row)
 
+        meta_row = QHBoxLayout()
+        meta_row.setSpacing(6)
+        meta_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
         self.detail_meta_lbl = QLabel("")
         self.detail_meta_lbl.setObjectName("HelperText")
-        self.detail_meta_lbl.setWordWrap(True)
-        card_layout.addWidget(self.detail_meta_lbl)
+        meta_row.addWidget(self.detail_meta_lbl)
+        self.detail_by_lbl = QLabel("• by", card)
+        self.detail_by_lbl.setObjectName("HelperText")
+        self.detail_by_lbl.hide()
+        meta_row.addWidget(self.detail_by_lbl)
+        self.detail_avatar = AvatarLabel(size=22, parent=card, border_width=1)
+        self.detail_avatar.hide()
+        meta_row.addWidget(self.detail_avatar)
+        self.detail_author_lbl = QLabel("", card)
+        self.detail_author_lbl.setStyleSheet("font-size: 12px; font-weight: bold;")
+        self.detail_author_lbl.hide()
+        meta_row.addWidget(self.detail_author_lbl)
+        meta_row.addStretch()
+        card_layout.addLayout(meta_row)
 
         self.detail_desc_lbl = QLabel("")
         self.detail_desc_lbl.setWordWrap(True)
@@ -284,6 +314,10 @@ class ModCollectionsDialog(QDialog):
 
         self.detail_items_list = QListWidget()
         self.detail_items_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self.detail_items_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.detail_items_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         layout.addWidget(self.detail_items_list, stretch=1)
 
         # Activation controls
@@ -367,6 +401,11 @@ class ModCollectionsDialog(QDialog):
             elif report.missing_ids:
                 badges.append(f"{len(report.missing_ids)} missing")
             item = QListWidgetItem(f"{col.name}\n  {' • '.join(badges)}")
+            item.setToolTip(
+                f"{col.name}\n"
+                f"{len(col.packs)} pack(s) • {len(col.mods)} mod(s) • "
+                f"{' • '.join(badges)}"
+            )
             item.setData(_ROLE_COL_ID, col.id)
             if report.is_exact_active:
                 item.setIcon(get_themed_icon(UiIcon.CHECK, size=14, color="#22c55e"))
@@ -400,11 +439,32 @@ class ModCollectionsDialog(QDialog):
             f"{len(col.packs)} pack(s)",
             f"{len(col.mods)} mod(s)",
         ]
-        if col.author:
-            meta_parts.append(f"by {col.author}")
         if col.tags:
             meta_parts.append("Tags: " + ", ".join(col.tags[:6]))
         self.detail_meta_lbl.setText(" • ".join(meta_parts))
+        if col.author:
+            current_user: Optional[UserProfile] = AuthManager.get().current_user
+            local_avatar: Optional[str] = (
+                (current_user.custom_avatar_path or current_user.avatar_url)
+                if current_user is not None and current_user.username == col.author
+                else None
+            )
+            author_gh: Optional[str] = get_github_for_creator(handle=col.author)
+            avatar_source: Optional[str] = resolve_author_avatar_source(
+                author_avatar_url=local_avatar,
+                author_github=author_gh,
+            )
+            p: ThemePalette = get_active_palette()
+            self.detail_avatar.set_border_color(p.accent)
+            self.detail_avatar.set_avatar(avatar_source, initial=col.author[:1])
+            self.detail_author_lbl.setText(col.author)
+            self.detail_by_lbl.show()
+            self.detail_avatar.show()
+            self.detail_author_lbl.show()
+        else:
+            self.detail_by_lbl.hide()
+            self.detail_avatar.hide()
+            self.detail_author_lbl.hide()
 
         if col.description:
             self.detail_desc_lbl.setText(col.description)

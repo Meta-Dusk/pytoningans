@@ -298,6 +298,104 @@ QPushButton#CompactSecondaryBtn:disabled {{
     color: {p.btn_disabled_text};
 }}
 
+QPushButton#CloudPillOnline {{
+    background-color: {p.badge_success_bg};
+    color: {p.badge_success_text};
+    border: 1px solid {p.badge_success_border};
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#CloudPillOnline:hover {{
+    border-color: {p.accent};
+}}
+
+QPushButton#CloudPillOnline:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
+QPushButton#CloudPillOffline {{
+    background-color: {p.badge_info_bg};
+    color: {p.badge_info_text};
+    border: 1px solid {p.badge_info_border};
+    border-radius: 4px;
+    padding: 4px 10px;
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#CloudPillOffline:hover {{
+    border-color: {p.accent};
+}}
+
+QPushButton#CloudPillOffline:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
+QPushButton#ToolbarIconBtn {{
+    background-color: {p.secondary_btn_bg};
+    color: {p.secondary_btn_text};
+    border: 1px solid {p.secondary_btn_border};
+    border-radius: 4px;
+    padding: 4px;
+}}
+
+QPushButton#ToolbarIconBtn:hover {{
+    background-color: {p.secondary_btn_hover_bg};
+    border-color: {p.secondary_btn_hover_border};
+}}
+
+QPushButton#ToolbarIconBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
+QPushButton#CardIconBtn {{
+    background-color: {p.btn_bg};
+    color: {p.text_base};
+    border: 1px solid {p.btn_border};
+    border-radius: 5px;
+    padding: 4px;
+}}
+
+QPushButton#CardIconBtn:hover {{
+    background-color: {p.btn_hover_bg};
+    border-color: {p.btn_hover_border};
+}}
+
+QPushButton#CardIconBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
+QPushButton#CardDangerIconBtn {{
+    background-color: {p.danger_btn_bg};
+    color: {p.danger_btn_text};
+    border: 1px solid {p.danger_btn_border};
+    border-radius: 5px;
+    padding: 4px;
+}}
+
+QPushButton#CardDangerIconBtn:hover {{
+    background-color: {p.danger_btn_hover_bg};
+    border-color: {p.danger_btn_hover_border};
+    color: white;
+}}
+
+QPushButton#CardDangerIconBtn:disabled {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.btn_disabled_text};
+}}
+
 QPushButton#BakeBtn {{
     background-color: #aa0000;
     border: 1px solid #880000;

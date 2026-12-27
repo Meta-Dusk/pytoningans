@@ -54,8 +54,10 @@ from .manifest_helper import (
     stamp_publish_version,
 )
 from .sections import (
+    DEFAULT_BANNER_HELPER_TEXT,
     DEFAULT_ICON_HELPER_TEXT,
     DEFAULT_REPO_HELPER_TEXT,
+    build_banner_section,
     build_github_repo_section,
     build_status_banners,
     build_thumbnail_section,
@@ -70,7 +72,7 @@ if TYPE_CHECKING:
     from ...client import ModBrowserClient
     from ...models import CommunityModItem
 
-
+# TODO: Refactor PublishModDialog to be more modular!
 class PublishModDialog(QDialog):
     """Modal dialog for publishing a GitHub-hosted local mod or modpack."""
 
@@ -93,6 +95,9 @@ class PublishModDialog(QDialog):
         self._verified_icon_url: Optional[str] = None
         self._icon_auto_filled: bool = False
         self._thumb_worker: Optional[RemoteThumbnailWorker] = None
+        self._verified_banner_url: Optional[str] = None
+        self._banner_auto_filled: bool = False
+        self._banner_worker: Optional[RemoteThumbnailWorker] = None
 
         self.setWindowTitle("Publish Mod or Modpack")
         self.setWindowIcon(get_main_icon())
@@ -197,6 +202,14 @@ class PublishModDialog(QDialog):
         self.icon_url_status = thumb_widgets.status_label
         self.icon_url_input.textChanged.connect(self._on_icon_url_edited)
         self.verify_url_btn.clicked.connect(self._on_verify_icon_url)
+
+        banner_sec = build_banner_section(layout)
+        self.banner_url_preview = banner_sec.preview
+        self.banner_url_input = banner_sec.url_input
+        self.verify_banner_btn = banner_sec.verify_btn
+        self.banner_url_status = banner_sec.status_label
+        self.banner_url_input.textChanged.connect(self._on_banner_url_edited)
+        self.verify_banner_btn.clicked.connect(self._on_verify_banner_url)
 
         repo_widgets = build_github_repo_section(layout)
         self.repo_url_input = repo_widgets.url_input
@@ -318,6 +331,7 @@ class PublishModDialog(QDialog):
         self._verified_repo = None
         self._verified_repo_input = ""
         self._icon_auto_filled = False
+        self._banner_auto_filled = False
 
         if existing_item is not None:
             self.mode_banner.setText(
@@ -326,10 +340,29 @@ class PublishModDialog(QDialog):
             self.mode_banner.setObjectName("ModeBannerActive")
             self.desc_input.setPlainText(existing_item.description)
             self.icon_url_input.setText(existing_item.icon_url or "")
+            existing_banner: str = (existing_item.preview_image_path or "").strip()
+            self.banner_url_input.blockSignals(True)
+            self.banner_url_input.setText(existing_banner)
+            self.banner_url_input.blockSignals(False)
+            self._verified_banner_url = existing_banner or None
+            if existing_banner:
+                self.banner_url_status.setStyleSheet(
+                    "color: #10b981; font-size: 10px;"
+                )
+                self.banner_url_status.setText(
+                    "Using existing catalog banner URL."
+                )
+                self._start_banner_worker(existing_banner, auto_detected=True)
+            else:
+                self.banner_url_preview.clear()
+                self.banner_url_status.setStyleSheet(
+                    "color: #888888; font-size: 10px;"
+                )
+                self.banner_url_status.setText(DEFAULT_BANNER_HELPER_TEXT)
             self.repo_url_input.setText(existing_item.repo_url or "")
 
-            old_semver = parse_semver(existing_item.version)
-            suggested_ver = f"{old_semver[0]}.{old_semver[1]}.{old_semver[2] + 1}"
+            old_semver: tuple[int, ...] = parse_semver(existing_item.version)
+            suggested_ver: str = f"{old_semver[0]}.{old_semver[1]}.{old_semver[2] + 1}"
             self.version_input.setText(suggested_ver)
             self.ver_hint_label.setText(
                 f"(Current catalog version: v{existing_item.version})"
@@ -341,6 +374,8 @@ class PublishModDialog(QDialog):
             self.mode_banner.setText("Publishing Mode: New Mod Listing")
             self.mode_banner.setObjectName("ModeBanner")
             self.icon_url_input.clear()
+            self.banner_url_input.clear()
+            self._verified_banner_url = None
             self.repo_url_input.clear()
             self.version_input.setText("1.0.0")
             self.ver_hint_label.setText("(Initial release)")
@@ -402,13 +437,28 @@ class PublishModDialog(QDialog):
                 )
                 return
 
+        banner_url: str = self.banner_url_input.text().strip()
+        if banner_url:
+            ok, reason = validate_image_url_syntax(banner_url)
+            if not ok:
+                QMessageBox.warning(self, "Invalid Banner URL", reason)
+                return
+            if self._verified_banner_url != banner_url:
+                QMessageBox.warning(
+                    self,
+                    "Verify Banner URL",
+                    "Please click 'Verify' to confirm the banner link is a valid "
+                    "image before publishing (or leave the field empty).",
+                )
+                return
+
         repo_url_input: str = self.repo_url_input.text().strip()
         verified_repo: Optional[GitHubPackageVerification] = None
         if self.client.cloud.is_configured:
             if (
-                self._verified_repo is None
-                or not self._verified_repo.valid
-                or self._verified_repo_input != repo_url_input
+                self._verified_repo is None or
+                not self._verified_repo.valid or
+                self._verified_repo_input != repo_url_input
             ):
                 QMessageBox.warning(
                     self,
@@ -444,6 +494,7 @@ class PublishModDialog(QDialog):
             package_url=verified_repo.download_url if verified_repo is not None else None,
             package_hash=verified_repo.package_hash if verified_repo is not None else None,
             icon_url=icon_url or None,
+            preview_image_path=banner_url or None,
             dependencies=list(
                 verified_repo.dependencies
                 if verified_repo is not None and verified_repo.dependencies
@@ -477,10 +528,12 @@ class PublishModDialog(QDialog):
             "Host Your Mod on GitHub",
             "1. Click 'Prepare / Upgrade' to add .gitignore, pyproject.toml, README.md, "
             "and a default icon.png (and upgrade legacy manifests).\n"
-            "2. Create a new public repository on GitHub (e.g. my-mod).\n"
-            "3. Push your mod or modpack folder so config.json or pack.json sits at "
+            "2. Optionally place a banner.png at the repo root for a wide preview "
+            "inside the Mod Browser contents drawer.\n"
+            "3. Create a new public repository on GitHub (e.g. my-mod).\n"
+            "4. Push your mod or modpack folder so config.json or pack.json sits at "
             "the repo root.\n"
-            "4. Paste the repository URL (or /tree/<tag>) below and click Verify Repo.\n\n"
+            "5. Paste the repository URL (or /tree/<tag>) below and click Verify Repo.\n\n"
             "PyToNingans pins each release to its exact commit SHA and SHA-256 hash "
             "so users always download the reviewed version.",
         )
@@ -597,6 +650,23 @@ class PublishModDialog(QDialog):
                     self._start_thumbnail_worker(
                         result.detected_icon_url, auto_detected=True
                     )
+                if result.detected_banner_url and (
+                    not self.banner_url_input.text().strip() or self._banner_auto_filled
+                ):
+                    self.banner_url_input.blockSignals(True)
+                    self.banner_url_input.setText(result.detected_banner_url)
+                    self.banner_url_input.blockSignals(False)
+                    self._verified_banner_url = result.detected_banner_url
+                    self._banner_auto_filled = True
+                    self.banner_url_status.setStyleSheet(
+                        "color: #10b981; font-size: 10px;"
+                    )
+                    self.banner_url_status.setText(
+                        "Using repo banner file (auto-detected)."
+                    )
+                    self._start_banner_worker(
+                        result.detected_banner_url, auto_detected=True
+                    )
             else:
                 self._verified_repo = None
                 self._verified_repo_input = ""
@@ -677,6 +747,73 @@ class PublishModDialog(QDialog):
         self.icon_url_status.setStyleSheet("color: #38bdf8; font-size: 10px;")
         self.icon_url_status.setText("Checking image link...")
         self._start_thumbnail_worker(url, auto_detected=False)
+
+    def _start_banner_worker(
+        self, url: str, *, auto_detected: bool = False
+    ) -> None:
+        worker = RemoteThumbnailWorker(url, size=60, max_height=32, parent=None)
+        self._banner_worker = worker
+        track_worker(worker)
+
+        def _on_done(result: object) -> None:
+            if (
+                not isValid(self) or
+                not isValid(self.verify_banner_btn) or
+                not isValid(self.banner_url_preview)
+            ):
+                return
+            if not auto_detected:
+                self.verify_banner_btn.setEnabled(True)
+            if not isinstance(result, ImageUrlCheckResult):
+                return
+            pix: Optional[QPixmap] = (
+                resolve_result_pixmap(url, 60, result, max_height=32)
+                if result.valid
+                else None
+            )
+            if result.valid and pix is not None and not pix.isNull():
+                self._verified_banner_url = url
+                self.banner_url_preview.setPixmap(pix)
+                if not auto_detected:
+                    self.banner_url_status.setStyleSheet(
+                        "color: #10b981; font-size: 10px;"
+                    )
+                    self.banner_url_status.setText(result.message)
+            elif not auto_detected:
+                self._verified_banner_url = None
+                self.banner_url_preview.clear()
+                self.banner_url_status.setStyleSheet(
+                    "color: #f87171; font-size: 10px;"
+                )
+                self.banner_url_status.setText(result.message)
+
+        def _on_finished() -> None:
+            if isValid(self) and self._banner_worker is worker:
+                self._banner_worker = None
+
+        worker.result_ready.connect(_on_done)
+        worker.finished.connect(_on_finished)
+        worker.start()
+
+    def _on_banner_url_edited(self, _text: str) -> None:
+        self._verified_banner_url = None
+        self._banner_auto_filled = False
+        self.banner_url_preview.clear()
+        self.banner_url_status.setStyleSheet("color: #888888; font-size: 10px;")
+        self.banner_url_status.setText(DEFAULT_BANNER_HELPER_TEXT)
+
+    def _on_verify_banner_url(self) -> None:
+        url: str = self.banner_url_input.text().strip()
+        ok, reason = validate_image_url_syntax(url)
+        if not ok:
+            self.banner_url_status.setStyleSheet("color: #f87171; font-size: 10px;")
+            self.banner_url_status.setText(reason)
+            return
+
+        self.verify_banner_btn.setEnabled(False)
+        self.banner_url_status.setStyleSheet("color: #38bdf8; font-size: 10px;")
+        self.banner_url_status.setText("Checking banner image link...")
+        self._start_banner_worker(url, auto_detected=False)
 
     def _update_verification_status(self, item: CommunityModItem) -> None:
         """Updates the verification status banner for an existing catalog item."""

@@ -40,6 +40,7 @@ Place your mod or modpack files **directly at the repository root**:
 * **Standalone mod**: `config.json`, `sprite_sheet.png`, optional `behavior.py` / `animations.py`
 * **Modpack**: `pack.json`, optional `pack.py`, and subfolders (`entities/`, `items/`, `structures/`)
 * **Thumbnail (recommended)**: `icon.png` (or `icon.webp` / `icon.jpg`) at the repo root — automatically detected when verifying the repository and used as the card thumbnail (up to 5 MB).
+* **Banner preview (optional)**: `banner.png` (or `banner.webp` / `banner.jpg`) at the repo root — automatically detected on **Verify Repo** and displayed inside the Mod Browser's expandable preview drawer (up to 5 MB).
 
 Dev-only repository files (`.github/`, `.gitignore`, `.gitattributes`, `.venv/`,
 `.python-version`, `pyproject.toml`, `uv.lock`) are automatically skipped when
@@ -80,7 +81,7 @@ When you paste a repository URL (or `/tree/<tag>`) and click **Verify Repo**:
 
 * Both **SHA-1** and **SHA-256** GitHub repositories are supported.
 * PyToNingans resolves the ref to its exact immutable commit SHA and builds a pinned `codeload.github.com` zip download URL.
-* It validates the root manifest (`pack.json` or `config.json`), detects any root `icon.*` thumbnail, and records a **SHA-256 `package_hash`**.
+* It validates the root manifest (`pack.json` or `config.json`), detects any root `icon.*` thumbnail and optional `banner.*` preview image, and records a **SHA-256 `package_hash`**.
 * On install or update, PyToNingans verifies the downloaded archive against the recorded `package_hash` and aborts if there is a mismatch.
 
 ---
@@ -101,7 +102,9 @@ flowchart LR
 * **Admin Review (Per-Version)**: Each release version carries its own approval status. Submissions start as **Pending**; admins review source code directly via the **View on GitHub** button before approving or rejecting.
 * **Expandable Modpack Cards**: Modpack cards in the Community Mod Browser include a collapsible sub-mod drawer sorted by entity type so you can preview contents without crowding the list.
 * **Dependency Badges & Multi-Mod Downloads**: Mods declaring `dependencies` or `optional_dependencies` show color-coded clickable pills on their cards (green when satisfied, red/orange/amber when missing, mismatched, or disabled). Clicking **Install** opens a dependency popup with options to download **all related (optional + required)**, **required only**, **optional only**, or **without any dependencies**.
-* **Database Migration (`002_mod_dependencies.sql`)**: Supabase stores `dependencies` and `optional_dependencies` as `text[]` columns on `public.mods` and `public.mod_releases`. Run `supabase/migrations/002_mod_dependencies.sql` once in the Supabase SQL Editor for existing databases.
+* **Database Migrations**:
+  * `supabase/migrations/002_mod_dependencies.sql` adds `dependencies` and `optional_dependencies` (`text[]`) on `public.mods` and `public.mod_releases`.
+  * `supabase/migrations/004_author_avatars.sql` adds `author_avatar_url` (`text`) on `public.mods` and `public.mod_collections` so creator profile pictures display in both the Mod Browser and Community Mod Collections.
 * **Rating System**: Community scores range from 1.0 to 10.0, averaged in real time.
 
 ## Publishing Mod Collections

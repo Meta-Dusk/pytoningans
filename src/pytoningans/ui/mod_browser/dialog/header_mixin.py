@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtGui import QIcon
+from PySide6.QtGui import QIcon, QPixmap
 from PySide6.QtWidgets import (
     QDialog,
     QHBoxLayout,
@@ -13,8 +13,9 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from ....utils.avatar import load_circular_avatar
 from ...settings_dialog import SettingsDialog, SettingsTab
-from ...theme import IconLabel, UiIcon, apply_button_icon, get_themed_icon, repolish
+from ...theme import UiIcon, apply_button_icon, get_themed_icon, repolish
 from ..async_workers import AdminCheckWorker, track_worker
 from ..components import AuthDialog, VerificationDialog
 from .base import ModBrowserDialogBase
@@ -26,42 +27,54 @@ if TYPE_CHECKING:
 
 
 class ModBrowserHeaderMixin(ModBrowserDialogBase):
-    """Builds and manages the primary/secondary header bars of ModBrowserDialog."""
+    """Builds and manages the single-row header toolbar of ModBrowserDialog."""
 
-    def _build_primary_bar(self) -> QHBoxLayout:
+    def _build_header_bar(self) -> QHBoxLayout:
         dlg = self._dlg()
-        primary_layout = QHBoxLayout()
-        primary_layout.setSpacing(10)
+        header = QHBoxLayout()
+        header.setSpacing(6)
 
-        self.status_badge = IconLabel(
-            "Offline Catalog",
-            icon_name=UiIcon.DOT,
-            icon_size=10,
-            icon_color="#38bdf8",
-            spacing=5,
-        )
-        self.status_badge.setObjectName("StatusBadgeOffline")
-        primary_layout.addWidget(self.status_badge)
-
-        self.cloud_btn = QPushButton("Connect to Cloud")
-        self.cloud_btn.setObjectName("PrimaryBtn")
+        self.cloud_btn = QPushButton("Offline")
+        self.cloud_btn.setObjectName("CloudPillOffline")
+        apply_button_icon(self.cloud_btn, UiIcon.DOT, size=10, color="#38bdf8")
         self.cloud_btn.setToolTip(
-            "Connect to Supabase Cloud to view live community catalog"
+            "Offline Catalog mode. Click to connect to Supabase Cloud."
         )
         self.cloud_btn.clicked.connect(self._on_cloud_toggle_clicked)
-        primary_layout.addWidget(self.cloud_btn)
+        header.addWidget(self.cloud_btn)
 
-        primary_layout.addStretch()
-
-        self.auth_btn = QPushButton("Sign In / Register")
-        self.auth_btn.setObjectName("SecondaryBtn")
-        self.auth_btn.clicked.connect(self._on_auth_btn_clicked)
-        primary_layout.addWidget(self.auth_btn)
-
-        self.refresh_btn = QPushButton("Refresh")
-        self.refresh_btn.setToolTip("Reload community catalog")
+        self.refresh_btn = QPushButton()
+        self.refresh_btn.setObjectName("ToolbarIconBtn")
+        self.refresh_btn.setFixedSize(30, 30)
+        apply_button_icon(self.refresh_btn, UiIcon.REFRESH, size=14)
+        self.refresh_btn.setToolTip("Refresh catalog")
         self.refresh_btn.clicked.connect(dlg._refresh_catalog)
-        primary_layout.addWidget(self.refresh_btn)
+        header.addWidget(self.refresh_btn)
+
+        self.debug_btn = QPushButton()
+        self.debug_btn.setObjectName("ToolbarIconBtn")
+        self.debug_btn.setFixedSize(30, 30)
+        apply_button_icon(self.debug_btn, UiIcon.SETTINGS, size=14)
+        self.debug_btn.setToolTip("Developer and Testing Tools")
+        self.debug_btn.clicked.connect(self._on_debug_btn_clicked)
+        header.addWidget(self.debug_btn)
+
+        self.admin_verify_btn = QPushButton()
+        self.admin_verify_btn.setObjectName("ToolbarIconBtn")
+        self.admin_verify_btn.setFixedSize(30, 30)
+        apply_button_icon(
+            self.admin_verify_btn, UiIcon.SHIELD, size=14, color="#fbbf24"
+        )
+        self.admin_verify_btn.setToolTip("(Admin) Verify Pending Mods")
+        self.admin_verify_btn.clicked.connect(self._open_verification_panel)
+        header.addWidget(self.admin_verify_btn)
+
+        header.addStretch()
+
+        self.auth_btn = QPushButton("Sign In")
+        self.auth_btn.setObjectName("AuthBtnProfile")
+        self.auth_btn.clicked.connect(self._on_auth_btn_clicked)
+        header.addWidget(self.auth_btn)
 
         self.collections_btn = QPushButton("Collections")
         apply_button_icon(self.collections_btn, UiIcon.FLAT_LIST, size=13)
@@ -69,39 +82,18 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
             "Browse, save, and publish community mod collections"
         )
         self.collections_btn.clicked.connect(self._on_collections_clicked)
-        primary_layout.addWidget(self.collections_btn)
+        header.addWidget(self.collections_btn)
 
-        self.publish_btn = QPushButton("Publish Mod/Pack")
+        self.publish_btn = QPushButton("Publish")
+        apply_button_icon(self.publish_btn, UiIcon.PLUS, size=12, color="#ffffff")
         self.publish_btn.setToolTip(
             "Publish your GitHub-hosted mod or pack to the community"
         )
         self.publish_btn.setObjectName("PrimaryBtn")
         self.publish_btn.clicked.connect(dlg._on_publish_clicked)
-        primary_layout.addWidget(self.publish_btn)
+        header.addWidget(self.publish_btn)
 
-        return primary_layout
-
-    def _build_secondary_bar(self) -> QHBoxLayout:
-        secondary_layout = QHBoxLayout()
-        secondary_layout.setSpacing(10)
-
-        self.debug_btn = QPushButton("Debug")
-        apply_button_icon(self.debug_btn, UiIcon.ARROW_DOWN, size=11)
-        self.debug_btn.setObjectName("SecondaryBtn")
-        self.debug_btn.setToolTip("Developer and Testing Tools")
-        self.debug_btn.clicked.connect(self._on_debug_btn_clicked)
-        secondary_layout.addWidget(self.debug_btn)
-
-        self.admin_verify_btn = QPushButton("(Admin) Verify Mods")
-        apply_button_icon(self.admin_verify_btn, UiIcon.ARROW_DOWN, size=11)
-        self.admin_verify_btn.setObjectName("SecondaryBtn")
-        self.admin_verify_btn.setToolTip(
-            "Review and approve/reject pending mod submissions"
-        )
-        self.admin_verify_btn.clicked.connect(self._open_verification_panel)
-        secondary_layout.addWidget(self.admin_verify_btn)
-
-        return secondary_layout
+        return header
 
     def _on_collections_clicked(self) -> None:
         """Opens Mod Collections dialog directly on the Community Collections tab."""
@@ -123,25 +115,69 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
             self.auth._store.last_expiry_reason = None
             QMessageBox.information(self, "Session Expired", reason)
 
+    def _apply_auth_avatar_icon(
+        self, source: Optional[str], initial: str
+    ) -> None:
+        if not source:
+            self.auth_btn.setIcon(QIcon())
+            return
+
+        def _on_avatar(pix: QPixmap) -> None:
+            if not isValid(self) or not isValid(self.auth_btn):
+                return
+            self.auth_btn.setIcon(QIcon(pix))
+
+        initial_pix: QPixmap = load_circular_avatar(
+            source,
+            size=18,
+            fallback_initial=initial,
+            callback=_on_avatar,
+        )
+        self.auth_btn.setIcon(QIcon(initial_pix))
+
     def _update_auth_ui(self, user: Optional[UserProfile]) -> None:
         """Updates the top bar account badge according to the current session."""
         creator: str = self.auth.get_creator_name()
         if user is not None and not user.id.startswith("local_"):
+            avatar_source: Optional[str] = (
+                user.custom_avatar_path or
+                user.avatar_url or
+                (
+                    f"https://github.com/{user.github_username}.png?size=64"
+                    if user.github_username else None
+                )
+            )
+            self.auth_btn.setText(user.username)
             if user.is_developer:
-                self.auth_btn.setText(f"{user.username} (Dev)")
-                apply_button_icon(self.auth_btn, UiIcon.STAR, size=12, color="#cba6f7")
                 self.auth_btn.setObjectName("AuthBtnDev")
+                self.auth_btn.setToolTip(
+                    f"{user.username} (Core Developer)\n"
+                    f"Signed in via {user.display_provider}"
+                )
+                if avatar_source:
+                    self._apply_auth_avatar_icon(avatar_source, user.username[:1])
+                else:
+                    apply_button_icon(
+                        self.auth_btn, UiIcon.STAR, size=12, color="#cba6f7"
+                    )
             else:
-                self.auth_btn.setText(user.username)
-                if "github" in user.providers or "google" in user.providers:
+                self.auth_btn.setObjectName("AuthBtnUser")
+                self.auth_btn.setToolTip(
+                    f"{user.username}\nSigned in via {user.display_provider}"
+                )
+                if avatar_source:
+                    self._apply_auth_avatar_icon(avatar_source, user.username[:1])
+                elif "github" in user.providers or "google" in user.providers:
                     apply_button_icon(
                         self.auth_btn, UiIcon.CHECK, size=12, color="#10b981"
                     )
                 else:
                     self.auth_btn.setIcon(QIcon())
-                self.auth_btn.setObjectName("AuthBtnUser")
         else:
-            self.auth_btn.setText(f"{creator} (Profile)")
+            self.auth_btn.setText(creator)
+            self.auth_btn.setToolTip(
+                f"Local profile: {creator}\nClick to manage profile or sign in."
+            )
             self.auth_btn.setIcon(QIcon())
             self.auth_btn.setObjectName("AuthBtnProfile")
         repolish(self.auth_btn)
@@ -216,27 +252,22 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
             AuthDialog(self).exec()
 
     def _update_status_indicator(self) -> None:
-        """Updates the status badge and cloud toggle button for online/offline mode."""
+        """Updates the clickable cloud/offline toggle pill for current mode."""
         if self.client.is_online and self.client.cloud.is_configured:
-            self.status_badge.setText("Cloud Sync Active")
-            self.status_badge.set_icon(UiIcon.DOT, size=10, color="#10b981")
-            self.status_badge.setObjectName("StatusBadgeOnline")
-            self.cloud_btn.setText("Work Offline")
-            self.cloud_btn.setObjectName("SecondaryBtn")
+            self.cloud_btn.setText("Cloud")
+            apply_button_icon(self.cloud_btn, UiIcon.DOT, size=10, color="#10b981")
+            self.cloud_btn.setObjectName("CloudPillOnline")
             self.cloud_btn.setToolTip(
-                "Disconnect from cloud and switch to local offline catalog"
+                "Cloud Sync Active. Click to switch to offline catalog."
             )
         else:
-            self.status_badge.setText("Offline Catalog")
-            self.status_badge.set_icon(UiIcon.DOT, size=10, color="#38bdf8")
-            self.status_badge.setObjectName("StatusBadgeOffline")
-            self.cloud_btn.setText("Connect to Cloud")
-            self.cloud_btn.setObjectName("PrimaryBtn")
+            self.cloud_btn.setText("Offline")
+            apply_button_icon(self.cloud_btn, UiIcon.DOT, size=10, color="#38bdf8")
+            self.cloud_btn.setObjectName("CloudPillOffline")
             self.cloud_btn.setToolTip(
-                "Connect to Supabase Cloud to view live community catalog"
+                "Offline Catalog mode. Click to connect to Supabase Cloud."
             )
 
-        repolish(self.status_badge)
         repolish(self.cloud_btn)
 
     def _on_cloud_toggle_clicked(self) -> None:

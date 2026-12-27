@@ -20,7 +20,6 @@ if TYPE_CHECKING:
     from ....core.settings import AppSettings
     from ...main_menu import MainMenu
     from ...mod_editor.components import CustomSizeGrip
-    from ...theme import IconLabel
     from ..auth import AuthManager
     from ..client import ModBrowserClient
     from ..components import FilterBarWidget, ModCardWidget
@@ -47,10 +46,10 @@ class ModBrowserDialogBase(QDialog):
     _pending_installed_versions: dict[str, InstalledModVersion]
     _cards: list[ModCardWidget]
 
-    status_badge: IconLabel
     cloud_btn: QPushButton
     auth_btn: QPushButton
     refresh_btn: QPushButton
+    collections_btn: QPushButton
     publish_btn: QPushButton
     debug_btn: QPushButton
     admin_verify_btn: QPushButton

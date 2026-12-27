@@ -24,6 +24,10 @@ DEFAULT_ICON_HELPER_TEXT: str = (
     "Auto-detected from repo icon.png on Verify Repo, "
     "or paste a custom image link (max 5 MB)."
 )
+DEFAULT_BANNER_HELPER_TEXT: str = (
+    "Auto-detected from repo banner.png on Verify Repo, "
+    "or paste a custom banner image link (max 5 MB)."
+)
 DEFAULT_REPO_HELPER_TEXT: str = (
     "Paste a public GitHub repo URL (or /tree/<tag>) and click Verify Repo."
 )
@@ -79,6 +83,41 @@ def build_thumbnail_section(parent_layout: QBoxLayout) -> ThumbnailSectionWidget
     parent_layout.addLayout(thumb_row)
 
     status_label = QLabel(DEFAULT_ICON_HELPER_TEXT)
+    status_label.setStyleSheet("color: #888888; font-size: 10px;")
+    status_label.setWordWrap(True)
+    parent_layout.addWidget(status_label)
+
+    return ThumbnailSectionWidgets(
+        preview=preview,
+        url_input=url_input,
+        verify_btn=verify_btn,
+        status_label=status_label,
+    )
+
+
+def build_banner_section(parent_layout: QBoxLayout) -> ThumbnailSectionWidgets:
+    """Builds the optional banner preview URL row with live preview box."""
+    parent_layout.addWidget(QLabel("Banner Preview URL (Optional):"))
+
+    banner_row = QHBoxLayout()
+    banner_row.setSpacing(6)
+
+    preview = QLabel()
+    preview.setFixedSize(64, 36)
+    preview.setAlignment(Qt.AlignmentFlag.AlignCenter)
+    preview.setObjectName("ThumbPreviewBox")
+    banner_row.addWidget(preview)
+
+    url_input = QLineEdit()
+    url_input.setPlaceholderText("https://example.com/banner.png")
+    banner_row.addWidget(url_input, stretch=1)
+
+    verify_btn = QPushButton("Verify")
+    verify_btn.setObjectName("CompactSecondaryBtn")
+    banner_row.addWidget(verify_btn)
+    parent_layout.addLayout(banner_row)
+
+    status_label = QLabel(DEFAULT_BANNER_HELPER_TEXT)
     status_label.setStyleSheet("color: #888888; font-size: 10px;")
     status_label.setWordWrap(True)
     parent_layout.addWidget(status_label)

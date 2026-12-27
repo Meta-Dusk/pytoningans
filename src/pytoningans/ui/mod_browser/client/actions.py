@@ -62,6 +62,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str],
         package_hash: Optional[str],
         icon_url: Optional[str],
+        preview_image_path: Optional[str] = None,
         dependencies: list[str],
         optional_dependencies: list[str],
         today: str,
@@ -69,6 +70,12 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         resolved_repo: Optional[str] = repo_url or existing_item.repo_url
         resolved_pkg: Optional[str] = package_url or existing_item.package_url
         eff_size: int = size_bytes or existing_item.size_bytes
+        current_user: Optional[UserProfile] = AuthManager.get().current_user
+        author_avatar: Optional[str] = (
+            current_user.avatar_url
+            if current_user is not None and current_user.id == existing_item.author_id
+            else existing_item.author_avatar_url
+        )
         new_release = ModRelease(
             version=version,
             changelog=changelog or f"Updated to v{version}.",
@@ -94,6 +101,12 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                     if icon_url is not None
                     else existing_item.icon_url
                 ),
+                "preview_image_path": (
+                    (preview_image_path or None)
+                    if preview_image_path is not None
+                    else existing_item.preview_image_path
+                ),
+                "author_avatar_url": author_avatar,
                 "dependencies": dependencies,
                 "optional_dependencies": optional_dependencies,
                 "config_version": CURRENT_CONFIG_VERSION,
@@ -145,6 +158,10 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             existing_item.contained_entities = contained_entities
         if icon_url is not None:
             existing_item.icon_url = icon_url or None
+        if preview_image_path is not None:
+            existing_item.preview_image_path = preview_image_path or None
+        if author_avatar is not None:
+            existing_item.author_avatar_url = author_avatar
         existing_item.dependencies = list(dependencies)
         existing_item.optional_dependencies = list(optional_dependencies)
 
@@ -176,6 +193,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str],
         package_hash: Optional[str],
         icon_url: Optional[str],
+        preview_image_path: Optional[str] = None,
         dependencies: list[str],
         optional_dependencies: list[str],
         today: str,
@@ -194,6 +212,11 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         )
         author_gh: Optional[str] = (
             current_user.github_username
+            if (matches_user and current_user is not None)
+            else None
+        )
+        author_avatar: Optional[str] = (
+            current_user.avatar_url
             if (matches_user and current_user is not None)
             else None
         )
@@ -218,6 +241,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             author_id=author_id,
             author_badges=author_badges,
             github_username=author_gh,
+            author_avatar_url=author_avatar,
             description=description,
             tags=tags,
             dependencies=list(dependencies),
@@ -229,6 +253,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             is_pack=is_pack,
             contained_entities=contained_entities,
             icon_url=icon_url or None,
+            preview_image_path=preview_image_path or None,
             package_url=package_url,
             repo_url=repo_url,
             created_at=today,
@@ -272,6 +297,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         package_url: Optional[str] = None,
         package_hash: Optional[str] = None,
         icon_url: Optional[str] = None,
+        preview_image_path: Optional[str] = None,
         dependencies: Optional[list[str]] = None,
         optional_dependencies: Optional[list[str]] = None,
     ) -> PublishResult:
@@ -321,6 +347,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
                 package_url=package_url,
                 package_hash=package_hash,
                 icon_url=icon_url,
+                preview_image_path=preview_image_path,
                 dependencies=deps_list,
                 optional_dependencies=opt_deps_list,
                 today=today,
@@ -342,6 +369,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             package_url=package_url,
             package_hash=package_hash,
             icon_url=icon_url,
+            preview_image_path=preview_image_path,
             dependencies=deps_list,
             optional_dependencies=opt_deps_list,
             today=today,
@@ -419,6 +447,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             "author_id": current_user.id,
             "author_badges": list(current_user.badges),
             "github_username": current_user.github_username,
+            "author_avatar_url": current_user.avatar_url,
             "tags": list(collection.tags),
             "packs": list(collection.packs),
             "mods": list(collection.mods),

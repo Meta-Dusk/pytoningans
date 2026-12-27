@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, Optional
 
-from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QColor
+from PySide6.QtCore import Qt, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QListWidgetItem,
     QMessageBox,
     QPushButton,
+    QSizePolicy,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -26,10 +27,17 @@ from ...core.mod_manager import (
     get_available_packs,
     get_detailed_mod_list,
 )
-from ...utils import track_worker
+from ...utils import AvatarLabel, track_worker
 from ..mod_browser.async_workers import CollectionPublishWorker, CollectionsSyncWorker
 from ..mod_browser.auth import AuthManager
-from ..theme import IconLabel, UiIcon, apply_button_icon, get_themed_icon, repolish
+from ..theme import (
+    IconLabel,
+    UiIcon,
+    apply_button_icon,
+    get_active_palette,
+    get_themed_icon,
+    repolish,
+)
 
 if TYPE_CHECKING:
     from ...core.mod_manager import ModManager, ModEntryInfo, ModPack, ModCollection
@@ -95,6 +103,11 @@ class CommunityCollectionsTab(QWidget):
 
         self.collections_list = QListWidget()
         self.collections_list.setFixedWidth(265)
+        self.collections_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.collections_list.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.collections_list.setWordWrap(False)
         self.collections_list.currentItemChanged.connect(
             lambda _cur, _prev: self._update_detail_panel()
         )
@@ -150,10 +163,22 @@ class CommunityCollectionsTab(QWidget):
 
         author_row = QHBoxLayout()
         author_row.setSpacing(6)
-        self.detail_meta_lbl = QLabel("")
-        self.detail_meta_lbl.setObjectName("HelperText")
-        self.detail_meta_lbl.setWordWrap(True)
-        author_row.addWidget(self.detail_meta_lbl)
+        author_row.setAlignment(Qt.AlignmentFlag.AlignVCenter)
+
+        by_lbl = QLabel("by", card)
+        by_lbl.setObjectName("HelperText")
+        by_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        author_row.addWidget(by_lbl)
+
+        self.detail_avatar = AvatarLabel(size=26, parent=card, border_width=1)
+        author_row.addWidget(self.detail_avatar)
+
+        self.detail_author_lbl = QLabel("", card)
+        self.detail_author_lbl.setStyleSheet("font-size: 12px; font-weight: bold;")
+        self.detail_author_lbl.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        author_row.addWidget(self.detail_author_lbl)
 
         self.dev_badge = IconLabel(
             "Developer",
@@ -161,6 +186,9 @@ class CommunityCollectionsTab(QWidget):
             icon_size=10,
             icon_color="#cba6f7",
             spacing=4,
+        )
+        self.dev_badge.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
         )
         self.dev_badge.setStyleSheet(
             "IconLabel { background-color: rgba(203, 166, 247, 0.25); "
@@ -171,8 +199,53 @@ class CommunityCollectionsTab(QWidget):
         )
         self.dev_badge.hide()
         author_row.addWidget(self.dev_badge)
+
+        self.verified_badge = IconLabel(
+            "Verified",
+            icon_name=UiIcon.CHECK,
+            icon_size=10,
+            icon_color="#89dceb",
+            spacing=4,
+        )
+        self.verified_badge.setSizePolicy(
+            QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
+        )
+        self.verified_badge.setStyleSheet(
+            "IconLabel { background-color: rgba(137, 220, 235, 0.2); "
+            "border: 1px solid #89dceb; border-radius: 3px; padding: 1px 5px; }"
+        )
+        self.verified_badge.set_text_style(
+            "color: #89dceb; font-size: 10px; font-weight: bold;"
+        )
+        self.verified_badge.hide()
+        author_row.addWidget(self.verified_badge)
+
+        self.detail_gh_btn = QPushButton(card)
+        self.detail_gh_btn.setFixedSize(20, 20)
+        self.detail_gh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.detail_gh_btn.setStyleSheet(
+            "QPushButton { background: transparent; border: none; padding: 0px; }"
+        )
+        apply_button_icon(
+            self.detail_gh_btn, UiIcon.EXTERNAL_LINK, size=11, color="#89b4fa"
+        )
+        self.detail_gh_btn.clicked.connect(self._on_author_github_clicked)
+        self.detail_gh_btn.hide()
+        author_row.addWidget(self.detail_gh_btn)
+        self._current_author_gh: Optional[str] = None
+
         author_row.addStretch()
         card_layout.addLayout(author_row)
+
+        self.detail_stats_lbl = QLabel("", card)
+        self.detail_stats_lbl.setObjectName("HelperText")
+        self.detail_stats_lbl.setStyleSheet("font-size: 11px;")
+        card_layout.addWidget(self.detail_stats_lbl)
+
+        self.detail_tags_layout = QHBoxLayout()
+        self.detail_tags_layout.setContentsMargins(0, 0, 0, 0)
+        self.detail_tags_layout.setSpacing(5)
+        card_layout.addLayout(self.detail_tags_layout)
 
         self.detail_desc_lbl = QLabel("")
         self.detail_desc_lbl.setWordWrap(True)
@@ -185,6 +258,10 @@ class CommunityCollectionsTab(QWidget):
 
         self.detail_items_list = QListWidget()
         self.detail_items_list.setSelectionMode(QListWidget.SelectionMode.NoSelection)
+        self.detail_items_list.setHorizontalScrollBarPolicy(
+            Qt.ScrollBarPolicy.ScrollBarAlwaysOff
+        )
+        self.detail_items_list.setTextElideMode(Qt.TextElideMode.ElideRight)
         layout.addWidget(self.detail_items_list, stretch=1)
 
         btn_row = QHBoxLayout()
@@ -305,14 +382,18 @@ class CommunityCollectionsTab(QWidget):
             sync_state: _LocalSyncState = self._get_local_sync_state(col)
             parts: list[str] = [
                 f"by {col.author}",
-                f"{col.total_items} item(s)",
-                f"{col.downloads} dl"
+                f"{col.total_items} items",
             ]
             if sync_state == "up_to_date":
                 parts.append("Saved")
             elif sync_state == "outdated":
-                parts.append("Update Available")
+                parts.append("Update")
             lw_item = QListWidgetItem(f"{col.name}\n  {' • '.join(parts)}")
+            lw_item.setToolTip(
+                f"{col.name}\n"
+                f"by {col.author} • {col.total_items} item(s) • "
+                f"{col.downloads} download(s)"
+            )
             lw_item.setData(_ROLE_COL_ID, col.id)
             if sync_state == "up_to_date":
                 lw_item.setIcon(get_themed_icon(UiIcon.CHECK, size=14, color="#22c55e"))
@@ -330,6 +411,21 @@ class CommunityCollectionsTab(QWidget):
             self.collections_list.setCurrentRow(0)
         self.collections_list.blockSignals(False)
         self._update_detail_panel()
+
+    def _on_author_github_clicked(self) -> None:
+        if self._current_author_gh:
+            QDesktopServices.openUrl(
+                QUrl(f"https://github.com/{self._current_author_gh}")
+            )
+
+    def _clear_tag_chips(self) -> None:
+        while self.detail_tags_layout.count():
+            child = self.detail_tags_layout.takeAt(0)
+            if child is None:
+                continue
+            widget = child.widget()
+            if widget is not None:
+                widget.deleteLater()
 
     def _can_unpublish(self, col: CommunityCollectionItem) -> bool:
         user: Optional[UserProfile] = AuthManager.get().current_user
@@ -356,17 +452,46 @@ class CommunityCollectionsTab(QWidget):
             )
         }
 
+        p = get_active_palette()
         self.detail_name_lbl.setText(col.name)
-        meta_parts: list[str] = [
-            f"by {col.author}",
+        self.detail_avatar.set_border_color(
+            "#cba6f7" if col.is_developer else p.accent
+        )
+        self.detail_avatar.set_avatar(
+            col.resolved_avatar_url, initial=col.author[:1]
+        )
+        self.detail_author_lbl.setText(col.author)
+        self.dev_badge.setVisible(col.is_developer)
+        self.verified_badge.setVisible(
+            not col.is_developer and "Verified Creator" in col.author_badges
+        )
+        self._current_author_gh = col.author_github
+        if self._current_author_gh:
+            self.detail_gh_btn.setToolTip(
+                f"View GitHub profile of '{self._current_author_gh}'"
+            )
+            self.detail_gh_btn.show()
+        else:
+            self.detail_gh_btn.hide()
+
+        stats_parts: list[str] = [
             f"{len(col.packs)} pack(s)",
             f"{len(col.mods)} mod(s)",
             f"{col.downloads} download(s)",
         ]
-        if col.tags:
-            meta_parts.append("Tags: " + ", ".join(col.tags[:6]))
-        self.detail_meta_lbl.setText(" • ".join(meta_parts))
-        self.dev_badge.setVisible(col.is_developer)
+        self.detail_stats_lbl.setText(" • ".join(stats_parts))
+
+        self._clear_tag_chips()
+        for tag in col.tags[:6]:
+            chip = QLabel(f"#{tag}")
+            chip.setStyleSheet(
+                f"background-color: {p.action_row_bg}; color: {p.helper_text}; "
+                f"border: 1px solid {p.action_row_border}; border-radius: 4px; "
+                "padding: 1px 6px; font-size: 10px;"
+            )
+            chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+            self.detail_tags_layout.addWidget(chip)
+        self.detail_tags_layout.addStretch()
 
         if col.description:
             self.detail_desc_lbl.setText(col.description)

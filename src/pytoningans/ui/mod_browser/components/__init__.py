@@ -1,4 +1,5 @@
 from .auth_dialog import AuthDialog
+from .changelog_dialog import ChangelogDialog
 from .dependency_dialog import (
     DependencyInstallDialog,
     DependencyInstallMode,
@@ -13,6 +14,7 @@ from .verification_dialog import VerificationDialog
 
 __all__ = [
     "AuthDialog",
+    "ChangelogDialog",
     "DependencyInstallDialog",
     "DependencyInstallMode",
     "FilterBarWidget",

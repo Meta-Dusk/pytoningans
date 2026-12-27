@@ -25,14 +25,18 @@ if TYPE_CHECKING:
 
 def _resolve_local_author_meta(
     author: str,
-) -> tuple[Optional[str], list[str], Optional[str]]:
+) -> tuple[Optional[str], list[str], Optional[str], Optional[str]]:
     current_user: Optional[UserProfile] = AuthManager.get().current_user
     if current_user is None or current_user.username != author:
-        return None, [], None
+        return None, [], None, None
+    avatar_source: Optional[str] = (
+        current_user.custom_avatar_path or current_user.avatar_url
+    )
     return (
         current_user.id,
         list(current_user.badges),
         current_user.github_username,
+        avatar_source,
     )
 
 
@@ -129,7 +133,9 @@ class LocalModScannerMixin(ModBrowserClientBase):
             )
             pack_target_app: str = pack_compat.effective_app_version or get_app_version()
             author_val: str = pack.manifest.author or "LocalCreator"
-            author_id, author_badges, author_gh = _resolve_local_author_meta(author_val)
+            author_id, author_badges, author_gh, author_avatar = (
+                _resolve_local_author_meta(author_val)
+            )
 
             items.append(
                 CommunityModItem(
@@ -141,6 +147,7 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     author_id=author_id,
                     author_badges=author_badges,
                     github_username=author_gh,
+                    author_avatar_url=author_avatar,
                     description=(
                         pack.manifest.description
                         or (
@@ -203,7 +210,9 @@ class LocalModScannerMixin(ModBrowserClientBase):
                 except Exception:
                     pass
 
-            author_id, author_badges, author_gh = _resolve_local_author_meta(author)
+            author_id, author_badges, author_gh, author_avatar = (
+                _resolve_local_author_meta(author)
+            )
             items.append(
                 CommunityModItem(
                     id=mod_id,
@@ -214,6 +223,7 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     author_id=author_id,
                     author_badges=author_badges,
                     github_username=author_gh,
+                    author_avatar_url=author_avatar,
                     description=f"Locally authored {entity_type} mod.",
                     tags=tags,
                     dependencies=deps,

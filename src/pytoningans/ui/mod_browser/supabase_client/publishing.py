@@ -11,6 +11,11 @@ from .base import SupabaseBase
 
 
 def _with_migration_hint(err_body: str) -> str:
+    if "author_avatar_url" in err_body:
+        return (
+            f"{err_body} (Hint: run supabase/migrations/004_author_avatars.sql "
+            "in the Supabase SQL Editor.)"
+        )
     if "dependencies" in err_body or "optional_dependencies" in err_body:
         return (
             f"{err_body} (Hint: run supabase/migrations/002_mod_dependencies.sql "

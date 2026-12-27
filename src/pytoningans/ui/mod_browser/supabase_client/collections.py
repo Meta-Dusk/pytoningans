@@ -11,6 +11,11 @@ from .base import CloudResult, SupabaseBase
 
 
 def _with_collections_migration_hint(err_body: str) -> str:
+    if "author_avatar_url" in err_body:
+        return (
+            f"{err_body} (Hint: run supabase/migrations/004_author_avatars.sql "
+            "in the Supabase SQL Editor.)"
+        )
     if "mod_collections" in err_body:
         return (
             f"{err_body} (Hint: run supabase/migrations/003_mod_collections.sql "

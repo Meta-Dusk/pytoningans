@@ -41,6 +41,12 @@ _GITHUB_OWNER_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})$")
 _GITHUB_REPO_RE = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 _COMMIT_SHA_RE = re.compile(r"^[0-9a-fA-F]{40}(?:[0-9a-fA-F]{24})?$")
 _ICON_CANDIDATES: tuple[str, ...] = ("icon.png", "icon.webp", "icon.jpg", "icon.jpeg")
+_BANNER_CANDIDATES: tuple[str, ...] = (
+    "banner.png",
+    "banner.webp",
+    "banner.jpg",
+    "banner.jpeg",
+)
 _CHUNK_SIZE: int = 65536
 
 
@@ -83,6 +89,7 @@ class GitHubPackageVerification:
     is_pack: bool = False
     detected_id: Optional[str] = None
     detected_icon_url: Optional[str] = None
+    detected_banner_url: Optional[str] = None
     dependencies: tuple[str, ...] = ()
     optional_dependencies: tuple[str, ...] = ()
 
@@ -96,6 +103,7 @@ class _ArchiveManifestInspection:
     is_pack: bool = False
     detected_id: Optional[str] = None
     detected_icon_file: Optional[str] = None
+    detected_banner_file: Optional[str] = None
     dependencies: tuple[str, ...] = ()
     optional_dependencies: tuple[str, ...] = ()
 
@@ -348,6 +356,20 @@ def _find_root_icon(
     return None
 
 
+def _find_root_banner(
+    namelist: list[str],
+    *,
+    has_single_wrapper: bool,
+    wrapper_prefix: str,
+) -> Optional[str]:
+    for fname in _BANNER_CANDIDATES:
+        if fname in namelist:
+            return fname
+        if has_single_wrapper and f"{wrapper_prefix}/{fname}" in namelist:
+            return fname
+    return None
+
+
 def default_github_icon_url(repo_url: Optional[str]) -> Optional[str]:
     """Returns the default raw GitHub `icon.png` URL for a valid repository URL."""
     if not repo_url:
@@ -419,12 +441,18 @@ def _inspect_archive_manifest(zip_path: Path) -> _ArchiveManifestInspection:
                 has_single_wrapper=has_single_wrapper,
                 wrapper_prefix=wrapper_prefix,
             )
+            detected_banner: Optional[str] = _find_root_banner(
+                namelist,
+                has_single_wrapper=has_single_wrapper,
+                wrapper_prefix=wrapper_prefix,
+            )
             return _ArchiveManifestInspection(
                 valid=True,
                 message="",
                 is_pack=is_pack,
                 detected_id=detected_id,
                 detected_icon_file=detected_icon,
+                detected_banner_file=detected_banner,
                 dependencies=tuple(
                     normalize_dependency_list(manifest_data.get("dependencies"))
                 ),
@@ -519,11 +547,17 @@ def verify_github_package(
     is_pack: bool = inspection.is_pack
     detected_id: Optional[str] = inspection.detected_id
     detected_icon_url: Optional[str] = None
+    detected_banner_url: Optional[str] = None
+    ref_seg: str = commit_sha or parsed.ref or "HEAD"
     if inspection.detected_icon_file:
-        ref_seg: str = commit_sha or parsed.ref or "HEAD"
         detected_icon_url = (
             f"https://raw.githubusercontent.com/{parsed.owner}/{parsed.repo}/"
             f"{ref_seg}/{inspection.detected_icon_file}"
+        )
+    if inspection.detected_banner_file:
+        detected_banner_url = (
+            f"https://raw.githubusercontent.com/{parsed.owner}/{parsed.repo}/"
+            f"{ref_seg}/{inspection.detected_banner_file}"
         )
 
     if expected_is_pack is not None and is_pack != expected_is_pack:
@@ -548,6 +582,7 @@ def verify_github_package(
             is_pack=is_pack,
             detected_id=detected_id,
             detected_icon_url=detected_icon_url,
+            detected_banner_url=detected_banner_url,
             dependencies=inspection.dependencies,
             optional_dependencies=inspection.optional_dependencies,
         )
@@ -569,6 +604,7 @@ def verify_github_package(
         is_pack=is_pack,
         detected_id=detected_id,
         detected_icon_url=detected_icon_url,
+        detected_banner_url=detected_banner_url,
         dependencies=inspection.dependencies,
         optional_dependencies=inspection.optional_dependencies,
     )

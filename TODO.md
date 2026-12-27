@@ -46,7 +46,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Rework the Mod Browser window to be less cluttered. Avoid using too much text, such as using the icon equivalent of context actions when possible (make sure it makes sense).
+None for now.
 
 ## Mod Editor Improvements
 

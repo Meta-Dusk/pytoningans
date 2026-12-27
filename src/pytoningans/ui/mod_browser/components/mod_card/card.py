@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMessageBox,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -22,8 +21,10 @@ from ...async_workers import track_worker
 from ...thumbnails import (
     ImageUrlCheckResult,
     RemoteThumbnailWorker,
+    find_local_mod_banner_path,
     resolve_result_pixmap,
 )
+from ..changelog_dialog import ChangelogDialog
 from .helpers import MAIN_THUMB_SIZE, create_thumbnail_label
 from .pack_drawer import add_pack_contents_section
 from .sections import (
@@ -70,6 +71,11 @@ class ModCardWidget(QFrame):
             installed_versions or {}
         )
         self._thumb_worker: Optional[RemoteThumbnailWorker] = None
+        self._banner_worker: Optional[RemoteThumbnailWorker] = None
+        self._banner_loaded: bool = False
+        self._banner_label: Optional[QLabel] = None
+        self._banner_local_path: Optional[Path] = None
+        self._banner_remote_url: str = ""
         self._contents_expanded: bool = False
         self._contents_toggle_btn: Optional[QPushButton] = None
         self._contents_drawer: Optional[QFrame] = None
@@ -144,17 +150,21 @@ class ModCardWidget(QFrame):
         top_row.addLayout(info_col, stretch=1)
         layout.addLayout(top_row)
 
-        if self.mod_item.is_pack and self.mod_item.contained_entities:
+        if self.mods_dir is not None and (
+            self.mod_item.is_local_only or self.mod_item.is_installed
+        ):
+            self._banner_local_path = find_local_mod_banner_path(
+                self.mods_dir / self.mod_item.id
+            )
+        self._banner_remote_url = (self.mod_item.preview_image_path or "").strip()
+        has_banner: bool = (
+            self._banner_local_path is not None or bool(self._banner_remote_url)
+        )
+        if (self.mod_item.is_pack and self.mod_item.contained_entities) or has_banner:
             add_pack_contents_section(self, layout)
 
         layout.addLayout(build_footer_row(self))
 
     def _show_changelog(self) -> None:
-        lines: list[str] = [f"<b>Release History for {self.mod_item.name}</b><br>"]
-        for r in self.mod_item.releases:
-            lines.append(
-                f"<b>Version {r.version}</b> ({r.created_at}):<br>• {r.changelog}<br>"
-            )
-        QMessageBox.information(
-            self, f"{self.mod_item.name} - Changelog", "<br>".join(lines)
-        )
+        dlg = ChangelogDialog(self.mod_item, parent=self.window())
+        dlg.exec()
