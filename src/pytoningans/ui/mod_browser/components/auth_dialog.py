@@ -9,6 +9,7 @@ Provides an interactive modal dialog for:
 """
 from __future__ import annotations
 
+import html
 from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QSize
@@ -381,7 +382,8 @@ class AuthDialog(QDialog):
 
         prov: str = user.display_provider
         self.banner_title_lbl.setText(
-            f"You are currently logged in with <b>{prov}</b> as <b>{user.username}</b>"
+            f"You are currently logged in with <b>{html.escape(prov, quote=True)}</b> "
+            f"as <b>{html.escape(user.username, quote=True)}</b>"
         )
 
         badges_str: str = " ".join([f"[{b}]" for b in user.badges])

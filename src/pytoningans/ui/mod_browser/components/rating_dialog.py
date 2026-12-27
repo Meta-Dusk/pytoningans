@@ -5,6 +5,7 @@ Interactive modal dialog allowing users to score mods on a 1-10 scale.
 """
 from __future__ import annotations
 
+import html
 from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
@@ -62,7 +63,8 @@ class RatingDialog(QDialog):
         layout.setContentsMargins(16, 16, 16, 16); layout.setSpacing(12)
 
         prompt_lbl = QLabel(
-            f"How would you rate <b>{self.item.name}</b> by {self.item.author}?"
+            f"How would you rate <b>{html.escape(self.item.name, quote=True)}</b> "
+            f"by {html.escape(self.item.author, quote=True)}?"
         )
         prompt_lbl.setWordWrap(True)
         layout.addWidget(prompt_lbl)

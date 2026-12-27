@@ -18,9 +18,12 @@
     <img src="https://img.shields.io/badge/Platform-Windows_10/11-blue" alt="Windows 10/11" />
 </p>
 <p align="center">
-    <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/docs.yml/badge.svg" alt="Deploy Documentation">
-    <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/release.yml/badge.svg" alt="Build and Release Stable">
-    <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/sync-api.yml/badge.svg" alt="Sync Modding API Mirror">
+    <a href="https://github.com/Meta-Dusk/pytoningans/deployments/github-pages" alt="GitHub Pages Deployment for Documentation">
+        <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/docs.yml/badge.svg" alt="Deploy Documentation" /></a>
+    <a href="https://github.com/Meta-Dusk/pytoningans/actions/workflows/release.yml" alt="GitHub Actions Workflow for Building Stable Releases">
+        <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/release.yml/badge.svg" alt="Build and Release Stable" /></a>
+    <a href="https://github.com/Meta-Dusk/pytoningans-api" alt="PyToNingans API Source">
+        <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/sync-api.yml/badge.svg" alt="Sync Modding API Mirror" /></a>
 </p>
 
 ---

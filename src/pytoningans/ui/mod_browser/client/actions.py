@@ -9,6 +9,16 @@ from typing import TYPE_CHECKING, Any, Optional
 from ....core.config_schema import CURRENT_CONFIG_VERSION
 from ....core.constants import VerificationStatus
 from ....core.mod_manager.dependencies import normalize_dependency_list
+from ....core.validation import (
+    MAX_ARCHIVE_COMPRESSED_BYTES,
+    MAX_CHANGELOG_LEN,
+    MAX_DESCRIPTION_LEN,
+    MAX_ITEM_NAME_LEN,
+    normalize_tags,
+    validate_creator_handle,
+    validate_safe_mod_id,
+    validate_text_length,
+)
 from ....utils import get_app_version
 from ..auth import AuthManager
 from ..installer_service import (
@@ -199,11 +209,16 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         today: str,
     ) -> PublishResult:
         current_user: Optional[UserProfile] = AuthManager.get().current_user
-        matches_user: bool = (
+        is_cloud_user: bool = (
+            current_user is not None and
+            bool(current_user.id) and
+            not current_user.id.startswith("local_")
+        )
+        matches_user: bool = is_cloud_user or (
             current_user is not None and current_user.username == author
         )
         author_id: Optional[str] = (
-            current_user.id if (matches_user and current_user is not None) else None
+            current_user.id if (is_cloud_user and current_user is not None) else None
         )
         author_badges: list[str] = (
             list(current_user.badges)
@@ -308,6 +323,51 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
         today: str = time.strftime("%Y-%m-%d")
         existing_item: Optional[CommunityModItem] = self._client().get_mod_by_id(mod_id)
 
+        placeholder: CommunityModItem = existing_item or CommunityModItem(
+            id=mod_id,
+            name=name,
+            entity_type=entity_type,
+            version=version,
+            author=author,
+            description=description,
+            is_pack=is_pack,
+        )
+
+        checks: tuple[tuple[bool, str], ...] = (
+            validate_safe_mod_id(mod_id),
+            validate_text_length(
+                name, field_name="Name", max_len=MAX_ITEM_NAME_LEN, allow_empty=False
+            ),
+            validate_creator_handle(author),
+            validate_text_length(
+                description,
+                field_name="Description",
+                max_len=MAX_DESCRIPTION_LEN,
+                allow_empty=True,
+            ),
+            validate_text_length(
+                changelog,
+                field_name="Changelog",
+                max_len=MAX_CHANGELOG_LEN,
+                allow_empty=True,
+            ),
+        )
+        for ok, err_msg in checks:
+            if not ok:
+                return PublishResult(success=False, message=err_msg, item=placeholder)
+
+        if size_bytes < 0 or size_bytes > MAX_ARCHIVE_COMPRESSED_BYTES:
+            return PublishResult(
+                success=False,
+                message=(
+                    "Package size exceeds the maximum allowed limit "
+                    f"({MAX_ARCHIVE_COMPRESSED_BYTES // (1024 * 1024)} MB)."
+                ),
+                item=placeholder,
+            )
+
+        clean_tags: list[str] = normalize_tags(tags)
+
         if (
             existing_item is not None and
             parse_semver(version) <= parse_semver(existing_item.version)
@@ -318,28 +378,31 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             )
             return PublishResult(success=False, message=msg, item=existing_item)
 
-        if self.cloud.is_configured and (not repo_url or not package_url):
-            placeholder: CommunityModItem = existing_item or CommunityModItem(
-                id=mod_id,
-                name=name,
-                entity_type=entity_type,
-                version=version,
-                author=author,
-                description=description,
-                is_pack=is_pack,
-            )
-            return PublishResult(
-                success=False,
-                message="A verified GitHub repository URL is required to publish online.",
-                item=placeholder,
-            )
+        if self.cloud.is_configured:
+            current_user: Optional[UserProfile] = AuthManager.get().current_user
+            if (
+                current_user is None or
+                not current_user.id or
+                current_user.id.startswith("local_")
+            ):
+                return PublishResult(
+                    success=False,
+                    message="You must sign in to a cloud account to publish online.",
+                    item=placeholder,
+                )
+            if not repo_url or not package_url:
+                return PublishResult(
+                    success=False,
+                    message="A verified GitHub repository URL is required to publish online.",
+                    item=placeholder,
+                )
 
         if existing_item is not None:
             return self._publish_update_existing(
                 existing_item,
                 version=version,
                 description=description,
-                tags=tags,
+                tags=clean_tags,
                 changelog=changelog,
                 contained_entities=contained_list,
                 size_bytes=size_bytes,
@@ -361,7 +424,7 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             description=description,
             entity_type=entity_type,
             is_pack=is_pack,
-            tags=tags,
+            tags=clean_tags,
             changelog=changelog,
             contained_entities=contained_list,
             size_bytes=size_bytes,

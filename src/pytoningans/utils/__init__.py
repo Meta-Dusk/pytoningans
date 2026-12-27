@@ -10,6 +10,12 @@ from .avatar import (
     AvatarLabel
 )
 
+from .cache import (
+    CacheStorageStats,
+    clear_app_caches,
+    get_cache_storage_stats,
+)
+
 from .format import formatted_size
 
 from .paths import (
@@ -54,6 +60,11 @@ __all__ = [
     # Avatar
     "get_avatar_cache_dir",
     "AvatarLabel",
+
+    # Cache
+    "CacheStorageStats",
+    "clear_app_caches",
+    "get_cache_storage_stats",
     
     # Format
     "formatted_size",

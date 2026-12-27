@@ -12,6 +12,13 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ...utils.paths import get_collections_path
 from ..settings import SettingsManager
+from ..validation import (
+    MAX_COLLECTION_JSON_BYTES,
+    MAX_CREATOR_HANDLE_LEN,
+    MAX_DESCRIPTION_LEN,
+    MAX_ITEM_NAME_LEN,
+    normalize_tags,
+)
 from .dependencies import parse_dependency_spec
 from .discovery import (
     IGNORED_MOD_FOLDERS,
@@ -57,19 +64,10 @@ def _normalize_id_list(raw: Any) -> list[str]:
 
 def _normalize_tag_list(raw: Any) -> list[str]:
     if isinstance(raw, str):
-        items = raw.split(",")
-    elif isinstance(raw, list):
-        items = [str(x) for x in raw]
-    else:
-        return []
-    seen: set[str] = set()
-    result: list[str] = []
-    for item in items:
-        cleaned: str = item.strip().lower()
-        if cleaned and cleaned not in seen:
-            seen.add(cleaned)
-            result.append(cleaned)
-    return result
+        return normalize_tags(raw)
+    if isinstance(raw, list):
+        return normalize_tags([str(x) for x in raw])
+    return []
 
 
 def _slugify(name: str) -> str:
@@ -106,13 +104,16 @@ class ModCollection:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> ModCollection:
-        name: str = str(data.get("name") or "").strip() or "Untitled Collection"
+        name: str = (
+            str(data.get("name") or "").strip()[:MAX_ITEM_NAME_LEN]
+            or "Untitled Collection"
+        )
         raw_id: str = str(data.get("id") or "").strip()
         return cls(
             id=raw_id or _slugify(name),
             name=name,
-            description=str(data.get("description") or "").strip(),
-            author=str(data.get("author") or "").strip(),
+            description=str(data.get("description") or "").strip()[:MAX_DESCRIPTION_LEN],
+            author=str(data.get("author") or "").strip()[:MAX_CREATOR_HANDLE_LEN],
             tags=_normalize_tag_list(data.get("tags")),
             packs=_normalize_id_list(data.get("packs")),
             mods=_normalize_id_list(data.get("mods")),
@@ -240,14 +241,16 @@ class ModCollectionManager:
         """Inserts or updates a collection, normalizing fields and timestamps."""
         now: str = _utc_now_iso()
         collections: list[ModCollection] = self.load()
-        cleaned_name: str = collection.name.strip() or "Untitled Collection"
+        cleaned_name: str = (
+            collection.name.strip()[:MAX_ITEM_NAME_LEN] or "Untitled Collection"
+        )
         cleaned_id: str = collection.id.strip() or self.make_unique_id(cleaned_name)
 
         normalized = ModCollection(
             id=cleaned_id,
             name=cleaned_name,
-            description=collection.description.strip(),
-            author=collection.author.strip(),
+            description=collection.description.strip()[:MAX_DESCRIPTION_LEN],
+            author=collection.author.strip()[:MAX_CREATOR_HANDLE_LEN],
             tags=_normalize_tag_list(collection.tags),
             packs=_normalize_id_list(collection.packs),
             mods=_normalize_id_list(collection.mods),
@@ -377,6 +380,15 @@ class ModCollectionManager:
         """Imports a collection from a JSON file, assigning a unique ID on collision."""
         if not source_path.is_file():
             return False, f"File not found: {source_path}", None
+        if source_path.stat().st_size > MAX_COLLECTION_JSON_BYTES:
+            return (
+                False,
+                (
+                    "Collection file exceeds maximum allowed size "
+                    f"({MAX_COLLECTION_JSON_BYTES // 1024} KB)."
+                ),
+                None,
+            )
         try:
             raw: Any = json.loads(source_path.read_text(encoding="utf-8"))
         except Exception as exc:

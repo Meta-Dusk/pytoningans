@@ -31,6 +31,10 @@ from ....core.mod_manager import (
 from ....core.roles import get_github_for_creator
 from ....utils import AvatarLabel, restart_application
 from ...mod_browser.auth import AuthManager
+from ...mod_browser.components.creator_profile_dialog import (
+    CreatorProfileDialog,
+    CreatorProfileInfo,
+)
 from ...mod_browser.models import resolve_author_avatar_source
 from ...theme import (
     IconLabel,
@@ -140,6 +144,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         self.detail_name_lbl = QLabel("")
+        self.detail_name_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.detail_name_lbl.setStyleSheet("font-size: 15px; font-weight: bold;")
         self.detail_name_lbl.setWordWrap(True)
         title_row.addWidget(self.detail_name_lbl, stretch=1)
@@ -159,17 +164,24 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         self.detail_by_lbl.setObjectName("HelperText")
         self.detail_by_lbl.hide()
         meta_row.addWidget(self.detail_by_lbl)
-        self.detail_avatar = AvatarLabel(size=22, parent=card, border_width=1)
+        self.detail_avatar = AvatarLabel(
+            size=22, parent=card, border_width=1, clickable=True
+        )
+        self.detail_avatar.setToolTip("View creator profile")
+        self.detail_avatar.clicked.connect(self._on_author_profile_clicked)
         self.detail_avatar.hide()
         meta_row.addWidget(self.detail_avatar)
-        self.detail_author_lbl = QLabel("", card)
-        self.detail_author_lbl.setStyleSheet("font-size: 12px; font-weight: bold;")
+        self.detail_author_lbl = QPushButton("", card)
+        self.detail_author_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.detail_author_lbl.setToolTip("View creator profile")
+        self.detail_author_lbl.clicked.connect(self._on_author_profile_clicked)
         self.detail_author_lbl.hide()
         meta_row.addWidget(self.detail_author_lbl)
         meta_row.addStretch()
         card_layout.addLayout(meta_row)
 
         self.detail_desc_lbl = QLabel("")
+        self.detail_desc_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.detail_desc_lbl.setWordWrap(True)
         card_layout.addWidget(self.detail_desc_lbl)
         layout.addWidget(card)
@@ -265,10 +277,53 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
 
         return page
 
+    def _on_author_profile_clicked(self) -> None:
+        col_id: Optional[str] = self._current_collection_id()
+        if not col_id or col_id not in self._collections_by_id:
+            return
+        col: ModCollection = self._collections_by_id[col_id]
+        if not col.author:
+            return
+        current_user: Optional[UserProfile] = AuthManager.get().current_user
+        is_self: bool = (
+            current_user is not None and current_user.username == col.author
+        )
+        local_avatar: Optional[str] = (
+            (current_user.custom_avatar_path or current_user.avatar_url)
+            if is_self and current_user is not None
+            else None
+        )
+        author_gh: Optional[str] = get_github_for_creator(handle=col.author)
+        avatar_source: Optional[str] = resolve_author_avatar_source(
+            author_avatar_url=local_avatar,
+            author_github=author_gh,
+        )
+        info = CreatorProfileInfo(
+            username=col.author,
+            user_id=current_user.id if (is_self and current_user is not None) else None,
+            avatar_url=avatar_source,
+            github_username=author_gh,
+            badges=tuple(current_user.badges) if (is_self and current_user is not None) else (),
+            is_developer=bool(current_user.is_developer) if (is_self and current_user is not None) else False,
+            bio=current_user.bio if (is_self and current_user is not None) else "",
+        )
+        dlg = CreatorProfileDialog(
+            info,
+            catalog_items=self._browser_client._catalog_items,
+            show_filter_actions=False,
+            parent=self,
+        )
+        dlg.exec()
+
     def refresh_theme(self) -> None:
         """Re-applies warning label styling and re-tints collection list icons."""
         p: ThemePalette = get_active_palette()
         self.missing_lbl.set_text_style(f"color: {p.badge_warning_text};")
+        self.detail_author_lbl.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; padding: 0px; "
+            f"color: {p.text_base}; font-size: 12px; font-weight: bold; }}"
+            f"QPushButton:hover {{ color: {p.link_btn_text}; text-decoration: underline; }}"
+        )
         self._refresh_collections()
 
     def _refresh_collections(self, *, select_id: Optional[str] = None) -> None:
@@ -350,7 +405,14 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
             p: ThemePalette = get_active_palette()
             self.detail_avatar.set_border_color(p.accent)
             self.detail_avatar.set_avatar(avatar_source, initial=col.author[:1])
-            self.detail_author_lbl.setText(col.author)
+            self.detail_avatar.setToolTip(f"View creator profile for '{col.author}'")
+            self.detail_author_lbl.setText(col.author.replace("&", "&&"))
+            self.detail_author_lbl.setToolTip(f"View creator profile for '{col.author}'")
+            self.detail_author_lbl.setStyleSheet(
+                f"QPushButton {{ background: transparent; border: none; padding: 0px; "
+                f"color: {p.text_base}; font-size: 12px; font-weight: bold; }}"
+                f"QPushButton:hover {{ color: {p.link_btn_text}; text-decoration: underline; }}"
+            )
             self.detail_by_lbl.show()
             self.detail_avatar.show()
             self.detail_author_lbl.show()

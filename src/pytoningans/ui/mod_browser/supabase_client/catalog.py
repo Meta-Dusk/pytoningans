@@ -190,3 +190,19 @@ class SupabaseCatalogMixin(SupabaseBase):
                 return True, f"Rating of {score:.1f}/10 synchronized to cloud!"
         except Exception as e:
             return False, f"Failed to sync rating to cloud: {e}"
+
+    def increment_mod_downloads(self, mod_id: str) -> None:
+        """Best-effort download counter increment via SECURITY DEFINER RPC."""
+        if not self.is_configured or not mod_id:
+            return
+        endpoint: str = f"{self.base_url}/rest/v1/rpc/increment_mod_downloads"
+        headers: dict[str, str] = self._headers(requires_auth=False)
+        payload: bytes = json.dumps({"target_mod_id": mod_id}).encode("utf-8")
+        req = urllib.request.Request(
+            endpoint, data=payload, headers=headers, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=6):
+                pass
+        except Exception:
+            pass

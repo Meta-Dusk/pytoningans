@@ -23,9 +23,11 @@ from pytoningans.core.mod_manager import get_local_api_version, sync_mods_api
 from pytoningans.core.settings import SettingsManager
 from ...mod_browser.client import ModBrowserClient
 from pytoningans.utils import (
+    clear_app_caches,
     formatted_size,
     get_app_version,
     get_base_path,
+    get_cache_storage_stats,
     get_logs_directory,
     get_mods_directory,
     get_settings_path,
@@ -147,6 +149,23 @@ class DeveloperTab(BaseSettingsTab):
         log_clear_row.addWidget(self.clear_crash_logs_btn)
         dev_layout.addLayout(log_clear_row)
 
+        self.cache_storage_lbl = QLabel("Cache: 0 files (0 B)")
+        self.cache_storage_lbl.setObjectName("HelperText")
+        self.cache_storage_lbl.setWordWrap(True)
+        dev_layout.addWidget(self.cache_storage_lbl)
+
+        cache_clear_row = QHBoxLayout()
+        cache_clear_row.setSpacing(8)
+        self.clear_all_cache_btn = QPushButton("Clear App Cache")
+        self.clear_all_cache_btn.setToolTip(
+            "Deletes cached thumbnails, downloaded avatars, update installers, "
+            "and catalog metadata (keeps settings, mods, collections, and custom avatar)."
+        )
+        self.clear_all_cache_btn.clicked.connect(self._on_clear_app_cache)
+        cache_clear_row.addWidget(self.clear_all_cache_btn)
+        cache_clear_row.addStretch()
+        dev_layout.addLayout(cache_clear_row)
+
         self.open_console_btn = QPushButton("Open Developer Console")
         self.open_console_btn.setToolTip(
             "Open the in-app timestamped log viewer and command console."
@@ -246,6 +265,7 @@ class DeveloperTab(BaseSettingsTab):
         if not self._alive or not isValid(self):
             return
         self._refresh_logs_storage_label()
+        self._refresh_cache_storage_label()
         self._refresh_api_version_label()
 
     def collect_values(self) -> dict[str, Any]:
@@ -309,12 +329,45 @@ class DeveloperTab(BaseSettingsTab):
             f"Deleted {removed} crash log {'file' if removed == 1 else 'files'}.",
         )
 
+    def _refresh_cache_storage_label(self) -> None:
+        stats = get_cache_storage_stats()
+        file_word: str = "file" if stats.total_count == 1 else "files"
+        self.cache_storage_lbl.setText(
+            f"Cache: {stats.total_count} {file_word} ({formatted_size(stats.total_bytes)}) "
+            f"— Media: {formatted_size(stats.media_bytes)} "
+            f"| Updates: {formatted_size(stats.updates_bytes)} "
+            f"| Catalog: {formatted_size(stats.metadata_bytes)}"
+        )
+        self.clear_all_cache_btn.setEnabled(stats.total_count > 0)
+
+    def _on_clear_app_cache(self) -> None:
+        reply: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Clear App Cache",
+            "Delete all cached thumbnails, downloaded avatars, update installers, "
+            "and catalog metadata?\n\n"
+            "Your settings, mods, collections, logs, and custom avatar will be kept.",
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No,
+        )
+        if reply != QMessageBox.StandardButton.Yes:
+            return
+        removed, freed = clear_app_caches()
+        self._refresh_cache_storage_label()
+        file_word: str = "file" if removed == 1 else "files"
+        QMessageBox.information(
+            self,
+            "App Cache Cleared",
+            f"Deleted {removed} cached {file_word} ({formatted_size(freed)} freed).",
+        )
+
     def _on_debug_mode_toggled(self, checked: bool) -> None:
         self.dev_actions_box.setEnabled(checked)
 
     def _on_load_seed_catalog(self) -> None:
         client = ModBrowserClient(get_base_path() / "mods")
         added: int = client.load_seed_catalog()
+        self._refresh_cache_storage_label()
         QMessageBox.information(
             self, "Demo Catalog Loaded",
             f"Successfully injected {added} demo/seed mods into your local catalog cache.",
@@ -323,6 +376,7 @@ class DeveloperTab(BaseSettingsTab):
     def _on_clear_catalog_cache(self) -> None:
         client = ModBrowserClient(get_base_path() / "mods")
         client.clear_catalog_cache()
+        self._refresh_cache_storage_label()
         QMessageBox.information(
             self, "Cache Reset",
             "Local community catalog cache has been cleared.",

@@ -31,3 +31,13 @@ When submitting a report, please include:
 - Depending on the severity, I'll look into patching the issue as soon as possible. If I need help reproducing or resolving it, I'll follow up with you directly through the private advisory or email.
 - If you already have a fix in mind, mention it in your private report—GitHub's private advisories include a temporary private fork where we can collaborate on a patch before publishing it to `experimental` and `stable`.
 - Once a patch is ready, please follow the standard guidelines in [`CONTRIBUTING.md`](contributing.md) if submitting follow-up improvements.
+
+## Mod & Cloud Security Hardening
+
+PyToNingans applies multiple layers of defense for community content:
+
+- **Authenticated Supabase RLS & Admin Approval**: All catalog writes (publishing mods, releases, ratings, collections, and creator profiles) require an authenticated account and are restricted to the owning user (`auth.uid() = author_id`). Uploaders can unpublish their own listings; new releases start as `pending` until approved by an admin.
+- **Public Download Counters**: Download counts are updated through `SECURITY DEFINER` PostgreSQL RPCs (`increment_mod_downloads` and `increment_collection_downloads`) rather than anonymous table updates.
+- **Archive & Path Safety**: Zip extraction enforces compressed (250 MB), extracted (500 MB), single-file (100 MB), and entry-count (5,000) limits with streaming byte counting, rejects symbolic links and path-traversal/drive-letter entries, and validates mod IDs as safe directory slugs before reading or deleting local folders.
+- **AST Static Analysis**: The local Mod Inspector flags high-risk imports and calls including `subprocess`, `socket`, `urllib`, `http.client`, `requests`, `httpx`, `aiohttp`, `ctypes`, `importlib`, `pickle`, `marshal`, `builtins`, `os.system`/`os.popen`/`os.startfile`/`os.exec*`/`os.spawn*`, write-mode `open(..., mode=...)`, and dynamic `getattr()` obfuscation.
+- **Input Limits & Rich-Text Escaping**: Creator handles, bios, descriptions, changelogs, tags, and imported collection JSON files enforce length/size limits both client-side and in database `CHECK` constraints, and user-provided text is escaped or rendered as plain text.

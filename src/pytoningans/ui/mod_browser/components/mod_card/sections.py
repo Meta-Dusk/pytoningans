@@ -11,7 +11,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QPushButton,
     QVBoxLayout,
-    QWidget,
 )
 
 from pytoningans.core.constants import EntityType
@@ -20,13 +19,13 @@ from pytoningans.core.mod_manager.dependencies import (
     DependencyStatus,
     evaluate_dependencies,
 )
+from pytoningans.core.validation import classify_mod_size
 from pytoningans.utils import AvatarLabel
 from ....theme import (
     IconLabel,
     UiIcon,
     apply_button_icon,
     get_active_palette,
-    get_themed_pixmap,
     render_glyph_pixmap,
 )
 from .helpers import (
@@ -61,6 +60,7 @@ def build_header_row(card: ModCardWidget) -> QHBoxLayout:
 
     p: ThemePalette = get_active_palette()
     name_label = QLabel(item.name)
+    name_label.setTextFormat(Qt.TextFormat.PlainText)
     name_label.setStyleSheet(
         f"font-size: 14px; font-weight: bold; color: {p.text_base};"
     )
@@ -100,7 +100,7 @@ def build_header_row(card: ModCardWidget) -> QHBoxLayout:
 
 
 def build_author_row(card: ModCardWidget) -> QHBoxLayout:
-    """Builds the author attribution row with circular avatar, badge, and size."""
+    """Builds the author attribution row with clickable avatar/name, badge, and size."""
     sub_layout = QHBoxLayout()
     sub_layout.setSpacing(6)
     sub_layout.setAlignment(Qt.AlignmentFlag.AlignVCenter)
@@ -117,15 +117,23 @@ def build_author_row(card: ModCardWidget) -> QHBoxLayout:
         parent=card,
         border_color=p.dev_accent if item.is_developer else p.accent,
         border_width=1,
+        clickable=True,
     )
+    avatar.setToolTip(f"View creator profile for '{item.author}'")
     avatar.set_avatar(item.resolved_avatar_url, initial=item.author[:1])
+    avatar.clicked.connect(lambda: card.creator_clicked.emit(item))
     sub_layout.addWidget(avatar)
 
-    author_label = QLabel(item.author)
-    author_label.setStyleSheet(
-        f"color: {p.text_base}; font-size: 12px; font-weight: bold;"
+    author_btn = QPushButton(item.author.replace("&", "&&"), card)
+    author_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+    author_btn.setToolTip(f"View creator profile for '{item.author}'")
+    author_btn.setStyleSheet(
+        f"QPushButton {{ background: transparent; border: none; padding: 0px; "
+        f"color: {p.text_base}; font-size: 12px; font-weight: bold; }}"
+        f"QPushButton:hover {{ color: {p.link_btn_text}; text-decoration: underline; }}"
     )
-    sub_layout.addWidget(author_label)
+    author_btn.clicked.connect(lambda: card.creator_clicked.emit(item))
+    sub_layout.addWidget(author_btn)
 
     if item.is_developer:
         dev_badge = IconLabel(
@@ -162,65 +170,38 @@ def build_author_row(card: ModCardWidget) -> QHBoxLayout:
         )
         sub_layout.addWidget(verified_badge)
 
-    author_gh: Optional[str] = item.author_github
-    if author_gh is not None:
-        if author_gh.lower() == item.author.lower():
-            gh_icon_btn = QPushButton(card)
-            gh_icon_btn.setFixedSize(18, 18)
-            gh_icon_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-            gh_icon_btn.setStyleSheet(
-                "QPushButton { background: transparent; border: none; padding: 0px; }"
-            )
-            apply_button_icon(
-                gh_icon_btn,
-                UiIcon.EXTERNAL_LINK,
-                size=11,
-                color_token="link_btn_text",
-            )
-            gh_icon_btn.setToolTip(
-                f"View GitHub profile of '{author_gh}' in your default browser"
-            )
-            gh_icon_btn.clicked.connect(
-                lambda _checked=False, gh=author_gh: QDesktopServices.openUrl(
-                    QUrl(f"https://github.com/{gh}")
-                )
-            )
-            sub_layout.addWidget(gh_icon_btn)
-        else:
-            gh_wrap = QWidget()
-            gh_wrap.setStyleSheet("background: transparent; border: none;")
-            gh_row = QHBoxLayout(gh_wrap)
-            gh_row.setContentsMargins(0, 0, 0, 0)
-            gh_row.setSpacing(3)
+    ver_label = QLabel(f"• v{item.version} •")
+    ver_label.setTextFormat(Qt.TextFormat.PlainText)
+    ver_label.setStyleSheet(f"color: {p.helper_text}; font-size: 12px;")
+    sub_layout.addWidget(ver_label)
 
-            gh_link = QLabel(
-                f"<a href='https://github.com/{author_gh}' "
-                f"style='color: {p.link_btn_text}; text-decoration: none;'>{author_gh}</a>"
-            )
-            gh_link.setOpenExternalLinks(True)
-            gh_link.setCursor(Qt.CursorShape.PointingHandCursor)
-            gh_link.setToolTip(
-                f"View the GitHub profile of '{author_gh}' in your default browser"
-            )
-            gh_link.setStyleSheet("font-size: 11px;")
-            gh_row.addWidget(gh_link)
+    size_tier = classify_mod_size(item.size_bytes)
+    size_label = QLabel(item.formatted_size)
+    size_label.setTextFormat(Qt.TextFormat.PlainText)
+    if size_tier == "large":
+        size_label.setStyleSheet(
+            f"color: {p.danger_icon}; font-size: 12px; font-weight: bold;"
+        )
+        size_label.setToolTip(
+            f"Very large package ({item.formatted_size}) — significantly larger "
+            "than typical mods/modpacks."
+        )
+    elif size_tier == "warn":
+        size_label.setStyleSheet(
+            f"color: {p.warning_icon}; font-size: 12px; font-weight: bold;"
+        )
+        size_label.setToolTip(
+            f"Large package ({item.formatted_size}). May take longer to download."
+        )
+    else:
+        size_label.setStyleSheet(f"color: {p.helper_text}; font-size: 12px;")
+    sub_layout.addWidget(size_label)
 
-            gh_arrow = QLabel()
-            gh_arrow.setPixmap(
-                get_themed_pixmap(UiIcon.EXTERNAL_LINK, size=10, color=p.link_btn_text)
-            )
-            gh_arrow.setToolTip(
-                f"View the GitHub profile of '{author_gh}' in your default browser"
-            )
-            gh_arrow.setStyleSheet("background: transparent; border: none;")
-            gh_row.addWidget(gh_arrow)
+    if item.is_local_only:
+        draft_meta = QLabel("• Local Draft")
+        draft_meta.setStyleSheet(f"color: {p.helper_text}; font-size: 12px;")
+        sub_layout.addWidget(draft_meta)
 
-            sub_layout.addWidget(gh_wrap)
-
-    sub_type: str = " • Local Draft" if item.is_local_only else ""
-    meta_label = QLabel(f"• v{item.version} • {item.formatted_size}{sub_type}")
-    meta_label.setStyleSheet(f"color: {p.helper_text}; font-size: 12px;")
-    sub_layout.addWidget(meta_label)
     sub_layout.addStretch()
     return sub_layout
 
@@ -232,6 +213,7 @@ def build_tags_row(card: ModCardWidget) -> QHBoxLayout:
     p: ThemePalette = get_active_palette()
     for tag in card.mod_item.tags[:6]:
         chip = QLabel(f"#{tag}")
+        chip.setTextFormat(Qt.TextFormat.PlainText)
         chip.setStyleSheet(
             f"background-color: {p.action_row_bg}; color: {p.helper_text}; "
             f"border: 1px solid {p.action_row_border}; border-radius: 4px; "

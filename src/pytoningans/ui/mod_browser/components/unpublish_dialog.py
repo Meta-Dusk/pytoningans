@@ -5,6 +5,7 @@ Confirmation dialog for unpublishing a mod/modpack
 """
 from __future__ import annotations
 
+import html
 from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtCore import Qt
@@ -51,7 +52,8 @@ class UnpublishModDialog(QDialog):
         mod_pack_type: str = "modpack" if self.mod_item.is_pack else "mod"
 
         prompt_lbl = QLabel(
-            f"Unpublish {mod_pack_type} <b>\"{self.mod_item.name}\"</b> "
+            f"Unpublish {mod_pack_type} "
+            f"<b>\"{html.escape(self.mod_item.name, quote=True)}\"</b> "
             "from the community catalogue?"
         )
         prompt_lbl.setWordWrap(True)

@@ -3,8 +3,8 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Literal, Optional
 
-from PySide6.QtCore import Qt, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QColor
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -30,6 +30,10 @@ from ...core.mod_manager import (
 from ...utils import AvatarLabel, track_worker
 from ..mod_browser.async_workers import CollectionPublishWorker, CollectionsSyncWorker
 from ..mod_browser.auth import AuthManager
+from ..mod_browser.components.creator_profile_dialog import (
+    CreatorProfileDialog,
+    build_creator_info_from_collection,
+)
 from ..theme import (
     IconLabel,
     UiIcon,
@@ -153,6 +157,7 @@ class CommunityCollectionsTab(QWidget):
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         self.detail_name_lbl = QLabel("")
+        self.detail_name_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.detail_name_lbl.setStyleSheet("font-size: 15px; font-weight: bold;")
         self.detail_name_lbl.setWordWrap(True)
         title_row.addWidget(self.detail_name_lbl, stretch=1)
@@ -171,14 +176,20 @@ class CommunityCollectionsTab(QWidget):
         by_lbl.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         author_row.addWidget(by_lbl)
 
-        self.detail_avatar = AvatarLabel(size=26, parent=card, border_width=1)
+        self.detail_avatar = AvatarLabel(
+            size=26, parent=card, border_width=1, clickable=True
+        )
+        self.detail_avatar.setToolTip("View creator profile")
+        self.detail_avatar.clicked.connect(self._on_author_profile_clicked)
         author_row.addWidget(self.detail_avatar)
 
-        self.detail_author_lbl = QLabel("", card)
-        self.detail_author_lbl.setStyleSheet("font-size: 12px; font-weight: bold;")
+        self.detail_author_lbl = QPushButton("", card)
+        self.detail_author_lbl.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.detail_author_lbl.setToolTip("View creator profile")
         self.detail_author_lbl.setSizePolicy(
             QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
         )
+        self.detail_author_lbl.clicked.connect(self._on_author_profile_clicked)
         author_row.addWidget(self.detail_author_lbl)
 
         self.dev_badge = IconLabel(
@@ -207,23 +218,6 @@ class CommunityCollectionsTab(QWidget):
         self.verified_badge.hide()
         author_row.addWidget(self.verified_badge)
 
-        self.detail_gh_btn = QPushButton(card)
-        self.detail_gh_btn.setFixedSize(20, 20)
-        self.detail_gh_btn.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.detail_gh_btn.setStyleSheet(
-            "QPushButton { background: transparent; border: none; padding: 0px; }"
-        )
-        apply_button_icon(
-            self.detail_gh_btn,
-            UiIcon.EXTERNAL_LINK,
-            size=11,
-            color_token="link_btn_text",
-        )
-        self.detail_gh_btn.clicked.connect(self._on_author_github_clicked)
-        self.detail_gh_btn.hide()
-        author_row.addWidget(self.detail_gh_btn)
-        self._current_author_gh: Optional[str] = None
-
         author_row.addStretch()
         card_layout.addLayout(author_row)
 
@@ -241,6 +235,7 @@ class CommunityCollectionsTab(QWidget):
         card_layout.addWidget(self.detail_tags_widget)
 
         self.detail_desc_lbl = QLabel("")
+        self.detail_desc_lbl.setTextFormat(Qt.TextFormat.PlainText)
         self.detail_desc_lbl.setWordWrap(True)
         card_layout.addWidget(self.detail_desc_lbl)
         layout.addWidget(card)
@@ -346,6 +341,11 @@ class CommunityCollectionsTab(QWidget):
         self.verified_badge.set_text_style(
             f"color: {p.verified_accent}; font-size: 10px; font-weight: bold;"
         )
+        self.detail_author_lbl.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; padding: 0px; "
+            f"color: {p.text_base}; font-size: 12px; font-weight: bold; }}"
+            f"QPushButton:hover {{ color: {p.link_btn_text}; text-decoration: underline; }}"
+        )
 
     def refresh_theme(self) -> None:
         """Re-applies themed badge styles and refreshes list icon tints."""
@@ -429,11 +429,18 @@ class CommunityCollectionsTab(QWidget):
         self.collections_list.blockSignals(False)
         self._update_detail_panel()
 
-    def _on_author_github_clicked(self) -> None:
-        if self._current_author_gh:
-            QDesktopServices.openUrl(
-                QUrl(f"https://github.com/{self._current_author_gh}")
-            )
+    def _on_author_profile_clicked(self) -> None:
+        col_id: Optional[str] = self._current_item_id()
+        if not col_id or col_id not in self._items_by_id:
+            return
+        col: CommunityCollectionItem = self._items_by_id[col_id]
+        dlg = CreatorProfileDialog(
+            build_creator_info_from_collection(col),
+            catalog_items=self.browser_client._catalog_items,
+            show_filter_actions=False,
+            parent=self,
+        )
+        dlg.exec()
 
     def _clear_tag_chips(self) -> None:
         while self.detail_tags_layout.count():
@@ -480,19 +487,13 @@ class CommunityCollectionsTab(QWidget):
         self.detail_avatar.set_avatar(
             col.resolved_avatar_url, initial=col.author[:1]
         )
-        self.detail_author_lbl.setText(col.author)
+        self.detail_author_lbl.setText(col.author.replace("&", "&&"))
+        self.detail_author_lbl.setToolTip(f"View creator profile for '{col.author}'")
+        self.detail_avatar.setToolTip(f"View creator profile for '{col.author}'")
         self.dev_badge.setVisible(col.is_developer)
         self.verified_badge.setVisible(
             not col.is_developer and "Verified Creator" in col.author_badges
         )
-        self._current_author_gh = col.author_github
-        if self._current_author_gh:
-            self.detail_gh_btn.setToolTip(
-                f"View GitHub profile of '{self._current_author_gh}'"
-            )
-            self.detail_gh_btn.show()
-        else:
-            self.detail_gh_btn.hide()
 
         stats_parts: list[str] = [
             f"{len(col.packs)} pack(s)",

@@ -1,6 +1,7 @@
 """Creator Profile & Cloud Accounts tab for SettingsDialog."""
 from __future__ import annotations
 
+import html
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -26,6 +27,13 @@ from PySide6.QtWidgets import (
 from ...mod_browser.auth import AuthManager
 from ...mod_browser.components.auth_dialog import AuthDialog
 from ...theme import IconLabel, UiIcon, apply_button_icon, get_active_palette
+from pytoningans.core.validation import (
+    MAX_CREATOR_BIO_LEN,
+    MAX_CREATOR_HANDLE_LEN,
+    sanitize_github_username,
+    validate_creator_bio,
+    validate_creator_handle,
+)
 from pytoningans.utils import (
     AvatarLabel,
     get_avatar_cache_dir,
@@ -216,12 +224,25 @@ class ProfileTab(BaseSettingsTab):
         name_form = QFormLayout()
         name_form.setSpacing(8)
         self.creator_name_input = QLineEdit()
+        self.creator_name_input.setMaxLength(MAX_CREATOR_HANDLE_LEN)
         self.creator_name_input.setPlaceholderText("e.g. MetaDusk, RetroGamer...")
         name_form.addRow("Creator Handle:", self.creator_name_input)
 
+        bio_col = QVBoxLayout()
+        bio_col.setContentsMargins(0, 0, 0, 0)
+        bio_col.setSpacing(2)
         self.creator_bio_input = QLineEdit()
+        self.creator_bio_input.setMaxLength(MAX_CREATOR_BIO_LEN)
         self.creator_bio_input.setPlaceholderText("e.g. Pixel artist and idler sandbox modder")
-        name_form.addRow("Bio / Tagline:", self.creator_bio_input)
+        self.creator_bio_input.textChanged.connect(self._update_bio_counter)
+        bio_col.addWidget(self.creator_bio_input)
+
+        self.bio_counter_lbl = QLabel(f"0 / {MAX_CREATOR_BIO_LEN}")
+        self.bio_counter_lbl.setStyleSheet(
+            f"font-size: 10px; color: {p.helper_text};"
+        )
+        bio_col.addWidget(self.bio_counter_lbl)
+        name_form.addRow("Bio / Tagline:", bio_col)
 
         profile_layout.addLayout(name_form)
 
@@ -250,12 +271,25 @@ class ProfileTab(BaseSettingsTab):
 
         profile_layout.addStretch()
 
+    def _update_bio_counter(self, text: str) -> None:
+        length: int = len(text)
+        p: ThemePalette = get_active_palette()
+        self.bio_counter_lbl.setText(f"{length} / {MAX_CREATOR_BIO_LEN}")
+        if length >= MAX_CREATOR_BIO_LEN:
+            color = p.danger_icon
+        elif length >= int(MAX_CREATOR_BIO_LEN * 0.85):
+            color = p.warning_icon
+        else:
+            color = p.helper_text
+        self.bio_counter_lbl.setStyleSheet(f"font-size: 10px; color: {color};")
+
     def refresh_theme(self) -> None:
         """Re-applies themed colors to creator profile badges and tips."""
         self._tip_lbl.setStyleSheet(
             f"color: {get_active_palette().link_btn_text}; "
             "font-size: 11px; font-style: italic;"
         )
+        self._update_bio_counter(self.creator_bio_input.text())
         self.update_profile_status_ui()
 
     def load_values(self, settings: AppSettings) -> None:
@@ -263,6 +297,7 @@ class ProfileTab(BaseSettingsTab):
         auth: AuthManager = AuthManager.get()
         self.creator_name_input.setText(auth.get_creator_name())
         self.creator_bio_input.setText(auth.get_creator_bio())
+        self._update_bio_counter(self.creator_bio_input.text())
         self.update_profile_status_ui()
         self._is_loading = False
 
@@ -395,7 +430,8 @@ class ProfileTab(BaseSettingsTab):
             bool(gh_user)
         )
         if has_github:
-            gh_display: str = gh_user if gh_user is not None else "Linked"
+            safe_gh: Optional[str] = sanitize_github_username(gh_user)
+            gh_display: str = html.escape(safe_gh or gh_user or "Linked", quote=True)
             self.gh_status_lbl.setText(
                 f"Connected as <b>{gh_display}</b> "
                 f"<span style='color: {p.success_icon};'>[Verified]</span>"
@@ -405,8 +441,10 @@ class ProfileTab(BaseSettingsTab):
             )
             self.gh_action_btn.setText("View GitHub Profile")
             apply_button_icon(self.gh_action_btn, UiIcon.EXTERNAL_LINK, size=12)
-            self.gh_action_btn.setToolTip(f"Open https://github.com/{gh_user or ''} in default browser")
-            self.gh_action_btn.setEnabled(bool(gh_user))
+            self.gh_action_btn.setToolTip(
+                f"Open https://github.com/{safe_gh or ''} in default browser"
+            )
+            self.gh_action_btn.setEnabled(bool(safe_gh))
         else:
             self.gh_status_lbl.setText("Not connected")
             self.gh_status_lbl.setStyleSheet(f"font-size: 11px; color: {p.helper_text};")
@@ -421,7 +459,10 @@ class ProfileTab(BaseSettingsTab):
             (user is not None and user.primary_provider == "google")
         )
         if has_google:
-            g_disp: str = goog_email or (user.email if user is not None else "Linked")
+            g_disp: str = html.escape(
+                goog_email or (user.email if user is not None else "Linked"),
+                quote=True,
+            )
             self.google_status_lbl.setText(
                 f"Connected ({g_disp}) "
                 f"<span style='color: {p.success_icon};'>[Google Verified]</span>"
@@ -489,7 +530,9 @@ class ProfileTab(BaseSettingsTab):
     def _on_github_action_clicked(self) -> None:
         auth: AuthManager = AuthManager.get()
         user: Optional[UserProfile] = auth.current_user
-        gh_user: Optional[str] = user.github_username if user is not None else None
+        gh_user: Optional[str] = sanitize_github_username(
+            user.github_username if user is not None else None
+        )
         if user is not None and ("github" in user.providers or gh_user is not None):
             if gh_user is not None:
                 QDesktopServices.openUrl(QUrl(f"https://github.com/{gh_user}"))
@@ -514,6 +557,14 @@ class ProfileTab(BaseSettingsTab):
         auth: AuthManager = AuthManager.get()
         new_name: str = self.creator_name_input.text().strip() or "Modder"
         bio: str = self.creator_bio_input.text().strip()
+        ok_h, msg_h = validate_creator_handle(new_name)
+        if not ok_h:
+            QMessageBox.warning(self, "Invalid Handle", msg_h)
+            return
+        ok_b, msg_b = validate_creator_bio(bio)
+        if not ok_b:
+            QMessageBox.warning(self, "Invalid Bio", msg_b)
+            return
         ok, msg = auth.update_profile(new_name, bio=bio)
         self.update_profile_status_ui()
         if ok:

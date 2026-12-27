@@ -1,6 +1,7 @@
 """Scrollable release history / changelog dialog for community mods and packs."""
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import Qt
@@ -34,9 +35,12 @@ class ChangelogDialog(QDialog):
         self,
         mod_item: CommunityModItem,
         parent: Optional[QWidget] = None,
+        *,
+        on_creator_clicked: Optional[Callable[[], None]] = None,
     ) -> None:
         super().__init__(parent)
         self.mod_item: CommunityModItem = mod_item
+        self._on_creator_clicked_cb: Optional[Callable[[], None]] = on_creator_clicked
 
         self.setWindowTitle(f"{mod_item.name} - Changelog")
         self.setWindowIcon(get_main_icon())
@@ -114,6 +118,7 @@ class ChangelogDialog(QDialog):
         title_row = QHBoxLayout()
         title_row.setSpacing(8)
         name_lbl = QLabel(self.mod_item.name, card)
+        name_lbl.setTextFormat(Qt.TextFormat.PlainText)
         name_lbl.setStyleSheet(
             f"font-size: 14px; font-weight: bold; color: {p.text_base};"
         )
@@ -149,22 +154,46 @@ class ChangelogDialog(QDialog):
             parent=card,
             border_color=p.dev_accent if self.mod_item.is_developer else p.accent,
             border_width=1,
+            clickable=True,
         )
+        avatar.setToolTip(f"View creator profile for '{self.mod_item.author}'")
         avatar.set_avatar(
             self.mod_item.resolved_avatar_url,
             initial=self.mod_item.author[:1],
         )
+        avatar.clicked.connect(self._open_creator_profile)
         author_row.addWidget(avatar)
 
-        author_lbl = QLabel(self.mod_item.author, card)
-        author_lbl.setStyleSheet(
-            f"color: {p.text_base}; font-size: 11px; font-weight: bold;"
+        author_btn = QPushButton(self.mod_item.author.replace("&", "&&"), card)
+        author_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        author_btn.setToolTip(f"View creator profile for '{self.mod_item.author}'")
+        author_btn.setStyleSheet(
+            f"QPushButton {{ background: transparent; border: none; padding: 0px; "
+            f"color: {p.text_base}; font-size: 11px; font-weight: bold; }}"
+            f"QPushButton:hover {{ color: {p.link_btn_text}; text-decoration: underline; }}"
         )
-        author_row.addWidget(author_lbl)
+        author_btn.clicked.connect(self._open_creator_profile)
+        author_row.addWidget(author_btn)
         author_row.addStretch()
         layout.addLayout(author_row)
 
         return card
+
+    def _open_creator_profile(self) -> None:
+        if self._on_creator_clicked_cb is not None:
+            self._on_creator_clicked_cb()
+            return
+        from .creator_profile_dialog import (
+            CreatorProfileDialog,
+            build_creator_info_from_mod,
+        )
+
+        dlg = CreatorProfileDialog(
+            build_creator_info_from_mod(self.mod_item),
+            show_filter_actions=False,
+            parent=self,
+        )
+        dlg.exec()
 
     def _build_release_card(
         self, release: ModRelease, *, idx: int, parent: QWidget
@@ -225,6 +254,7 @@ class ChangelogDialog(QDialog):
         notes_lbl = QLabel(
             notes_text if notes_text else "No release notes provided.", card
         )
+        notes_lbl.setTextFormat(Qt.TextFormat.PlainText)
         notes_lbl.setWordWrap(True)
         notes_lbl.setTextInteractionFlags(
             Qt.TextInteractionFlag.TextSelectableByMouse

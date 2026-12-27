@@ -8,7 +8,7 @@ SHA-256 hashes.
 """
 from __future__ import annotations
 
-import hashlib, json, re, tempfile, zipfile
+import hashlib, json, re, stat, tempfile, zipfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -17,13 +17,18 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtCore import QThread, Signal
-from pytoningans.core.mod_manager.dependencies import normalize_dependency_list
+from ...core.mod_manager.dependencies import normalize_dependency_list
+from ...core.validation import (
+    MAX_ARCHIVE_COMPRESSED_BYTES,
+    MAX_ARCHIVE_FILE_COUNT,
+    MAX_MANIFEST_JSON_BYTES,
+)
 from ...utils import formatted_size, get_app_version
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QObject
 
-MAX_GITHUB_PACKAGE_BYTES: int = 50 * 1024 * 1024
+MAX_GITHUB_PACKAGE_BYTES: int = MAX_ARCHIVE_COMPRESSED_BYTES
 
 ALLOWED_GITHUB_DOWNLOAD_HOSTS: frozenset[str] = frozenset(
     {
@@ -389,16 +394,32 @@ def _inspect_archive_manifest(zip_path: Path) -> _ArchiveManifestInspection:
 
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
-            namelist: list[str] = zf.namelist()
-            if not namelist:
+            infolist: list[zipfile.ZipInfo] = zf.infolist()
+            if not infolist:
                 return _ArchiveManifestInspection(
                     valid=False, message="Repository archive is empty."
                 )
+            if len(infolist) > MAX_ARCHIVE_FILE_COUNT:
+                return _ArchiveManifestInspection(
+                    valid=False,
+                    message=(
+                        f"Archive contains {len(infolist)} entries "
+                        f"(limit: {MAX_ARCHIVE_FILE_COUNT})."
+                    ),
+                )
 
-            for entry in namelist:
+            namelist: list[str] = [info.filename for info in infolist]
+            for info in infolist:
+                entry: str = info.filename
+                if stat.S_ISLNK(info.external_attr >> 16):
+                    return _ArchiveManifestInspection(
+                        valid=False,
+                        message=f"Security violation: symbolic link '{entry}' in archive.",
+                    )
                 normalized: str = entry.replace("\\", "/")
                 parts: list[str] = [p for p in normalized.split("/") if p]
-                if normalized.startswith("/") or ".." in parts:
+                has_drive: bool = len(normalized) >= 2 and normalized[1] == ":"
+                if normalized.startswith("/") or has_drive or ".." in parts:
                     return _ArchiveManifestInspection(
                         valid=False,
                         message=f"Security violation: unsafe path '{entry}' in archive.",
@@ -427,7 +448,19 @@ def _inspect_archive_manifest(zip_path: Path) -> _ArchiveManifestInspection:
                     ),
                 )
 
-            raw_manifest: bytes = zf.read(manifest_name)
+            manifest_info: zipfile.ZipInfo = zf.getinfo(manifest_name)
+            if manifest_info.file_size > MAX_MANIFEST_JSON_BYTES:
+                return _ArchiveManifestInspection(
+                    valid=False,
+                    message=f"Manifest '{manifest_name}' exceeds maximum allowed size.",
+                )
+            with zf.open(manifest_info) as mf:
+                raw_manifest: bytes = mf.read(MAX_MANIFEST_JSON_BYTES + 1)
+            if len(raw_manifest) > MAX_MANIFEST_JSON_BYTES:
+                return _ArchiveManifestInspection(
+                    valid=False,
+                    message=f"Manifest '{manifest_name}' exceeds maximum allowed size.",
+                )
             manifest_data: Any = json.loads(raw_manifest.decode("utf-8"))
             if not isinstance(manifest_data, dict):
                 return _ArchiveManifestInspection(

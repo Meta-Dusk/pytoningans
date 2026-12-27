@@ -13,6 +13,7 @@ from ...core.constants import EntityType, VerificationStatus
 from ...core.mod_manager.dependencies import normalize_dependency_list
 from ...core.roles import get_github_for_creator, is_developer_account
 from ...core.mod_manager.collections import ModCollection
+from ...core.validation import sanitize_github_username
 from ...utils import get_app_version, _DEFAULT_APP_VERSION, formatted_size
 
 
@@ -40,7 +41,7 @@ def resolve_author_avatar_source(
     clean_url: str = (author_avatar_url or "").strip()
     if clean_url:
         return clean_url
-    clean_gh: str = (author_github or "").strip().lstrip("@")
+    clean_gh: Optional[str] = sanitize_github_username(author_github)
     if clean_gh:
         return f"https://github.com/{clean_gh}.png?size=64"
     return None
@@ -156,10 +157,12 @@ class CommunityModItem:
 
     @property
     def author_github(self) -> Optional[str]:
-        """Returns GitHub handle for the author if linked or developer."""
+        """Returns sanitized GitHub handle for the author if linked or developer."""
         if self.github_username:
-            return self.github_username.strip().lstrip("@")
-        return get_github_for_creator(user_id=self.author_id or "", handle=self.author)
+            return sanitize_github_username(self.github_username)
+        return sanitize_github_username(
+            get_github_for_creator(user_id=self.author_id or "", handle=self.author)
+        )
 
     @property
     def resolved_avatar_url(self) -> Optional[str]:
@@ -421,10 +424,12 @@ class CommunityCollectionItem:
 
     @property
     def author_github(self) -> Optional[str]:
-        """Returns GitHub handle for the collection author if available."""
+        """Returns sanitized GitHub handle for the collection author if available."""
         if self.github_username:
-            return self.github_username.strip().lstrip("@")
-        return get_github_for_creator(user_id=self.author_id or "", handle=self.author)
+            return sanitize_github_username(self.github_username)
+        return sanitize_github_username(
+            get_github_for_creator(user_id=self.author_id or "", handle=self.author)
+        )
 
     @property
     def resolved_avatar_url(self) -> Optional[str]:
