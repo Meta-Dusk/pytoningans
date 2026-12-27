@@ -4,7 +4,7 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtWidgets import QMenu
 
 from ...core.mod_manager import get_pack_script_path, has_pack_script
-from ..theme import UiIcon, get_themed_icon
+from ..theme import UiIcon, get_active_palette, get_themed_icon
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -196,7 +196,10 @@ def _populate_entry_menu(
     folder_act.triggered.connect(hub._on_open_folder_clicked)
     menu.addSeparator()
     del_act = menu.addAction(
-        get_themed_icon(UiIcon.TRASH, size=16, color="#f87171"), "Delete Mod..."
+        get_themed_icon(
+            UiIcon.TRASH, size=16, color=get_active_palette().danger_icon
+        ),
+        "Delete Mod...",
     )
     del_act.triggered.connect(hub._on_delete_clicked)
 
@@ -215,12 +218,13 @@ def _populate_empty_menu(menu: QMenu, hub: ModManagerHub) -> None:
     )
     refresh_act.triggered.connect(hub._on_refresh_clicked)
     menu.addSeparator()
+    p = get_active_palette()
     enable_all_act = menu.addAction(
-        get_themed_icon(UiIcon.CHECK, size=16, color="#22c55e"), "Enable All Mods"
+        get_themed_icon(UiIcon.CHECK, size=16, color=p.success_icon), "Enable All Mods"
     )
     enable_all_act.triggered.connect(hub._on_enable_all_clicked)
     disable_all_act = menu.addAction(
-        get_themed_icon(UiIcon.CROSS, size=16, color="#fbbf24"), "Disable All Mods"
+        get_themed_icon(UiIcon.CROSS, size=16, color=p.warning_icon), "Disable All Mods"
     )
     disable_all_act.triggered.connect(hub._on_disable_all_clicked)
     upgrade_all_act = menu.addAction(

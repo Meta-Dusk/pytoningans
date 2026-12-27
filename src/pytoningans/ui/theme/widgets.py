@@ -7,9 +7,11 @@ from PySide6.QtCore import QSize, Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QSizePolicy
 
 from .icons import get_themed_pixmap
+from .loader import get_active_palette
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
+    from PySide6.QtGui import QPixmap
 
 _INNER_RESET_QSS: str = "background: transparent; border: none; padding: 0px;"
 
@@ -24,6 +26,7 @@ class IconLabel(QFrame):
         icon_name: Optional[str] = None,
         icon_size: int = 13,
         icon_color: Optional[str] = None,
+        icon_color_token: Optional[str] = None,
         spacing: int = 5,
         parent: Optional[QWidget] = None,
     ) -> None:
@@ -31,6 +34,7 @@ class IconLabel(QFrame):
         self._icon_name: Optional[str] = icon_name
         self._icon_size: int = icon_size
         self._icon_color: Optional[str] = icon_color
+        self._icon_color_token: Optional[str] = icon_color_token
 
         self._layout = QHBoxLayout(self)
         self._layout.setContentsMargins(0, 0, 0, 0)
@@ -49,7 +53,12 @@ class IconLabel(QFrame):
         self._layout.addWidget(self._text_lbl, 0)
         self.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Preferred)
 
-        self.set_icon(icon_name, size=icon_size, color=icon_color)
+        self.set_icon(
+            icon_name,
+            size=icon_size,
+            color=icon_color,
+            color_token=icon_color_token,
+        )
 
     def _layout_padding(self) -> tuple[int, int, int, int]:
         """Returns `(h_pad, v_pad, icon_w, icon_h)` for geometry calculations."""
@@ -124,6 +133,7 @@ class IconLabel(QFrame):
         *,
         size: Optional[int] = None,
         color: Optional[str] = None,
+        color_token: Optional[str] = None,
     ) -> None:
         self._icon_name = icon_name
         if size is not None:
@@ -131,6 +141,8 @@ class IconLabel(QFrame):
             self._icon_lbl.setFixedSize(size, size)
         if color is not None:
             self._icon_color = color
+        if color_token is not None:
+            self._icon_color_token = color_token
 
         if not icon_name:
             self._icon_lbl.clear()
@@ -138,9 +150,19 @@ class IconLabel(QFrame):
             self.updateGeometry()
             return
 
-        pix = get_themed_pixmap(
-            icon_name, size=self._icon_size, color=self._icon_color
+        resolved_color: Optional[str] = self._icon_color
+        if self._icon_color_token:
+            token_val = getattr(get_active_palette(), self._icon_color_token, None)
+            if isinstance(token_val, str) and token_val:
+                resolved_color = token_val
+
+        pix: QPixmap = get_themed_pixmap(
+            icon_name, size=self._icon_size, color=resolved_color
         )
         self._icon_lbl.setPixmap(pix)
         self._icon_lbl.show()
         self.updateGeometry()
+
+    def refresh_theme(self) -> None:
+        """Re-renders this label's icon pixmap with the currently active palette."""
+        self.set_icon(self._icon_name)

@@ -4,7 +4,6 @@ from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
-    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -20,7 +19,7 @@ from shiboken6 import isValid
 from ...core.logging import LogLevel, LogManager
 from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult, UpdateCheckStatus
-from ...utils import get_main_icon, track_worker
+from ...utils import get_main_icon, request_application_quit, track_worker
 from ..developer_console import DeveloperConsoleDialog
 from ..mod_browser import ModBrowserDialog
 from ..mod_editor.components import CustomSizeGrip
@@ -32,6 +31,7 @@ from ..theme import (
     UiIcon,
     apply_button_icon,
     apply_theme,
+    get_active_palette,
     get_active_theme_name,
     get_themed_icon,
     get_themed_pixmap,
@@ -259,14 +259,22 @@ class MainMenu(QWidget):
         menu.addSeparator()
         is_dark = get_active_theme_name().lower() != "light"
         theme_label = "Switch to Light Mode" if is_dark else "Switch to Dark Mode"
-        theme_act = menu.addAction(theme_label)
+        theme_icon = UiIcon.SUN if is_dark else UiIcon.MOON
+        theme_act = menu.addAction(
+            get_themed_icon(theme_icon, size=16), theme_label
+        )
         theme_act.triggered.connect(self._toggle_theme)
 
         menu.addSeparator()
         quit_act = menu.addAction(
-            get_themed_icon(UiIcon.POWER, size=16, color="#f87171"), "Shutdown"
+            get_themed_icon(
+                UiIcon.POWER,
+                size=16,
+                color=get_active_palette().danger_icon,
+            ),
+            "Shutdown",
         )
-        quit_act.triggered.connect(QApplication.quit)
+        quit_act.triggered.connect(self.request_shutdown)
         return menu
 
     def _show_tools_menu(self) -> None:
@@ -530,6 +538,12 @@ class MainMenu(QWidget):
         self.notifications_dialog = None
         self.update_dialog = None
         self.spawn_panel.cleanup()
+
+    def request_shutdown(self) -> None:
+        """Closes all cached windows and quits the application on first request."""
+        self.shutdown_dialogs()
+        self.hide()
+        request_application_quit()
 
     def closeEvent(self, event: QCloseEvent) -> None:
         self.notification_indicator.cleanup()

@@ -55,6 +55,8 @@ class UiIcon(StrEnum):
     EDIT = "edit"
     TRASH = "trash"
     PLUS = "plus"
+    SUN = "sun"
+    MOON = "moon"
 
 
 _GlyphDrawer = Callable[[QPainter, QColor], None]
@@ -462,6 +464,31 @@ def _draw_plus(p: QPainter, c: QColor) -> None:
     p.drawLine(QPointF(3.0, 8.0), QPointF(13.0, 8.0))
 
 
+def _draw_sun(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QPointF(8.0, 8.0), 3.0, 3.0)
+    for i in range(8):
+        angle: float = math.radians(i * 45)
+        cos_a: float = math.cos(angle)
+        sin_a: float = math.sin(angle)
+        p.drawLine(
+            QPointF(8.0 + cos_a * 5.0, 8.0 + sin_a * 5.0),
+            QPointF(8.0 + cos_a * 6.6, 8.0 + sin_a * 6.6),
+        )
+
+
+def _draw_moon(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    outer = QPainterPath()
+    outer.addEllipse(QPointF(8.2, 8.0), 5.2, 5.2)
+    cutout = QPainterPath()
+    cutout.addEllipse(QPointF(10.8, 6.2), 4.6, 4.6)
+    crescent: QPainterPath = outer.subtracted(cutout)
+    p.drawPath(crescent)
+
+
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
@@ -505,6 +532,8 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.EDIT: _draw_edit,
     UiIcon.TRASH: _draw_trash,
     UiIcon.PLUS: _draw_plus,
+    UiIcon.SUN: _draw_sun,
+    UiIcon.MOON: _draw_moon,
 }
 
 

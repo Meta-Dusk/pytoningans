@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QSystemTrayIcon, QMenu, QApplication
+from PySide6.QtWidgets import QSystemTrayIcon, QMenu
 from PySide6.QtGui import QAction
 
 from ..ui.main_menu import MainMenu
@@ -35,7 +35,7 @@ class AppTray(QSystemTrayIcon):
         
         quit_icon: QIcon = get_tray_quit_icon()
         quit_action: QAction = QAction("Quit PyToNingans", menu, icon=quit_icon)
-        quit_action.triggered.connect(QApplication.quit)
+        quit_action.triggered.connect(self.main_menu.request_shutdown)
         menu.addAction(quit_action)
         
         self.setContextMenu(menu)

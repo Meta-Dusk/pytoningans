@@ -44,6 +44,7 @@ if TYPE_CHECKING:
     from ..mod_browser.auth import UserProfile
     from ..mod_browser.client import ModBrowserClient
     from ..mod_browser.models import CommunityCollectionItem, CommunityModItem
+    from ..theme.tokens import ThemePalette
 
 _ROLE_COL_ID: int = int(Qt.ItemDataRole.UserRole)
 type _LocalSyncState = Literal["not_saved", "up_to_date", "outdated"]
@@ -184,18 +185,11 @@ class CommunityCollectionsTab(QWidget):
             "Developer",
             icon_name=UiIcon.STAR,
             icon_size=10,
-            icon_color="#cba6f7",
+            icon_color_token="dev_accent",
             spacing=4,
         )
         self.dev_badge.setSizePolicy(
             QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
-        self.dev_badge.setStyleSheet(
-            "IconLabel { background-color: rgba(203, 166, 247, 0.25); "
-            "border: 1px solid #cba6f7; border-radius: 3px; padding: 1px 5px; }"
-        )
-        self.dev_badge.set_text_style(
-            "color: #cba6f7; font-size: 10px; font-weight: bold;"
         )
         self.dev_badge.hide()
         author_row.addWidget(self.dev_badge)
@@ -204,18 +198,11 @@ class CommunityCollectionsTab(QWidget):
             "Verified",
             icon_name=UiIcon.CHECK,
             icon_size=10,
-            icon_color="#89dceb",
+            icon_color_token="verified_accent",
             spacing=4,
         )
         self.verified_badge.setSizePolicy(
             QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed
-        )
-        self.verified_badge.setStyleSheet(
-            "IconLabel { background-color: rgba(137, 220, 235, 0.2); "
-            "border: 1px solid #89dceb; border-radius: 3px; padding: 1px 5px; }"
-        )
-        self.verified_badge.set_text_style(
-            "color: #89dceb; font-size: 10px; font-weight: bold;"
         )
         self.verified_badge.hide()
         author_row.addWidget(self.verified_badge)
@@ -227,7 +214,10 @@ class CommunityCollectionsTab(QWidget):
             "QPushButton { background: transparent; border: none; padding: 0px; }"
         )
         apply_button_icon(
-            self.detail_gh_btn, UiIcon.EXTERNAL_LINK, size=11, color="#89b4fa"
+            self.detail_gh_btn,
+            UiIcon.EXTERNAL_LINK,
+            size=11,
+            color_token="link_btn_text",
         )
         self.detail_gh_btn.clicked.connect(self._on_author_github_clicked)
         self.detail_gh_btn.hide()
@@ -285,7 +275,9 @@ class CommunityCollectionsTab(QWidget):
         btn_row.addStretch()
         self.unpub_btn = QPushButton("Unpublish")
         self.unpub_btn.setObjectName("DangerBtn")
-        apply_button_icon(self.unpub_btn, UiIcon.TRASH, size=13, color="#f87171")
+        apply_button_icon(
+            self.unpub_btn, UiIcon.TRASH, size=13, color_token="danger_icon"
+        )
         self.unpub_btn.clicked.connect(self._on_unpublish_clicked)
         self.unpub_btn.hide()
         btn_row.addWidget(self.unpub_btn)
@@ -337,6 +329,28 @@ class CommunityCollectionsTab(QWidget):
         if isValid(self):
             self._active_worker = None
             self.refresh_btn.setEnabled(True)
+
+    def _apply_badge_styles(self) -> None:
+        p: ThemePalette = get_active_palette()
+        self.dev_badge.setStyleSheet(
+            f"IconLabel {{ background-color: {p.dev_bg}; "
+            f"border: 1px solid {p.dev_accent}; border-radius: 3px; padding: 1px 5px; }}"
+        )
+        self.dev_badge.set_text_style(
+            f"color: {p.dev_accent}; font-size: 10px; font-weight: bold;"
+        )
+        self.verified_badge.setStyleSheet(
+            f"IconLabel {{ background-color: {p.verified_bg}; "
+            f"border: 1px solid {p.verified_accent}; border-radius: 3px; padding: 1px 5px; }}"
+        )
+        self.verified_badge.set_text_style(
+            f"color: {p.verified_accent}; font-size: 10px; font-weight: bold;"
+        )
+
+    def refresh_theme(self) -> None:
+        """Re-applies themed badge styles and refreshes list icon tints."""
+        self._apply_badge_styles()
+        self._render_list()
 
     def refresh_from_cache(self, *, select_id: Optional[str] = None) -> None:
         """Re-renders the list directly from the client's in-memory cache."""
@@ -458,9 +472,10 @@ class CommunityCollectionsTab(QWidget):
         }
 
         p = get_active_palette()
+        self._apply_badge_styles()
         self.detail_name_lbl.setText(col.name)
         self.detail_avatar.set_border_color(
-            "#cba6f7" if col.is_developer else p.accent
+            p.dev_accent if col.is_developer else p.accent
         )
         self.detail_avatar.set_avatar(
             col.resolved_avatar_url, initial=col.author[:1]

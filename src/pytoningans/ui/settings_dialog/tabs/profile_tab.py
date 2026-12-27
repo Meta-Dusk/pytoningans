@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QAction
     from pytoningans.core.settings import AppSettings
     from ...mod_browser.auth import UserProfile
+    from ...theme.tokens import ThemePalette
 
 
 class ProfileTab(BaseSettingsTab):
@@ -239,11 +240,23 @@ class ProfileTab(BaseSettingsTab):
             "(?) Tip: Setting your creator handle here ensures you won't need to retype it "
             "each time you create a mod, modpack, or release update."
         )
-        tip_lbl.setStyleSheet("color: #89b4fa; font-size: 11px; font-style: italic;")
+        self._tip_lbl = tip_lbl
+        tip_lbl.setStyleSheet(
+            f"color: {get_active_palette().link_btn_text}; "
+            "font-size: 11px; font-style: italic;"
+        )
         tip_lbl.setWordWrap(True)
         profile_layout.addWidget(tip_lbl)
 
         profile_layout.addStretch()
+
+    def refresh_theme(self) -> None:
+        """Re-applies themed colors to creator profile badges and tips."""
+        self._tip_lbl.setStyleSheet(
+            f"color: {get_active_palette().link_btn_text}; "
+            "font-size: 11px; font-style: italic;"
+        )
+        self.update_profile_status_ui()
 
     def load_values(self, settings: AppSettings) -> None:
         self._is_loading = True
@@ -278,28 +291,33 @@ class ProfileTab(BaseSettingsTab):
             w: Optional[QWidget] = item.widget()
             if w is None:
                 continue
+            w.hide()
+            w.setParent(None)
             w.deleteLater()
 
         self.profile_name_title.setText(f"Creator: {name}")
 
         badges: list[str] = user.badges if user is not None else []
         is_dev: bool = user.is_developer if user is not None else False
+        p: ThemePalette = get_active_palette()
 
         if is_dev:
-            self.avatar_lbl.set_border_color("#cba6f7")
+            self.avatar_lbl.set_border_color(p.dev_accent)
             dev_badge = IconLabel(
-                "Developer", icon_name=UiIcon.STAR, icon_size=10, icon_color="#cba6f7", spacing=4
+                "Developer",
+                icon_name=UiIcon.STAR,
+                icon_size=10,
+                icon_color_token="dev_accent",
+                spacing=4,
             )
             dev_badge.setToolTip("Recognized PyToNingans Core Developer and Maintainer")
-            dev_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(203, 166, 247, 0.25);
-                    border: 1px solid #cba6f7;
-                    border-radius: 4px;
-                    padding: 2px 6px;
-                }
-            """)
-            dev_badge.set_text_style("color: #cba6f7; font-size: 10px; font-weight: bold;")
+            dev_badge.setStyleSheet(
+                f"IconLabel {{ background-color: {p.dev_bg}; "
+                f"border: 1px solid {p.dev_accent}; border-radius: 4px; padding: 2px 6px; }}"
+            )
+            dev_badge.set_text_style(
+                f"color: {p.dev_accent}; font-size: 10px; font-weight: bold;"
+            )
             self.badges_layout.addWidget(dev_badge)
 
         if "Verified Creator" in badges:
@@ -307,38 +325,31 @@ class ProfileTab(BaseSettingsTab):
                 "Verified Creator",
                 icon_name=UiIcon.CHECK,
                 icon_size=10,
-                icon_color="#89dceb",
+                icon_color_token="verified_accent",
                 spacing=4,
             )
             verified_badge.setToolTip("Authenticated community mod creator via OAuth")
-            verified_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(137, 220, 235, 0.2);
-                    border: 1px solid #89dceb;
-                    border-radius: 4px;
-                    padding: 2px 6px;
-                }
-            """)
-            verified_badge.set_text_style("color: #89dceb; font-size: 10px; font-weight: bold;")
+            verified_badge.setStyleSheet(
+                f"IconLabel {{ background-color: {p.verified_bg}; "
+                f"border: 1px solid {p.verified_accent}; border-radius: 4px; padding: 2px 6px; }}"
+            )
+            verified_badge.set_text_style(
+                f"color: {p.verified_accent}; font-size: 10px; font-weight: bold;"
+            )
             self.badges_layout.addWidget(verified_badge)
         elif "Offline Creator" in badges or not auth.is_authenticated:
-            self.avatar_lbl.set_border_color("#89b4fa")
-            p = get_active_palette()
+            self.avatar_lbl.set_border_color(p.accent)
             off_badge = IconLabel(
                 "Offline Creator",
                 icon_name=UiIcon.DOT,
                 icon_size=9,
-                icon_color=p.helper_text,
+                icon_color_token="helper_text",
                 spacing=4,
             )
-            off_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(108, 112, 134, 0.2);
-                    border: 1px solid #6c7086;
-                    border-radius: 4px;
-                    padding: 2px 6px;
-                }
-            """)
+            off_badge.setStyleSheet(
+                f"IconLabel {{ background-color: {p.action_row_bg}; "
+                f"border: 1px solid {p.input_border}; border-radius: 4px; padding: 2px 6px; }}"
+            )
             off_badge.set_text_style(f"color: {p.helper_text}; font-size: 10px;")
             self.badges_layout.addWidget(off_badge)
         self.badges_layout.addStretch()
@@ -353,16 +364,22 @@ class ProfileTab(BaseSettingsTab):
             self.profile_account_status.setText(
                 f"Cloud Account: {user.email} (via {user.display_provider})"
             )
-            self.profile_account_status.setStyleSheet("font-size: 11px; color: #a6e3a1;")
+            self.profile_account_status.setStyleSheet(
+                f"font-size: 11px; color: {p.success_icon};"
+            )
             self.auth_action_btn.setText("Account Options")
         elif auth.is_authenticated and user is not None:
-            self.profile_account_status.setText(f"Offline Profile: {user.username} (Local)")
-            self.profile_account_status.setStyleSheet("font-size: 11px; color: #cba6f7;")
+            self.profile_account_status.setText(
+                f"Offline Profile: {user.username} (Local)"
+            )
+            self.profile_account_status.setStyleSheet(
+                f"font-size: 11px; color: {p.dev_accent};"
+            )
             self.auth_action_btn.setText("Connect Cloud")
         else:
             self.profile_account_status.setText("Offline Local Profile (No Cloud Sync)")
             self.profile_account_status.setStyleSheet(
-                f"font-size: 11px; color: {get_active_palette().helper_text};"
+                f"font-size: 11px; color: {p.helper_text};"
             )
             self.auth_action_btn.setText("Connect Cloud")
 
@@ -380,10 +397,11 @@ class ProfileTab(BaseSettingsTab):
         if has_github:
             gh_display: str = gh_user if gh_user is not None else "Linked"
             self.gh_status_lbl.setText(
-                f"Connected as <b>{gh_display}</b> <span style='color: #a6e3a1;'>[Verified]</span>"
+                f"Connected as <b>{gh_display}</b> "
+                f"<span style='color: {p.success_icon};'>[Verified]</span>"
             )
             self.gh_status_lbl.setStyleSheet(
-                f"font-size: 11px; color: {get_active_palette().text_base};"
+                f"font-size: 11px; color: {p.text_base};"
             )
             self.gh_action_btn.setText("View GitHub Profile")
             apply_button_icon(self.gh_action_btn, UiIcon.EXTERNAL_LINK, size=12)
@@ -391,7 +409,7 @@ class ProfileTab(BaseSettingsTab):
             self.gh_action_btn.setEnabled(bool(gh_user))
         else:
             self.gh_status_lbl.setText("Not connected")
-            self.gh_status_lbl.setStyleSheet("font-size: 11px; color: #6c7086;")
+            self.gh_status_lbl.setStyleSheet(f"font-size: 11px; color: {p.helper_text};")
             self.gh_action_btn.setText("Connect GitHub")
             self.gh_action_btn.setIcon(QIcon())
             self.gh_action_btn.setToolTip("Sign in / link your GitHub account")
@@ -405,17 +423,23 @@ class ProfileTab(BaseSettingsTab):
         if has_google:
             g_disp: str = goog_email or (user.email if user is not None else "Linked")
             self.google_status_lbl.setText(
-                f"Connected ({g_disp}) <span style='color: #a6e3a1;'>[Google Verified]</span>"
+                f"Connected ({g_disp}) "
+                f"<span style='color: {p.success_icon};'>[Google Verified]</span>"
             )
             self.google_status_lbl.setStyleSheet(
-                f"font-size: 11px; color: {get_active_palette().text_base};"
+                f"font-size: 11px; color: {p.text_base};"
             )
             self.google_action_btn.setText("Connected")
-            apply_button_icon(self.google_action_btn, UiIcon.CHECK, size=12, color="#10b981")
+            apply_button_icon(
+                self.google_action_btn,
+                UiIcon.CHECK,
+                size=12,
+                color_token="success_icon",
+            )
             self.google_action_btn.setEnabled(False)
         else:
             self.google_status_lbl.setText("Not connected")
-            self.google_status_lbl.setStyleSheet("font-size: 11px; color: #6c7086;")
+            self.google_status_lbl.setStyleSheet(f"font-size: 11px; color: {p.helper_text};")
             self.google_action_btn.setText("Connect Google")
             self.google_action_btn.setIcon(QIcon())
             self.google_action_btn.setToolTip("Sign in / link your Google account")

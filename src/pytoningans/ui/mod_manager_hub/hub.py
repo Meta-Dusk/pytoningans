@@ -126,7 +126,12 @@ class ModManagerHub(QWidget):
         self.browser_btn = QPushButton("Browse Online Mods")
         self.browser_btn.setToolTip("Explore, install, and rate community mods and modpacks")
         self.browser_btn.setObjectName("PrimaryBtn")
-        apply_button_icon(self.browser_btn, UiIcon.CLOUD, size=13)
+        apply_button_icon(
+            self.browser_btn,
+            UiIcon.CLOUD,
+            size=13,
+            color_token="primary_btn_text",
+        )
         self.browser_btn.clicked.connect(self.main_menu.open_browser)
         btn_layout.addWidget(self.browser_btn)
 
@@ -165,13 +170,23 @@ class ModManagerHub(QWidget):
 
         self.enable_all_btn = QPushButton("Enable All")
         self.enable_all_btn.setToolTip("Enable all installed modpacks and mods")
-        apply_button_icon(self.enable_all_btn, UiIcon.CHECK, size=13, color="#22c55e")
+        apply_button_icon(
+            self.enable_all_btn,
+            UiIcon.CHECK,
+            size=13,
+            color_token="success_icon",
+        )
         self.enable_all_btn.clicked.connect(self._on_enable_all_clicked)
         bulk_pair_row.addWidget(self.enable_all_btn, stretch=1)
 
         self.disable_all_btn = QPushButton("Disable All")
         self.disable_all_btn.setToolTip("Disable all installed modpacks and standalone mods")
-        apply_button_icon(self.disable_all_btn, UiIcon.CROSS, size=13, color="#fbbf24")
+        apply_button_icon(
+            self.disable_all_btn,
+            UiIcon.CROSS,
+            size=13,
+            color_token="warning_icon",
+        )
         self.disable_all_btn.clicked.connect(self._on_disable_all_clicked)
         bulk_pair_row.addWidget(self.disable_all_btn, stretch=1)
         btn_layout.addLayout(bulk_pair_row)
@@ -464,6 +479,13 @@ class ModManagerHub(QWidget):
     def mark_dirty(self) -> None:
         """Marks cached catalog stale so it refreshes on next show."""
         self._is_dirty = True
+
+    def refresh_theme(self) -> None:
+        """Re-renders mod catalog rows so inline icons adapt to the active theme."""
+        if self.isVisible():
+            self._refresh_list(force_refresh=False)
+        else:
+            self.mark_dirty()
 
     def prepare_for_show(self, *, refresh_if_dirty: bool = True) -> None:
         """Restores RPC context and refreshes only if invalidated."""

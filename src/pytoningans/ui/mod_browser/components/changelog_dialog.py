@@ -147,7 +147,7 @@ class ChangelogDialog(QDialog):
         avatar = AvatarLabel(
             size=22,
             parent=card,
-            border_color="#cba6f7" if self.mod_item.is_developer else p.accent,
+            border_color=p.dev_accent if self.mod_item.is_developer else p.accent,
             border_width=1,
         )
         avatar.set_avatar(

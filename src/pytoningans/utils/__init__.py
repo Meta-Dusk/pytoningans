@@ -35,6 +35,7 @@ from .event_filters import (
 from .app_restart import (
     RESTART_EXIT_CODE,
     handle_post_exit_restart,
+    request_application_quit,
     restart_application,
 )
 from .script_launcher import (
@@ -82,5 +83,6 @@ __all__ = [
     "resolve_vscode_executable",
     "RESTART_EXIT_CODE",
     "handle_post_exit_restart",
+    "request_application_quit",
     "restart_application",
 ]

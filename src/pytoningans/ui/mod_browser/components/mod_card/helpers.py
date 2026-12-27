@@ -54,8 +54,17 @@ def fallback_icon_for_type(entity_type: str, *, is_pack: bool = False) -> UiIcon
 
 
 def group_label_color(entity_type: str) -> str:
-    """Returns the accent hex color for a pack-drawer group heading."""
-    return GROUP_COLORS.get(entity_type, "#cba6f7")
+    """Returns the theme-appropriate accent hex color for a pack-drawer heading."""
+    p: ThemePalette = get_active_palette()
+    match entity_type:
+        case EntityType.ENTITY:
+            return p.group_entity
+        case EntityType.ITEM:
+            return p.group_item
+        case EntityType.STRUCTURE:
+            return p.group_structure
+        case _:
+            return p.group_other
 
 
 def summarize_submods(previews: list[PackSubModPreview]) -> str:
@@ -97,13 +106,14 @@ def get_verifier_name(mod_item: CommunityModItem) -> str:
 
 def build_verification_badge(mod_item: CommunityModItem) -> IconLabel:
     """Builds the cloud review status badge (`Verified` / `Pending` / `Rejected`)."""
+    p: ThemePalette = get_active_palette()
     match mod_item.verification_status:
         case VerificationStatus.APPROVED:
             badge = IconLabel(
                 "Verified",
                 icon_name=UiIcon.CHECK,
                 icon_size=11,
-                icon_color="#10b981",
+                icon_color_token="success_icon",
                 spacing=4,
             )
             badge.setObjectName("BadgeSuccess")
@@ -121,7 +131,7 @@ def build_verification_badge(mod_item: CommunityModItem) -> IconLabel:
                 "Rejected",
                 icon_name=UiIcon.CROSS,
                 icon_size=11,
-                icon_color="#fbbf24",
+                icon_color_token="warning_icon",
                 spacing=4,
             )
             badge.setObjectName("BadgeWarning")
@@ -134,7 +144,8 @@ def build_verification_badge(mod_item: CommunityModItem) -> IconLabel:
                 "Pending",
                 icon_name=UiIcon.PENDING,
                 icon_size=11,
-                icon_color="#38bdf8",
+                icon_color=p.info_icon,
+                icon_color_token="info_icon",
                 spacing=4,
             )
             badge.setObjectName("BadgeInfo")
@@ -149,7 +160,7 @@ def build_install_status_badge(mod_item: CommunityModItem) -> IconLabel:
             f"Update Available (v{mod_item.version})",
             icon_name=UiIcon.UPDATE,
             icon_size=11,
-            icon_color="#38bdf8",
+            icon_color_token="info_icon",
             spacing=4,
         )
         badge.setToolTip(
@@ -163,7 +174,7 @@ def build_install_status_badge(mod_item: CommunityModItem) -> IconLabel:
         f"Installed (v{ver_display})",
         icon_name=UiIcon.CHECK,
         icon_size=11,
-        icon_color="#10b981",
+        icon_color_token="success_icon",
         spacing=4,
     )
     badge.setObjectName("BadgeSuccess")
@@ -201,7 +212,7 @@ def create_thumbnail_label(
     fallback_icon: UiIcon = fallback_icon_for_type(
         str(mod_item.entity_type).lower(), is_pack=mod_item.is_pack
     )
-    thumb.setPixmap(render_glyph_pixmap(fallback_icon, size=26, color="#89b4fa"))
+    thumb.setPixmap(render_glyph_pixmap(fallback_icon, size=26, color=p.accent))
 
     icon_url: str = (
         (mod_item.icon_url or "").strip()

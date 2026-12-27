@@ -183,10 +183,15 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         missing_top = QHBoxLayout()
         missing_top.setSpacing(8)
         self.missing_lbl = IconLabel(
-            "", icon_name=UiIcon.WARNING, icon_size=14, icon_color="#fbbf24"
+            "",
+            icon_name=UiIcon.WARNING,
+            icon_size=14,
+            icon_color_token="warning_icon",
         )
         self.missing_lbl.setWordWrap(True)
-        self.missing_lbl.set_text_style("color: #fbbf24;")
+        self.missing_lbl.set_text_style(
+            f"color: {get_active_palette().badge_warning_text};"
+        )
         missing_top.addWidget(self.missing_lbl, stretch=1)
 
         self.install_missing_btn = QPushButton("Install Missing from Browser")
@@ -259,6 +264,12 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         layout.addLayout(mgmt_row)
 
         return page
+
+    def refresh_theme(self) -> None:
+        """Re-applies warning label styling and re-tints collection list icons."""
+        p: ThemePalette = get_active_palette()
+        self.missing_lbl.set_text_style(f"color: {p.badge_warning_text};")
+        self._refresh_collections()
 
     def _refresh_collections(self, *, select_id: Optional[str] = None) -> None:
         target_id: Optional[str] = select_id or self._current_collection_id()
@@ -385,6 +396,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         }
         has_catalog: bool = bool(catalog_by_id)
 
+        p: ThemePalette = get_active_palette()
         self.detail_items_list.clear()
         for entry in report.items:
             kind_lbl: str = "[Pack]" if entry.is_pack else "[Mod]"
@@ -397,9 +409,9 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
                     )
                     item = QListWidgetItem(text)
                     item.setIcon(
-                        get_themed_icon(UiIcon.DOWNLOAD, size=14, color="#89b4fa")
+                        get_themed_icon(UiIcon.DOWNLOAD, size=14, color=p.link_btn_text)
                     )
-                    item.setForeground(QColor("#89b4fa"))
+                    item.setForeground(QColor(p.link_btn_text))
                 elif has_catalog:
                     text = (
                         f"{kind_lbl} {entry.item_id}  —  "
@@ -407,29 +419,35 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
                     )
                     item = QListWidgetItem(text)
                     item.setIcon(
-                        get_themed_icon(UiIcon.WARNING, size=14, color="#f87171")
+                        get_themed_icon(UiIcon.WARNING, size=14, color=p.danger_icon)
                     )
-                    item.setForeground(QColor("#f87171"))
+                    item.setForeground(QColor(p.danger_icon))
                 else:
                     text = f"{kind_lbl} {entry.item_id}  —  Missing"
                     item = QListWidgetItem(text)
                     item.setIcon(
-                        get_themed_icon(UiIcon.WARNING, size=14, color="#fbbf24")
+                        get_themed_icon(UiIcon.WARNING, size=14, color=p.warning_icon)
                     )
-                    item.setForeground(QColor("#fbbf24"))
+                    item.setForeground(QColor(p.warning_icon))
             elif entry.missing_dependency_error:
                 text = f"{kind_lbl} {entry.display_name}  —  Missing Dep"
                 item = QListWidgetItem(text)
-                item.setIcon(get_themed_icon(UiIcon.WARNING, size=14, color="#f87171"))
+                item.setIcon(
+                    get_themed_icon(UiIcon.WARNING, size=14, color=p.danger_icon)
+                )
                 item.setToolTip(entry.missing_dependency_error)
             elif entry.enabled:
                 text = f"{kind_lbl} {entry.display_name}  —  Enabled"
                 item = QListWidgetItem(text)
-                item.setIcon(get_themed_icon(UiIcon.CHECK, size=14, color="#22c55e"))
+                item.setIcon(
+                    get_themed_icon(UiIcon.CHECK, size=14, color=p.success_icon)
+                )
             else:
                 text = f"{kind_lbl} {entry.display_name}  —  Disabled"
                 item = QListWidgetItem(text)
-                item.setIcon(get_themed_icon(UiIcon.PENDING, size=14, color="#9ca3af"))
+                item.setIcon(
+                    get_themed_icon(UiIcon.PENDING, size=14, color=p.helper_text)
+                )
             self.detail_items_list.addItem(item)
 
         self.activate_btn.setEnabled(report.installed_count > 0)

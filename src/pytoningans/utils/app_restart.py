@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QDialog
+from shiboken6 import isValid
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QCoreApplication
@@ -35,6 +36,35 @@ def build_relaunch_command() -> tuple[str, list[str]]:
     return sys.executable, ["-m", "pytoningans"]
 
 
+def _close_all_top_level_widgets(app: QApplication) -> None:
+    """Closes cached windows and dialogs cleanly so quit/restart never stalls."""
+    for widget in list(app.topLevelWidgets()):
+        if not isValid(widget):
+            continue
+        force_close_fn = getattr(widget, "force_close", None)
+        if callable(force_close_fn):
+            force_close_fn()
+            continue
+        if isinstance(widget, QDialog) and widget.isVisible():
+            widget.reject()
+        elif widget.isVisible():
+            widget.hide()
+
+
+def request_application_quit() -> bool:
+    """
+    Closes all cached/modal top-level windows (bypassing hide-on-close handlers)
+    and exits the Qt event loop on the first request.
+    """
+    app: Optional[QCoreApplication] = QApplication.instance()
+    if app is None:
+        return False
+    if isinstance(app, QApplication):
+        _close_all_top_level_widgets(app)
+    QTimer.singleShot(0, app.quit)
+    return True
+
+
 def restart_application() -> bool:
     """
     Requests a clean exit with `RESTART_EXIT_CODE` so `main()` can finish
@@ -44,11 +74,7 @@ def restart_application() -> bool:
     if app is None:
         return False
     if isinstance(app, QApplication):
-        for widget in list(app.topLevelWidgets()):
-            if isinstance(widget, QDialog) and widget.isVisible():
-                widget.reject()
-            elif widget.isVisible():
-                widget.hide()
+        _close_all_top_level_widgets(app)
     QTimer.singleShot(0, lambda: app.exit(RESTART_EXIT_CODE))
     return True
 

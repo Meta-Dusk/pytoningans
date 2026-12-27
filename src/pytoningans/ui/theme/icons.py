@@ -163,14 +163,21 @@ def get_star_bar_icon(
     total: int = 5,
     *,
     size: int = 12,
-    color: str = "#f9e2af",
+    color: Optional[str] = None,
 ) -> QIcon:
     """Returns a cached QIcon displaying `filled` out of `total` crisp stars."""
-    cache_key: tuple[str, int, str] = (f"__star_bar_{filled}_{total}", size, color)
+    from .loader import get_active_palette
+
+    resolved_color: str = color or get_active_palette().star_color
+    cache_key: tuple[str, int, str] = (
+        f"__star_bar_{filled}_{total}",
+        size,
+        resolved_color,
+    )
     cached: Optional[QIcon] = _themed_icon_cache.get(cache_key)
     if cached is not None:
         return cached
-    icon = QIcon(render_star_bar_pixmap(filled, total, size=size, color=color))
+    icon = QIcon(render_star_bar_pixmap(filled, total, size=size, color=resolved_color))
     _themed_icon_cache[cache_key] = icon
     return icon
 
@@ -198,10 +205,36 @@ def apply_button_icon(
     *,
     size: int = 14,
     color: Optional[str] = None,
+    color_token: Optional[str] = None,
 ) -> None:
-    """Sets a button's icon and icon size from the themed icon registry."""
-    btn.setIcon(get_themed_icon(name, size=size, color=color))
+    """Sets a button's icon and stores its spec for live theme re-tinting."""
+    resolved_color: Optional[str] = color
+    if color_token:
+        from .loader import get_active_palette
+
+        token_val = getattr(get_active_palette(), color_token, None)
+        if isinstance(token_val, str) and token_val:
+            resolved_color = token_val
+    btn.setProperty("_themed_icon_spec", (name, size, color, color_token))
+    btn.setIcon(get_themed_icon(name, size=size, color=resolved_color))
     btn.setIconSize(QSize(size, size))
+
+
+def refresh_button_icon(btn: QAbstractButton) -> None:
+    """Re-renders a button's themed icon using the currently active palette."""
+    spec = btn.property("_themed_icon_spec")
+    if not isinstance(spec, (tuple, list)) or len(spec) != 4:
+        return
+    name, size, color, color_token = spec
+    resolved_color: Optional[str] = color if isinstance(color, str) else None
+    if isinstance(color_token, str) and color_token:
+        from .loader import get_active_palette
+
+        token_val = getattr(get_active_palette(), color_token, None)
+        if isinstance(token_val, str) and token_val:
+            resolved_color = token_val
+    btn.setIcon(get_themed_icon(str(name), size=int(size), color=resolved_color))
+    btn.setIconSize(QSize(int(size), int(size)))
 
 
 def get_main_icon() -> QIcon:

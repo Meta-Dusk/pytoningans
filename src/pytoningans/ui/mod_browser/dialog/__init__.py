@@ -191,5 +191,22 @@ class ModBrowserDialog(
         self.grip = CustomSizeGrip(self)
         self.grip.setFixedSize(16, 16)
 
+    def refresh_theme(self) -> None:
+        """Re-applies themed colors and rebuilds rendered cards on theme switch."""
+        from ...theme import get_active_palette
+
+        p = get_active_palette()
+        self.loading_status_lbl.setStyleSheet(
+            f"font-size: 11px; color: {p.link_btn_text}; font-style: italic;"
+        )
+        self.empty_label.setStyleSheet(
+            f"color: {p.helper_text}; font-size: 13px; "
+            "font-style: italic; margin-top: 40px;"
+        )
+        self._update_status_indicator()
+        self._update_auth_ui(self.auth.current_user)
+        if self._cards or self.isVisible():
+            self._apply_filters()
+
 
 __all__ = ["ModBrowserDialog"]

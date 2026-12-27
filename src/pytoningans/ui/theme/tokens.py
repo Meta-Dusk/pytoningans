@@ -165,6 +165,28 @@ class ThemePalette:
     badge_item_bg: str
     badge_entity_bg: str
 
+    # Scrollbars
+    scrollbar_track: str
+    scrollbar_handle: str
+    scrollbar_handle_hover: str
+    scrollbar_handle_pressed: str
+
+    # Semantic UI & Icon Accents (high contrast on both dark and light surfaces)
+    star_color: str
+    dev_accent: str
+    dev_bg: str
+    dev_hover_bg: str
+    verified_accent: str
+    verified_bg: str
+    group_entity: str
+    group_item: str
+    group_structure: str
+    group_other: str
+    warning_icon: str
+    danger_icon: str
+    success_icon: str
+    info_icon: str
+
 
 LIGHT_PALETTE = ThemePalette(
     # General / Base
@@ -324,6 +346,28 @@ LIGHT_PALETTE = ThemePalette(
     badge_structure_bg="#7c3aed",
     badge_item_bg="#d97706",
     badge_entity_bg="#2563eb",
+
+    # Scrollbars
+    scrollbar_track="#eceef2",
+    scrollbar_handle="#b4b9c2",
+    scrollbar_handle_hover="#8b929e",
+    scrollbar_handle_pressed="#6c7380",
+
+    # Semantic UI & Icon Accents
+    star_color="#b45309",
+    dev_accent="#7c3aed",
+    dev_bg="rgba(124, 58, 237, 0.14)",
+    dev_hover_bg="rgba(124, 58, 237, 0.24)",
+    verified_accent="#0e7490",
+    verified_bg="rgba(14, 116, 144, 0.14)",
+    group_entity="#15803d",
+    group_item="#b45309",
+    group_structure="#0369a1",
+    group_other="#7c3aed",
+    warning_icon="#b45309",
+    danger_icon="#c62828",
+    success_icon="#047857",
+    info_icon="#0369a1",
 )
 
 
@@ -485,5 +529,27 @@ DARK_PALETTE = ThemePalette(
     badge_structure_bg="#7c3aed",
     badge_item_bg="#d97706",
     badge_entity_bg="#2563eb",
+
+    # Scrollbars
+    scrollbar_track="#1a1a22",
+    scrollbar_handle="#4b4e63",
+    scrollbar_handle_hover="#636782",
+    scrollbar_handle_pressed="#7a7f9e",
+
+    # Semantic UI & Icon Accents
+    star_color="#f9e2af",
+    dev_accent="#cba6f7",
+    dev_bg="rgba(203, 166, 247, 0.22)",
+    dev_hover_bg="rgba(203, 166, 247, 0.35)",
+    verified_accent="#89dceb",
+    verified_bg="rgba(137, 220, 235, 0.20)",
+    group_entity="#a6e3a1",
+    group_item="#f9e2af",
+    group_structure="#89dceb",
+    group_other="#cba6f7",
+    warning_icon="#fbbf24",
+    danger_icon="#f87171",
+    success_icon="#10b981",
+    info_icon="#38bdf8",
 )
 

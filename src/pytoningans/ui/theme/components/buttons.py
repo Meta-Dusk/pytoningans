@@ -219,9 +219,9 @@ QPushButton#TitleBarCloseBtn:disabled {{
 }}
 
 QPushButton#AuthBtnDev {{
-    background-color: rgba(203, 166, 247, 0.2);
-    color: #cba6f7;
-    border: 1px solid #cba6f7;
+    background-color: {p.dev_bg};
+    color: {p.dev_accent};
+    border: 1px solid {p.dev_accent};
     border-radius: 4px;
     padding: 4px 10px;
     font-size: 11px;
@@ -229,7 +229,7 @@ QPushButton#AuthBtnDev {{
 }}
 
 QPushButton#AuthBtnDev:hover {{
-    background-color: rgba(203, 166, 247, 0.35);
+    background-color: {p.dev_hover_bg};
 }}
 
 QPushButton#AuthBtnDev:disabled {{
