@@ -242,10 +242,13 @@ class CommunityCollectionsTab(QWidget):
         self.detail_stats_lbl.setStyleSheet("font-size: 11px;")
         card_layout.addWidget(self.detail_stats_lbl)
 
-        self.detail_tags_layout = QHBoxLayout()
+        self.detail_tags_widget = QWidget(card)
+        self.detail_tags_widget.setStyleSheet("background: transparent; border: none;")
+        self.detail_tags_layout = QHBoxLayout(self.detail_tags_widget)
         self.detail_tags_layout.setContentsMargins(0, 0, 0, 0)
         self.detail_tags_layout.setSpacing(5)
-        card_layout.addLayout(self.detail_tags_layout)
+        self.detail_tags_widget.hide()
+        card_layout.addWidget(self.detail_tags_widget)
 
         self.detail_desc_lbl = QLabel("")
         self.detail_desc_lbl.setWordWrap(True)
@@ -425,6 +428,8 @@ class CommunityCollectionsTab(QWidget):
                 continue
             widget = child.widget()
             if widget is not None:
+                widget.hide()
+                widget.setParent(None)
                 widget.deleteLater()
 
     def _can_unpublish(self, col: CommunityCollectionItem) -> bool:
@@ -482,16 +487,20 @@ class CommunityCollectionsTab(QWidget):
         self.detail_stats_lbl.setText(" • ".join(stats_parts))
 
         self._clear_tag_chips()
-        for tag in col.tags[:6]:
-            chip = QLabel(f"#{tag}")
-            chip.setStyleSheet(
-                f"background-color: {p.action_row_bg}; color: {p.helper_text}; "
-                f"border: 1px solid {p.action_row_border}; border-radius: 4px; "
-                "padding: 1px 6px; font-size: 10px;"
-            )
-            chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
-            self.detail_tags_layout.addWidget(chip)
-        self.detail_tags_layout.addStretch()
+        if col.tags:
+            for tag in col.tags[:6]:
+                chip = QLabel(f"#{tag}", self.detail_tags_widget)
+                chip.setStyleSheet(
+                    f"background-color: {p.action_row_bg}; color: {p.helper_text}; "
+                    f"border: 1px solid {p.action_row_border}; border-radius: 4px; "
+                    "padding: 1px 6px; font-size: 10px;"
+                )
+                chip.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+                self.detail_tags_layout.addWidget(chip)
+            self.detail_tags_layout.addStretch()
+            self.detail_tags_widget.show()
+        else:
+            self.detail_tags_widget.hide()
 
         if col.description:
             self.detail_desc_lbl.setText(col.description)
