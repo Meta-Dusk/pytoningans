@@ -5,6 +5,7 @@ Interactive modal dialog allowing users to score mods on a 1-10 scale.
 """
 from __future__ import annotations
 
+import html
 from typing import Optional, TYPE_CHECKING
 
 from PySide6.QtCore import QSize, Qt
@@ -12,7 +13,7 @@ from PySide6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QLabel, QSlider, QPushButton, QWidget
 )
 
-from ...theme import get_star_bar_icon
+from ...theme import get_star_bar_icon, get_active_palette
 from ...title_bar import CustomTitleBar
 from pytoningans.utils import get_main_icon
 
@@ -62,23 +63,25 @@ class RatingDialog(QDialog):
         layout.setContentsMargins(16, 16, 16, 16); layout.setSpacing(12)
 
         prompt_lbl = QLabel(
-            f"How would you rate <b>{self.item.name}</b> by {self.item.author}?"
+            f"How would you rate <b>{html.escape(self.item.name, quote=True)}</b> "
+            f"by {html.escape(self.item.author, quote=True)}?"
         )
         prompt_lbl.setWordWrap(True)
         layout.addWidget(prompt_lbl)
 
         # Large Score Label + Star Bar
+        star_col: str = get_active_palette().star_color
         self.score_label = QLabel(RATING_DESCRIPTIONS[10][0])
         self.score_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.score_label.setStyleSheet(
-            "font-size: 15px; font-weight: bold; color: #f9e2af; margin: 6px 0 2px 0;"
+            f"font-size: 15px; font-weight: bold; color: {star_col}; margin: 6px 0 2px 0;"
         )
         layout.addWidget(self.score_label)
 
         self.stars_label = QLabel()
         self.stars_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.stars_label.setPixmap(
-            get_star_bar_icon(RATING_DESCRIPTIONS[10][1], size=16, color="#f9e2af").pixmap(QSize(88, 16))
+            get_star_bar_icon(RATING_DESCRIPTIONS[10][1], size=16, color=star_col).pixmap(QSize(88, 16))
         )
         layout.addWidget(self.stars_label)
 
@@ -108,10 +111,14 @@ class RatingDialog(QDialog):
 
     def _on_slider_changed(self, value: int) -> None:
         self.selected_rating = value
-        text, stars = RATING_DESCRIPTIONS.get(value, (f"{value} / 10.0", max(0, value // 2)))
+        text, stars = RATING_DESCRIPTIONS.get(
+            value, (f"{value} / 10.0", max(0, value // 2))
+        )
         self.score_label.setText(text)
         self.stars_label.setPixmap(
-            get_star_bar_icon(stars, size=16, color="#f9e2af").pixmap(QSize(88, 16))
+            get_star_bar_icon(
+                stars, size=16, color=get_active_palette().star_color
+            ).pixmap(QSize(88, 16))
         )
 
     def _on_submit(self) -> None:

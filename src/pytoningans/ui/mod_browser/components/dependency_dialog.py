@@ -6,6 +6,7 @@ users choose which interconnected mods to download alongside a target mod.
 """
 from __future__ import annotations
 
+import html
 from collections import deque
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -346,7 +347,7 @@ class DependencyInstallDialog(QDialog):
 
         p: ThemePalette = get_active_palette()
         intro = QLabel(
-            f"<b>{self.root_item.name}</b> declares interconnected mod dependencies. "
+            f"<b>{html.escape(self.root_item.name, quote=True)}</b> declares interconnected mod dependencies. "
             "Choose what to download:"
         )
         intro.setWordWrap(True)

@@ -4,8 +4,6 @@ from __future__ import annotations
 import shlex
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtWidgets import QApplication
-
 from ..mod_manager import ModManager
 from ..settings import SettingsManager
 from pytoningans.utils.paths import get_logs_directory
@@ -253,7 +251,9 @@ def build_default_command_registry(
         return f"Logs folder: {logs_dir}\nCurrent session: {current}"
 
     def _quit_handler(_args: list[str]) -> str:
-        QApplication.quit()
+        from ...utils import request_application_quit
+
+        request_application_quit()
         return "Shutting down PyToNingans..."
 
     registry.register(CommandSpec(

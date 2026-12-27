@@ -6,12 +6,17 @@ Creator profile reading, local persistence, and cloud sync via Supabase Auth RES
 from __future__ import annotations
 
 import json, uuid
-import urllib.error, urllib.request
+import urllib.error, urllib.parse, urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from pytoningans.core.roles import get_creator_name_by_id, save_cached_roles
 from pytoningans.core.settings import SettingsManager
+from pytoningans.core.validation import (
+    sanitize_github_username,
+    validate_creator_bio,
+    validate_creator_handle,
+)
 
 from .mixin import BaseAuthMixin
 from .models import is_known_developer
@@ -29,6 +34,99 @@ class AuthUserLookupMixin(BaseAuthMixin):
     Caches resolved handles in memory and locally on disk via creator_roles.
     """
     _uuid_name_cache: dict[str, str] = {}
+    _public_profile_cache: dict[str, dict[str, Any]] = {}
+
+    def fetch_public_profile(
+        self,
+        *,
+        user_id: Optional[str] = None,
+        username: Optional[str] = None,
+        fetch_remote: bool = True,
+    ) -> Optional[dict[str, Any]]:
+        """
+        Fetches a creator's public profile (`user_id`, `username`, `bio`,
+        `avatar_url`, `github_username`) from active session, cache, or
+        `public.profiles`.
+        """
+        canonical_uuid: Optional[str] = None
+        if user_id and not str(user_id).startswith("local_"):
+            try:
+                canonical_uuid = str(uuid.UUID(str(user_id).strip()))
+            except (ValueError, AttributeError, TypeError):
+                canonical_uuid = None
+
+        clean_name: str = (username or "").strip()
+
+        # 1. Active session (always shows latest local bio even offline)
+        user: Optional[UserProfile] = self._current_user()
+        if user is not None:
+            is_self_id: bool = bool(canonical_uuid and user.id == canonical_uuid)
+            is_self_name: bool = bool(
+                clean_name and user.username.lower() == clean_name.lower()
+            )
+            if is_self_id or (not canonical_uuid and is_self_name):
+                profile: dict[str, Any] = {
+                    "user_id": user.id,
+                    "username": user.username,
+                    "bio": user.bio or "",
+                    "avatar_url": user.custom_avatar_path or user.avatar_url,
+                    "github_username": sanitize_github_username(user.github_username),
+                }
+                return profile
+
+        cache_key: Optional[str] = (
+            f"id:{canonical_uuid}"
+            if canonical_uuid
+            else (f"name:{clean_name.lower()}" if clean_name else None)
+        )
+        if cache_key and cache_key in self._public_profile_cache:
+            return self._public_profile_cache[cache_key]
+
+        if not fetch_remote:
+            return None
+
+        manager: Optional[AuthManager] = self._auth_manager()
+        if manager is None or not manager.is_cloud_configured:
+            return None
+
+        config: AuthConfig = manager._store._config
+        headers: dict[str, str] = config.build_headers()
+        cols: str = "user_id,username,bio,avatar_url,github_username"
+        query_paths: list[str] = []
+        if canonical_uuid:
+            query_paths.append(
+                f"/rest/v1/profiles?user_id=eq.{canonical_uuid}&select={cols}&limit=1"
+            )
+        if clean_name:
+            encoded: str = urllib.parse.quote(clean_name, safe="")
+            query_paths.append(
+                f"/rest/v1/profiles?username=eq.{encoded}&select={cols}&limit=1"
+            )
+
+        for path in query_paths:
+            endpoint: str = config.auth_endpoint(path)
+            req = urllib.request.Request(endpoint, headers=headers, method="GET")
+            try:
+                with urllib.request.urlopen(req, timeout=5) as resp:
+                    data: Any = json.loads(resp.read().decode("utf-8"))
+                if isinstance(data, list) and data and isinstance(data[0], dict):
+                    row: dict[str, Any] = data[0]
+                    if row.get("github_username"):
+                        row["github_username"] = sanitize_github_username(
+                            str(row["github_username"])
+                        )
+                    if cache_key:
+                        self._public_profile_cache[cache_key] = row
+                    if row.get("user_id"):
+                        self._public_profile_cache[f"id:{row['user_id']}"] = row
+                    if row.get("username"):
+                        self._public_profile_cache[
+                            f"name:{str(row['username']).lower()}"
+                        ] = row
+                    return row
+            except Exception:
+                continue
+        return None
 
     def get_user_name_by_uuid(
         self,
@@ -217,22 +315,35 @@ class AuthProfileMixin(AuthUserLookupMixin):
         Persists locally in session and AppSettings, and syncs to Supabase Cloud if authenticated.
         """
         clean_name: str = new_username.strip().replace(" ", "_")
-        if not clean_name:
-            return False, "Creator name cannot be empty."
+        clean_bio: str = bio.strip()
+        ok_handle, handle_err = validate_creator_handle(clean_name)
+        if not ok_handle:
+            return False, handle_err
+        ok_bio, bio_err = validate_creator_bio(clean_bio)
+        if not ok_bio:
+            return False, bio_err
 
-        self._persist_profile_to_settings(clean_name, bio, custom_avatar_path)
+        self._persist_profile_to_settings(clean_name, clean_bio, custom_avatar_path)
         manager: Optional[AuthManager] = self._auth_manager()
         current_sesh: Optional[AuthSession] = manager._store.current_session
 
         if current_sesh is not None:
-            self._apply_profile_to_session(clean_name, bio, avatar_url, custom_avatar_path)
+            self._apply_profile_to_session(
+                clean_name, clean_bio, avatar_url, custom_avatar_path
+            )
         else:
             manager.sign_in_locally(clean_name)
+            current_sesh = manager._store.current_session
             if current_sesh is not None:
-                current_sesh.user.bio = bio.strip()
+                current_sesh.user.bio = clean_bio
                 if custom_avatar_path is not None:
                     current_sesh.user.custom_avatar_path = custom_avatar_path.strip()
                 manager._store.save()
+
+        # Invalidate cached public profile for this user
+        if current_sesh is not None and current_sesh.user.id:
+            self._public_profile_cache.pop(f"id:{current_sesh.user.id}", None)
+        self._public_profile_cache.pop(f"name:{clean_name.lower()}", None)
 
         if (
             manager.is_authenticated and
@@ -241,7 +352,7 @@ class AuthProfileMixin(AuthUserLookupMixin):
             current_sesh.access_token != "mock_local_token"
         ):
             try:
-                self._sync_profile_to_cloud(clean_name, bio.strip())
+                self._sync_profile_to_cloud(clean_name, clean_bio)
             except Exception as e:
                 print(f"Notice: Cloud profile sync warning: {e}")
 
@@ -300,7 +411,7 @@ class AuthProfileMixin(AuthUserLookupMixin):
             user.badges.insert(0, "Developer")
 
     def _sync_profile_to_cloud(self, username: str, bio: str) -> None:
-        """Synchronizes username and bio to Supabase user_metadata via the Auth REST API."""
+        """Synchronizes profile to Supabase Auth user_metadata and `public.profiles`."""
         manager: Optional[AuthManager] = self._auth_manager()
         store: AuthSessionStore = manager._store
         sesh: Optional[AuthSession] = store.current_session
@@ -313,7 +424,7 @@ class AuthProfileMixin(AuthUserLookupMixin):
             {
                 "data": {
                     "username": username,
-                    "bio": bio
+                    "bio": bio,
                 }
             }
         ).encode("utf-8")
@@ -332,5 +443,48 @@ class AuthProfileMixin(AuthUserLookupMixin):
                 )
                 with urllib.request.urlopen(retry_req, timeout=8) as _:
                     pass
-                return
-            raise
+            else:
+                raise
+
+        # Best-effort upsert into public.profiles so other users can view bios
+        user: UserProfile = sesh.user
+        if not user.id or user.id.startswith("local_"):
+            return
+        prof_endpoint: str = store._config.auth_endpoint("/rest/v1/profiles")
+        prof_headers: dict[str, str] = store._config.build_headers(
+            auth_token=sesh.access_token
+        )
+        prof_headers["Prefer"] = "resolution=merge-duplicates"
+        prof_payload: bytes = json.dumps(
+            {
+                "user_id": user.id,
+                "username": username,
+                "bio": bio,
+                "avatar_url": user.avatar_url,
+                "github_username": sanitize_github_username(user.github_username),
+            }
+        ).encode("utf-8")
+        prof_req = urllib.request.Request(
+            prof_endpoint, data=prof_payload, headers=prof_headers, method="POST"
+        )
+        try:
+            with urllib.request.urlopen(prof_req, timeout=8):
+                pass
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403) and store.refresh():
+                prof_headers["Authorization"] = f"Bearer {sesh.access_token}"
+                retry_prof = urllib.request.Request(
+                    prof_endpoint,
+                    data=prof_payload,
+                    headers=prof_headers,
+                    method="POST",
+                )
+                try:
+                    with urllib.request.urlopen(retry_prof, timeout=8):
+                        pass
+                except Exception as exc:
+                    print(f"Notice: public.profiles sync warning: {exc}")
+            else:
+                print(f"Notice: public.profiles sync warning: HTTP {error.code}")
+        except Exception as exc:
+            print(f"Notice: public.profiles sync warning: {exc}")

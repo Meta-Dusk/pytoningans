@@ -3,11 +3,12 @@ from __future__ import annotations
 from typing import Optional
 
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QPushButton, QApplication, QLabel, QFrame, QHBoxLayout,
+    QWidget, QVBoxLayout, QPushButton, QLabel, QFrame, QHBoxLayout,
     QGridLayout,
 )
 from PySide6.QtCore import Signal
 
+from ...utils import request_application_quit
 from ..theme import apply_theme
 from ...core.settings import SettingsManager
 
@@ -91,7 +92,7 @@ class SystemControlsPanel(QWidget):
         self.shutdown_btn = QPushButton("Shutdown")
         self.shutdown_btn.setObjectName("DangerBtn")
         self.shutdown_btn.setToolTip("Completely quit PyToNingans")
-        self.shutdown_btn.clicked.connect(QApplication.quit)
+        self.shutdown_btn.clicked.connect(request_application_quit)
 
         sys_layout.addWidget(self.theme_btn, stretch=1)
         sys_layout.addWidget(self.shutdown_btn, stretch=1)

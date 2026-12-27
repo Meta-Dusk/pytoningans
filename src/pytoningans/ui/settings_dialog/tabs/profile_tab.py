@@ -1,6 +1,7 @@
 """Creator Profile & Cloud Accounts tab for SettingsDialog."""
 from __future__ import annotations
 
+import html
 import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
@@ -26,6 +27,13 @@ from PySide6.QtWidgets import (
 from ...mod_browser.auth import AuthManager
 from ...mod_browser.components.auth_dialog import AuthDialog
 from ...theme import IconLabel, UiIcon, apply_button_icon, get_active_palette
+from pytoningans.core.validation import (
+    MAX_CREATOR_BIO_LEN,
+    MAX_CREATOR_HANDLE_LEN,
+    sanitize_github_username,
+    validate_creator_bio,
+    validate_creator_handle,
+)
 from pytoningans.utils import (
     AvatarLabel,
     get_avatar_cache_dir,
@@ -39,6 +47,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QAction
     from pytoningans.core.settings import AppSettings
     from ...mod_browser.auth import UserProfile
+    from ...theme.tokens import ThemePalette
 
 
 class ProfileTab(BaseSettingsTab):
@@ -215,12 +224,25 @@ class ProfileTab(BaseSettingsTab):
         name_form = QFormLayout()
         name_form.setSpacing(8)
         self.creator_name_input = QLineEdit()
+        self.creator_name_input.setMaxLength(MAX_CREATOR_HANDLE_LEN)
         self.creator_name_input.setPlaceholderText("e.g. MetaDusk, RetroGamer...")
         name_form.addRow("Creator Handle:", self.creator_name_input)
 
+        bio_col = QVBoxLayout()
+        bio_col.setContentsMargins(0, 0, 0, 0)
+        bio_col.setSpacing(2)
         self.creator_bio_input = QLineEdit()
+        self.creator_bio_input.setMaxLength(MAX_CREATOR_BIO_LEN)
         self.creator_bio_input.setPlaceholderText("e.g. Pixel artist and idler sandbox modder")
-        name_form.addRow("Bio / Tagline:", self.creator_bio_input)
+        self.creator_bio_input.textChanged.connect(self._update_bio_counter)
+        bio_col.addWidget(self.creator_bio_input)
+
+        self.bio_counter_lbl = QLabel(f"0 / {MAX_CREATOR_BIO_LEN}")
+        self.bio_counter_lbl.setStyleSheet(
+            f"font-size: 10px; color: {p.helper_text};"
+        )
+        bio_col.addWidget(self.bio_counter_lbl)
+        name_form.addRow("Bio / Tagline:", bio_col)
 
         profile_layout.addLayout(name_form)
 
@@ -239,17 +261,43 @@ class ProfileTab(BaseSettingsTab):
             "(?) Tip: Setting your creator handle here ensures you won't need to retype it "
             "each time you create a mod, modpack, or release update."
         )
-        tip_lbl.setStyleSheet("color: #89b4fa; font-size: 11px; font-style: italic;")
+        self._tip_lbl = tip_lbl
+        tip_lbl.setStyleSheet(
+            f"color: {get_active_palette().link_btn_text}; "
+            "font-size: 11px; font-style: italic;"
+        )
         tip_lbl.setWordWrap(True)
         profile_layout.addWidget(tip_lbl)
 
         profile_layout.addStretch()
+
+    def _update_bio_counter(self, text: str) -> None:
+        length: int = len(text)
+        p: ThemePalette = get_active_palette()
+        self.bio_counter_lbl.setText(f"{length} / {MAX_CREATOR_BIO_LEN}")
+        if length >= MAX_CREATOR_BIO_LEN:
+            color = p.danger_icon
+        elif length >= int(MAX_CREATOR_BIO_LEN * 0.85):
+            color = p.warning_icon
+        else:
+            color = p.helper_text
+        self.bio_counter_lbl.setStyleSheet(f"font-size: 10px; color: {color};")
+
+    def refresh_theme(self) -> None:
+        """Re-applies themed colors to creator profile badges and tips."""
+        self._tip_lbl.setStyleSheet(
+            f"color: {get_active_palette().link_btn_text}; "
+            "font-size: 11px; font-style: italic;"
+        )
+        self._update_bio_counter(self.creator_bio_input.text())
+        self.update_profile_status_ui()
 
     def load_values(self, settings: AppSettings) -> None:
         self._is_loading = True
         auth: AuthManager = AuthManager.get()
         self.creator_name_input.setText(auth.get_creator_name())
         self.creator_bio_input.setText(auth.get_creator_bio())
+        self._update_bio_counter(self.creator_bio_input.text())
         self.update_profile_status_ui()
         self._is_loading = False
 
@@ -278,28 +326,33 @@ class ProfileTab(BaseSettingsTab):
             w: Optional[QWidget] = item.widget()
             if w is None:
                 continue
+            w.hide()
+            w.setParent(None)
             w.deleteLater()
 
         self.profile_name_title.setText(f"Creator: {name}")
 
         badges: list[str] = user.badges if user is not None else []
         is_dev: bool = user.is_developer if user is not None else False
+        p: ThemePalette = get_active_palette()
 
         if is_dev:
-            self.avatar_lbl.set_border_color("#cba6f7")
+            self.avatar_lbl.set_border_color(p.dev_accent)
             dev_badge = IconLabel(
-                "Developer", icon_name=UiIcon.STAR, icon_size=10, icon_color="#cba6f7", spacing=4
+                "Developer",
+                icon_name=UiIcon.STAR,
+                icon_size=10,
+                icon_color_token="dev_accent",
+                spacing=4,
             )
             dev_badge.setToolTip("Recognized PyToNingans Core Developer and Maintainer")
-            dev_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(203, 166, 247, 0.25);
-                    border: 1px solid #cba6f7;
-                    border-radius: 4px;
-                    padding: 2px 6px;
-                }
-            """)
-            dev_badge.set_text_style("color: #cba6f7; font-size: 10px; font-weight: bold;")
+            dev_badge.setStyleSheet(
+                f"IconLabel {{ background-color: {p.dev_bg}; "
+                f"border: 1px solid {p.dev_accent}; border-radius: 4px; padding: 2px 6px; }}"
+            )
+            dev_badge.set_text_style(
+                f"color: {p.dev_accent}; font-size: 10px; font-weight: bold;"
+            )
             self.badges_layout.addWidget(dev_badge)
 
         if "Verified Creator" in badges:
@@ -307,38 +360,31 @@ class ProfileTab(BaseSettingsTab):
                 "Verified Creator",
                 icon_name=UiIcon.CHECK,
                 icon_size=10,
-                icon_color="#89dceb",
+                icon_color_token="verified_accent",
                 spacing=4,
             )
             verified_badge.setToolTip("Authenticated community mod creator via OAuth")
-            verified_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(137, 220, 235, 0.2);
-                    border: 1px solid #89dceb;
-                    border-radius: 4px;
-                    padding: 2px 6px;
-                }
-            """)
-            verified_badge.set_text_style("color: #89dceb; font-size: 10px; font-weight: bold;")
+            verified_badge.setStyleSheet(
+                f"IconLabel {{ background-color: {p.verified_bg}; "
+                f"border: 1px solid {p.verified_accent}; border-radius: 4px; padding: 2px 6px; }}"
+            )
+            verified_badge.set_text_style(
+                f"color: {p.verified_accent}; font-size: 10px; font-weight: bold;"
+            )
             self.badges_layout.addWidget(verified_badge)
         elif "Offline Creator" in badges or not auth.is_authenticated:
-            self.avatar_lbl.set_border_color("#89b4fa")
-            p = get_active_palette()
+            self.avatar_lbl.set_border_color(p.accent)
             off_badge = IconLabel(
                 "Offline Creator",
                 icon_name=UiIcon.DOT,
                 icon_size=9,
-                icon_color=p.helper_text,
+                icon_color_token="helper_text",
                 spacing=4,
             )
-            off_badge.setStyleSheet("""
-                IconLabel {
-                    background-color: rgba(108, 112, 134, 0.2);
-                    border: 1px solid #6c7086;
-                    border-radius: 4px;
-                    padding: 2px 6px;
-                }
-            """)
+            off_badge.setStyleSheet(
+                f"IconLabel {{ background-color: {p.action_row_bg}; "
+                f"border: 1px solid {p.input_border}; border-radius: 4px; padding: 2px 6px; }}"
+            )
             off_badge.set_text_style(f"color: {p.helper_text}; font-size: 10px;")
             self.badges_layout.addWidget(off_badge)
         self.badges_layout.addStretch()
@@ -353,16 +399,22 @@ class ProfileTab(BaseSettingsTab):
             self.profile_account_status.setText(
                 f"Cloud Account: {user.email} (via {user.display_provider})"
             )
-            self.profile_account_status.setStyleSheet("font-size: 11px; color: #a6e3a1;")
+            self.profile_account_status.setStyleSheet(
+                f"font-size: 11px; color: {p.success_icon};"
+            )
             self.auth_action_btn.setText("Account Options")
         elif auth.is_authenticated and user is not None:
-            self.profile_account_status.setText(f"Offline Profile: {user.username} (Local)")
-            self.profile_account_status.setStyleSheet("font-size: 11px; color: #cba6f7;")
+            self.profile_account_status.setText(
+                f"Offline Profile: {user.username} (Local)"
+            )
+            self.profile_account_status.setStyleSheet(
+                f"font-size: 11px; color: {p.dev_accent};"
+            )
             self.auth_action_btn.setText("Connect Cloud")
         else:
             self.profile_account_status.setText("Offline Local Profile (No Cloud Sync)")
             self.profile_account_status.setStyleSheet(
-                f"font-size: 11px; color: {get_active_palette().helper_text};"
+                f"font-size: 11px; color: {p.helper_text};"
             )
             self.auth_action_btn.setText("Connect Cloud")
 
@@ -378,20 +430,24 @@ class ProfileTab(BaseSettingsTab):
             bool(gh_user)
         )
         if has_github:
-            gh_display: str = gh_user if gh_user is not None else "Linked"
+            safe_gh: Optional[str] = sanitize_github_username(gh_user)
+            gh_display: str = html.escape(safe_gh or gh_user or "Linked", quote=True)
             self.gh_status_lbl.setText(
-                f"Connected as <b>{gh_display}</b> <span style='color: #a6e3a1;'>[Verified]</span>"
+                f"Connected as <b>{gh_display}</b> "
+                f"<span style='color: {p.success_icon};'>[Verified]</span>"
             )
             self.gh_status_lbl.setStyleSheet(
-                f"font-size: 11px; color: {get_active_palette().text_base};"
+                f"font-size: 11px; color: {p.text_base};"
             )
             self.gh_action_btn.setText("View GitHub Profile")
             apply_button_icon(self.gh_action_btn, UiIcon.EXTERNAL_LINK, size=12)
-            self.gh_action_btn.setToolTip(f"Open https://github.com/{gh_user or ''} in default browser")
-            self.gh_action_btn.setEnabled(bool(gh_user))
+            self.gh_action_btn.setToolTip(
+                f"Open https://github.com/{safe_gh or ''} in default browser"
+            )
+            self.gh_action_btn.setEnabled(bool(safe_gh))
         else:
             self.gh_status_lbl.setText("Not connected")
-            self.gh_status_lbl.setStyleSheet("font-size: 11px; color: #6c7086;")
+            self.gh_status_lbl.setStyleSheet(f"font-size: 11px; color: {p.helper_text};")
             self.gh_action_btn.setText("Connect GitHub")
             self.gh_action_btn.setIcon(QIcon())
             self.gh_action_btn.setToolTip("Sign in / link your GitHub account")
@@ -403,19 +459,28 @@ class ProfileTab(BaseSettingsTab):
             (user is not None and user.primary_provider == "google")
         )
         if has_google:
-            g_disp: str = goog_email or (user.email if user is not None else "Linked")
+            g_disp: str = html.escape(
+                goog_email or (user.email if user is not None else "Linked"),
+                quote=True,
+            )
             self.google_status_lbl.setText(
-                f"Connected ({g_disp}) <span style='color: #a6e3a1;'>[Google Verified]</span>"
+                f"Connected ({g_disp}) "
+                f"<span style='color: {p.success_icon};'>[Google Verified]</span>"
             )
             self.google_status_lbl.setStyleSheet(
-                f"font-size: 11px; color: {get_active_palette().text_base};"
+                f"font-size: 11px; color: {p.text_base};"
             )
             self.google_action_btn.setText("Connected")
-            apply_button_icon(self.google_action_btn, UiIcon.CHECK, size=12, color="#10b981")
+            apply_button_icon(
+                self.google_action_btn,
+                UiIcon.CHECK,
+                size=12,
+                color_token="success_icon",
+            )
             self.google_action_btn.setEnabled(False)
         else:
             self.google_status_lbl.setText("Not connected")
-            self.google_status_lbl.setStyleSheet("font-size: 11px; color: #6c7086;")
+            self.google_status_lbl.setStyleSheet(f"font-size: 11px; color: {p.helper_text};")
             self.google_action_btn.setText("Connect Google")
             self.google_action_btn.setIcon(QIcon())
             self.google_action_btn.setToolTip("Sign in / link your Google account")
@@ -465,7 +530,9 @@ class ProfileTab(BaseSettingsTab):
     def _on_github_action_clicked(self) -> None:
         auth: AuthManager = AuthManager.get()
         user: Optional[UserProfile] = auth.current_user
-        gh_user: Optional[str] = user.github_username if user is not None else None
+        gh_user: Optional[str] = sanitize_github_username(
+            user.github_username if user is not None else None
+        )
         if user is not None and ("github" in user.providers or gh_user is not None):
             if gh_user is not None:
                 QDesktopServices.openUrl(QUrl(f"https://github.com/{gh_user}"))
@@ -490,6 +557,14 @@ class ProfileTab(BaseSettingsTab):
         auth: AuthManager = AuthManager.get()
         new_name: str = self.creator_name_input.text().strip() or "Modder"
         bio: str = self.creator_bio_input.text().strip()
+        ok_h, msg_h = validate_creator_handle(new_name)
+        if not ok_h:
+            QMessageBox.warning(self, "Invalid Handle", msg_h)
+            return
+        ok_b, msg_b = validate_creator_bio(bio)
+        if not ok_b:
+            QMessageBox.warning(self, "Invalid Bio", msg_b)
+            return
         ok, msg = auth.update_profile(new_name, bio=bio)
         self.update_profile_status_ui()
         if ok:

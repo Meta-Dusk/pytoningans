@@ -10,6 +10,12 @@ from .avatar import (
     AvatarLabel
 )
 
+from .cache import (
+    CacheStorageStats,
+    clear_app_caches,
+    get_cache_storage_stats,
+)
+
 from .format import formatted_size
 
 from .paths import (
@@ -35,6 +41,7 @@ from .event_filters import (
 from .app_restart import (
     RESTART_EXIT_CODE,
     handle_post_exit_restart,
+    request_application_quit,
     restart_application,
 )
 from .script_launcher import (
@@ -53,6 +60,11 @@ __all__ = [
     # Avatar
     "get_avatar_cache_dir",
     "AvatarLabel",
+
+    # Cache
+    "CacheStorageStats",
+    "clear_app_caches",
+    "get_cache_storage_stats",
     
     # Format
     "formatted_size",
@@ -82,5 +94,6 @@ __all__ = [
     "resolve_vscode_executable",
     "RESTART_EXIT_CODE",
     "handle_post_exit_restart",
+    "request_application_quit",
     "restart_application",
 ]

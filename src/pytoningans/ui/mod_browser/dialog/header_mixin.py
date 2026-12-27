@@ -36,7 +36,7 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
 
         self.cloud_btn = QPushButton("Offline")
         self.cloud_btn.setObjectName("CloudPillOffline")
-        apply_button_icon(self.cloud_btn, UiIcon.DOT, size=10, color="#38bdf8")
+        apply_button_icon(self.cloud_btn, UiIcon.DOT, size=10, color_token="info_icon")
         self.cloud_btn.setToolTip(
             "Offline Catalog mode. Click to connect to Supabase Cloud."
         )
@@ -63,7 +63,10 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
         self.admin_verify_btn.setObjectName("ToolbarIconBtn")
         self.admin_verify_btn.setFixedSize(30, 30)
         apply_button_icon(
-            self.admin_verify_btn, UiIcon.SHIELD, size=14, color="#fbbf24"
+            self.admin_verify_btn,
+            UiIcon.SHIELD,
+            size=14,
+            color_token="warning_icon",
         )
         self.admin_verify_btn.setToolTip("(Admin) Verify Pending Mods")
         self.admin_verify_btn.clicked.connect(self._open_verification_panel)
@@ -85,7 +88,12 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
         header.addWidget(self.collections_btn)
 
         self.publish_btn = QPushButton("Publish")
-        apply_button_icon(self.publish_btn, UiIcon.PLUS, size=12, color="#ffffff")
+        apply_button_icon(
+            self.publish_btn,
+            UiIcon.PLUS,
+            size=12,
+            color_token="primary_btn_text",
+        )
         self.publish_btn.setToolTip(
             "Publish your GitHub-hosted mod or pack to the community"
         )
@@ -158,7 +166,10 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
                     self._apply_auth_avatar_icon(avatar_source, user.username[:1])
                 else:
                     apply_button_icon(
-                        self.auth_btn, UiIcon.STAR, size=12, color="#cba6f7"
+                        self.auth_btn,
+                        UiIcon.STAR,
+                        size=12,
+                        color_token="dev_accent",
                     )
             else:
                 self.auth_btn.setObjectName("AuthBtnUser")
@@ -169,7 +180,10 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
                     self._apply_auth_avatar_icon(avatar_source, user.username[:1])
                 elif "github" in user.providers or "google" in user.providers:
                     apply_button_icon(
-                        self.auth_btn, UiIcon.CHECK, size=12, color="#10b981"
+                        self.auth_btn,
+                        UiIcon.CHECK,
+                        size=12,
+                        color_token="success_icon",
                     )
                 else:
                     self.auth_btn.setIcon(QIcon())
@@ -255,14 +269,18 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
         """Updates the clickable cloud/offline toggle pill for current mode."""
         if self.client.is_online and self.client.cloud.is_configured:
             self.cloud_btn.setText("Cloud")
-            apply_button_icon(self.cloud_btn, UiIcon.DOT, size=10, color="#10b981")
+            apply_button_icon(
+                self.cloud_btn, UiIcon.DOT, size=10, color_token="success_icon"
+            )
             self.cloud_btn.setObjectName("CloudPillOnline")
             self.cloud_btn.setToolTip(
                 "Cloud Sync Active. Click to switch to offline catalog."
             )
         else:
             self.cloud_btn.setText("Offline")
-            apply_button_icon(self.cloud_btn, UiIcon.DOT, size=10, color="#38bdf8")
+            apply_button_icon(
+                self.cloud_btn, UiIcon.DOT, size=10, color_token="info_icon"
+            )
             self.cloud_btn.setObjectName("CloudPillOffline")
             self.cloud_btn.setToolTip(
                 "Offline Catalog mode. Click to connect to Supabase Cloud."

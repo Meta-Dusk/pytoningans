@@ -6,7 +6,6 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QTimer, QUrl, Qt, Signal
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
-    QApplication,
     QDialog,
     QFrame,
     QHBoxLayout,
@@ -482,7 +481,9 @@ class AppUpdateDialog(QDialog):
         if not ok:
             QMessageBox.warning(self, "Launch Failed", msg)
             return
-        QTimer.singleShot(250, QApplication.quit)
+        from ...utils import request_application_quit
+
+        QTimer.singleShot(250, request_application_quit)
 
     def _on_skip_version(self) -> None:
         if self._current_result is None or not self._current_result.latest_version:

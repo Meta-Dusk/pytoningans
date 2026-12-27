@@ -8,11 +8,12 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ...core.mod_manager import get_pack_script_path, has_pack_script
 from ..mod_catalog import load_folder_preview_pixmap, load_mod_preview_pixmap
-from ..theme import IconLabel, UiIcon, get_themed_pixmap
+from ..theme import IconLabel, UiIcon, get_active_palette, get_themed_pixmap
 
 if TYPE_CHECKING:
     from ...core.mod_manager import ModEntryInfo
     from ..mod_catalog import CatalogFolderInfo
+    from ..theme.tokens import ThemePalette
 
 
 class ModPreviewCard(QFrame):
@@ -53,20 +54,30 @@ class ModPreviewCard(QFrame):
         prev_layout.addLayout(prev_top)
 
         self.warning_lbl = IconLabel(
-            "", icon_name=UiIcon.WARNING, icon_size=13, icon_color="#fbbf24"
+            "",
+            icon_name=UiIcon.WARNING,
+            icon_size=13,
+            icon_color_token="warning_icon",
         )
         self.warning_lbl.setMinimumWidth(0)
         self.warning_lbl.setWordWrap(True)
-        self.warning_lbl.set_text_style("color: #fbbf24;")
+        self.warning_lbl.set_text_style(
+            f"color: {get_active_palette().badge_warning_text};"
+        )
         self.warning_lbl.hide()
         prev_layout.addWidget(self.warning_lbl)
 
         self.dep_warning_lbl = IconLabel(
-            "", icon_name=UiIcon.WARNING, icon_size=13, icon_color="#f87171"
+            "",
+            icon_name=UiIcon.WARNING,
+            icon_size=13,
+            icon_color_token="danger_icon",
         )
         self.dep_warning_lbl.setMinimumWidth(0)
         self.dep_warning_lbl.setWordWrap(True)
-        self.dep_warning_lbl.set_text_style("color: #f87171;")
+        self.dep_warning_lbl.set_text_style(
+            f"color: {get_active_palette().danger_icon};"
+        )
         self.dep_warning_lbl.hide()
         prev_layout.addWidget(self.dep_warning_lbl)
 
@@ -76,6 +87,12 @@ class ModPreviewCard(QFrame):
         self.detail_lbl.setWordWrap(True)
         self.detail_lbl.hide()
         prev_layout.addWidget(self.detail_lbl)
+
+    def refresh_theme(self) -> None:
+        """Re-applies themed warning colors."""
+        p: ThemePalette = get_active_palette()
+        self.warning_lbl.set_text_style(f"color: {p.badge_warning_text};")
+        self.dep_warning_lbl.set_text_style(f"color: {p.danger_icon};")
 
     def _set_thumbnail(self, pix: QPixmap, fallback_text: str) -> None:
         if not pix.isNull():

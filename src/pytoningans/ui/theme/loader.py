@@ -5,14 +5,20 @@ import dataclasses, json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QAbstractButton, QApplication
+from shiboken6 import isValid
 
 from ...utils.paths import get_settings_path
 from .builder import build_theme
-from .icons import set_active_icon_color, set_icon_override_dir
+from .icons import (
+    refresh_button_icon,
+    set_active_icon_color,
+    set_icon_override_dir,
+)
 from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
 
 if TYPE_CHECKING:
+    from PySide6.QtCore import QCoreApplication
     from PySide6.QtWidgets import QWidget, QStyle
 
 
@@ -145,6 +151,18 @@ def resolve_theme(
     return ResolvedTheme(palette=DARK_PALETTE, qss=build_theme(DARK_PALETTE))
 
 
+def _refresh_live_widgets(app: QApplication) -> None:
+    """Re-tints themed buttons and invokes `refresh_theme()` on open widgets."""
+    for widget in list(app.allWidgets()):
+        if not isValid(widget):
+            continue
+        if isinstance(widget, QAbstractButton) and widget.property("_themed_icon_spec"):
+            refresh_button_icon(widget)
+        refresh_fn = getattr(widget, "refresh_theme", None)
+        if callable(refresh_fn):
+            refresh_fn()
+
+
 def apply_theme(name: str = "dark", themes_dir: Optional[Path] = None) -> str:
     """Applies a built-in or JSON theme to the active QApplication and icon registry."""
     global _active_theme_name, _active_palette
@@ -154,7 +172,8 @@ def apply_theme(name: str = "dark", themes_dir: Optional[Path] = None) -> str:
     set_icon_override_dir(resolved.icons_dir)
     set_active_icon_color(resolved.palette.text_base)
 
-    app = QApplication.instance()
+    app: Optional[QCoreApplication] = QApplication.instance()
     if isinstance(app, QApplication):
         app.setStyleSheet(resolved.qss)
+        _refresh_live_widgets(app)
     return resolved.qss

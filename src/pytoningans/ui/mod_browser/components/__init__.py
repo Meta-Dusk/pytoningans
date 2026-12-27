@@ -1,5 +1,11 @@
 from .auth_dialog import AuthDialog
 from .changelog_dialog import ChangelogDialog
+from .creator_profile_dialog import (
+    CreatorProfileDialog,
+    CreatorProfileInfo,
+    build_creator_info_from_collection,
+    build_creator_info_from_mod,
+)
 from .dependency_dialog import (
     DependencyInstallDialog,
     DependencyInstallMode,
@@ -15,6 +21,8 @@ from .verification_dialog import VerificationDialog
 __all__ = [
     "AuthDialog",
     "ChangelogDialog",
+    "CreatorProfileDialog",
+    "CreatorProfileInfo",
     "DependencyInstallDialog",
     "DependencyInstallMode",
     "FilterBarWidget",
@@ -23,5 +31,7 @@ __all__ = [
     "RatingDialog",
     "UnpublishModDialog",
     "VerificationDialog",
+    "build_creator_info_from_collection",
+    "build_creator_info_from_mod",
     "resolve_install_plan",
 ]

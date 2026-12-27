@@ -7,6 +7,7 @@ and thumbnail/banner/repository validation.
 """
 from __future__ import annotations
 
+import html
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
@@ -26,6 +27,11 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pytoningans.core.validation import (
+    MAX_CHANGELOG_LEN,
+    MAX_DESCRIPTION_LEN,
+    MAX_VERSION_LEN,
+)
 from pytoningans.utils import formatted_size, get_main_icon
 
 from ....mod_editor.components import CustomSizeGrip
@@ -126,10 +132,11 @@ class PublishModDialog(
         layout.setSpacing(10)
 
         author_name: str = self.auth.get_creator_name()
+        safe_author: str = html.escape(author_name, quote=True)
         banner_text: str = (
-            f"Publishing as verified creator: <b>{author_name}</b>"
+            f"Publishing as verified creator: <b>{safe_author}</b>"
             if self.auth.is_authenticated
-            else f"Publishing as creator: <b>{author_name}</b> (Offline / Local Mode)"
+            else f"Publishing as creator: <b>{safe_author}</b> (Offline / Local Mode)"
         )
         user_banner = QLabel(banner_text)
         user_banner.setObjectName("UserBanner")
@@ -167,23 +174,44 @@ class PublishModDialog(
         layout.addLayout(ver_row)
 
         self.version_input = QLineEdit("1.0.0")
+        self.version_input.setMaxLength(MAX_VERSION_LEN)
         layout.addWidget(self.version_input)
 
-        layout.addWidget(QLabel("Release Notes / Changelog:"))
+        cl_header = QHBoxLayout()
+        cl_header.addWidget(QLabel("Release Notes / Changelog:"))
+        cl_header.addStretch()
+        self.changelog_counter_lbl = QLabel(f"0 / {MAX_CHANGELOG_LEN}")
+        self.changelog_counter_lbl.setStyleSheet(
+            f"color: {p.helper_text}; font-size: 10px;"
+        )
+        cl_header.addWidget(self.changelog_counter_lbl)
+        layout.addLayout(cl_header)
+
         self.changelog_input = QTextEdit()
         self.changelog_input.setPlaceholderText("What's new in this release?")
         self.changelog_input.setToolTip(
             "e.g. Added idle dance animation, fixed collision hitbox"
         )
         self.changelog_input.setMaximumHeight(68)
+        self.changelog_input.textChanged.connect(self._update_text_counters)
         layout.addWidget(self.changelog_input)
 
-        layout.addWidget(QLabel("Description and Highlights:"))
+        desc_header = QHBoxLayout()
+        desc_header.addWidget(QLabel("Description and Highlights:"))
+        desc_header.addStretch()
+        self.desc_counter_lbl = QLabel(f"0 / {MAX_DESCRIPTION_LEN}")
+        self.desc_counter_lbl.setStyleSheet(
+            f"color: {p.helper_text}; font-size: 10px;"
+        )
+        desc_header.addWidget(self.desc_counter_lbl)
+        layout.addLayout(desc_header)
+
         self.desc_input = QTextEdit()
         self.desc_input.setPlaceholderText(
             "Describe your entity behavior, items, and animations..."
         )
         self.desc_input.setMaximumHeight(68)
+        self.desc_input.textChanged.connect(self._update_text_counters)
         layout.addWidget(self.desc_input)
 
         thumb_widgets = build_thumbnail_section(layout)
@@ -348,6 +376,31 @@ class PublishModDialog(
         repolish(self.publish_btn)
         self._apply_security_scan(target_dir)
 
+    def _update_text_counters(self) -> None:
+        p: ThemePalette = get_active_palette()
+        cl_len: int = len(self.changelog_input.toPlainText())
+        desc_len: int = len(self.desc_input.toPlainText())
+        self.changelog_counter_lbl.setText(f"{cl_len} / {MAX_CHANGELOG_LEN}")
+        self.desc_counter_lbl.setText(f"{desc_len} / {MAX_DESCRIPTION_LEN}")
+        cl_color = (
+            p.danger_icon
+            if cl_len > MAX_CHANGELOG_LEN
+            else (p.warning_icon if cl_len >= int(MAX_CHANGELOG_LEN * 0.9) else p.helper_text)
+        )
+        desc_color: str = (
+            p.danger_icon
+            if desc_len > MAX_DESCRIPTION_LEN
+            else (
+                p.warning_icon
+                if desc_len >= int(MAX_DESCRIPTION_LEN * 0.9)
+                else p.helper_text
+            )
+        )
+        self.changelog_counter_lbl.setStyleSheet(
+            f"color: {cl_color}; font-size: 10px;"
+        )
+        self.desc_counter_lbl.setStyleSheet(f"color: {desc_color}; font-size: 10px;")
+
     def _on_publish_clicked(self) -> None:
         target_id: Optional[str] = self.mod_combo.currentData()
         if target_id is None or self.client is None:
@@ -357,6 +410,22 @@ class PublishModDialog(
         version_str: str = self.version_input.text().strip() or "1.0.0"
         desc: str = self.desc_input.toPlainText().strip()
         changelog: str = self.changelog_input.toPlainText().strip()
+        if len(desc) > MAX_DESCRIPTION_LEN:
+            QMessageBox.warning(
+                self,
+                "Description Too Long",
+                f"Description must be {MAX_DESCRIPTION_LEN} characters or fewer "
+                f"(currently {len(desc)}).",
+            )
+            return
+        if len(changelog) > MAX_CHANGELOG_LEN:
+            QMessageBox.warning(
+                self,
+                "Changelog Too Long",
+                f"Release notes must be {MAX_CHANGELOG_LEN} characters or fewer "
+                f"(currently {len(changelog)}).",
+            )
+            return
 
         target_dir: Optional[Path] = resolve_publish_target_dir(
             self.mod_manager.mods_dir, target_id

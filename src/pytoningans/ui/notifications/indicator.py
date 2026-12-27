@@ -12,9 +12,8 @@ from ..theme import UiIcon, get_active_palette, get_themed_pixmap
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QMouseEvent
+    from ..theme import ThemePalette
 
-_ERROR_COLOR = "#f87171"
-_WARN_COLOR = "#fbbf24"
 _MAX_BADGE_COUNT = 99
 
 
@@ -22,7 +21,9 @@ def _format_count(count: int) -> str:
     return f"{_MAX_BADGE_COUNT}+" if count > _MAX_BADGE_COUNT else str(count)
 
 
-def _make_badge_pill(icon_name: UiIcon, color: str, bg_rgba: str) -> tuple[QWidget, QLabel]:
+def _make_badge_pill(
+    icon_name: UiIcon, color: str, bg_rgba: str
+) -> tuple[QWidget, QLabel, QLabel]:
     pill = QWidget()
     pill.setObjectName("NotificationPill")
     pill.setStyleSheet(
@@ -47,7 +48,7 @@ def _make_badge_pill(icon_name: UiIcon, color: str, bg_rgba: str) -> tuple[QWidg
         f" background: transparent; border: none;"
     )
     pill_layout.addWidget(count_lbl)
-    return pill, count_lbl
+    return pill, icon_lbl, count_lbl
 
 
 class NotificationIndicatorWidget(QWidget):
@@ -97,24 +98,60 @@ class NotificationIndicatorWidget(QWidget):
         self._bell_lbl.setStyleSheet("background: transparent; border: none;")
         layout.addWidget(self._bell_lbl)
 
-        self._error_pill, self._error_count_lbl = _make_badge_pill(
-            UiIcon.ERROR_CIRCLE, _ERROR_COLOR, "rgba(248, 113, 113, 0.16)"
+        p = get_active_palette()
+        self._error_pill, self._error_icon_lbl, self._error_count_lbl = _make_badge_pill(
+            UiIcon.ERROR_CIRCLE, p.danger_icon, p.badge_danger_bg
         )
-        self._warn_pill, self._warn_count_lbl = _make_badge_pill(
-            UiIcon.WARNING, _WARN_COLOR, "rgba(251, 191, 36, 0.16)"
+        self._warn_pill, self._warn_icon_lbl, self._warn_count_lbl = _make_badge_pill(
+            UiIcon.WARNING, p.warning_icon, p.badge_warning_bg
         )
         layout.addWidget(self._error_pill)
         layout.addWidget(self._warn_pill)
         self._refresh_display()
 
+    def refresh_theme(self) -> None:
+        """Re-tints the bell icon and unread error/warning pills for active theme."""
+        p: ThemePalette = get_active_palette()
+        self._bell_lbl.setPixmap(
+            get_themed_pixmap(UiIcon.BELL, size=13, color=p.titlebar_btn_color)
+        )
+        for pill, icon_lbl, count_lbl, icon_name, color, bg in (
+            (
+                self._error_pill,
+                self._error_icon_lbl,
+                self._error_count_lbl,
+                UiIcon.ERROR_CIRCLE,
+                p.danger_icon,
+                p.badge_danger_bg,
+            ),
+            (
+                self._warn_pill,
+                self._warn_icon_lbl,
+                self._warn_count_lbl,
+                UiIcon.WARNING,
+                p.warning_icon,
+                p.badge_warning_bg,
+            ),
+        ):
+            pill.setStyleSheet(
+                f"QWidget#NotificationPill {{ background-color: {bg}; "
+                f"border: 1px solid {color}; border-radius: 4px; }}"
+            )
+            icon_lbl.setPixmap(get_themed_pixmap(icon_name, size=11, color=color))
+            count_lbl.setStyleSheet(
+                f"color: {color}; font-size: 10px; font-weight: bold; "
+                "background: transparent; border: none;"
+            )
+
     def _seed_from_buffer(self) -> None:
         for record in LogManager.get().get_records():
-            if record.level == LogLevel.ERROR:
-                self._unread_errors += 1
-                self._latest_alert = record.message.splitlines()[0]
-            elif record.level == LogLevel.WARN:
-                self._unread_warnings += 1
-                self._latest_alert = record.message.splitlines()[0]
+            match record.level:
+                case LogLevel.ERROR:
+                    self._unread_errors += 1
+                    self._latest_alert = record.message.splitlines()[0]
+                case LogLevel.WARN:
+                    self._unread_warnings += 1
+                    self._latest_alert = record.message.splitlines()[0]
         self._refresh_display()
 
     def _on_record_emitted(self, record: object) -> None:

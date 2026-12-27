@@ -53,6 +53,7 @@ class ModCardWidget(QFrame):
     publish_requested = Signal(object)
     unpublish_requested = Signal(object)
     dependency_clicked = Signal(str)
+    creator_clicked = Signal(object)
 
     def __init__(
         self,
@@ -135,6 +136,7 @@ class ModCardWidget(QFrame):
 
         p: ThemePalette = get_active_palette()
         desc_label = QLabel(self.mod_item.description)
+        desc_label.setTextFormat(Qt.TextFormat.PlainText)
         desc_label.setWordWrap(True)
         desc_label.setStyleSheet(
             f"color: {p.text_base}; font-size: 12px; margin-top: 2px;"
@@ -166,5 +168,9 @@ class ModCardWidget(QFrame):
         layout.addLayout(build_footer_row(self))
 
     def _show_changelog(self) -> None:
-        dlg = ChangelogDialog(self.mod_item, parent=self.window())
+        dlg = ChangelogDialog(
+            self.mod_item,
+            parent=self.window(),
+            on_creator_clicked=lambda: self.creator_clicked.emit(self.mod_item),
+        )
         dlg.exec()

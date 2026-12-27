@@ -61,29 +61,168 @@ DANGEROUS_IMPORTS: dict[str, tuple[str, str]] = {
     # module_name -> (category, description)
     "subprocess": ("process_execution", "Spawns child processes or shell commands"),
     "socket": ("network", "Opens low-level raw network sockets"),
-    "urllib.request": ("network", "Performs outbound network requests"),
+    "urllib": ("network", "Performs outbound network requests"),
+    "http.client": ("network", "Performs low-level outbound HTTP requests"),
     "requests": ("network", "Performs outbound HTTP network requests"),
     "httpx": ("network", "Performs outbound HTTP network requests"),
     "aiohttp": ("network", "Performs asynchronous HTTP network requests"),
     "paramiko": ("network", "Initiates SSH connections"),
     "ftplib": ("network", "Transfers files over FTP"),
     "winreg": ("system", "Reads or modifies Windows Registry"),
+    "ctypes": ("system", "Calls native C/OS libraries directly (ctypes)"),
+    "importlib": ("dynamic_execution", "Dynamically imports modules at runtime"),
+    "pickle": ("deserialization", "Unsafe object deserialization (arbitrary code execution)"),
+    "marshal": ("deserialization", "Unsafe bytecode/object deserialization"),
+    "builtins": ("dynamic_execution", "Direct access to Python builtins namespace"),
 }
 
 SUSPICIOUS_CALLS: dict[str, tuple[str, str, str]] = {
     # func_name -> (category, severity, description)
-    "eval": ("dynamic_execution", SecuritySeverity.DANGER, "Executes arbitrary strings as Python code (eval)"),
-    "exec": ("dynamic_execution", SecuritySeverity.DANGER, "Executes arbitrary dynamic Python code (exec)"),
-    "__import__": ("dynamic_execution", SecuritySeverity.WARNING, "Dynamically imports modules at runtime"),
-    "compile": ("dynamic_execution", SecuritySeverity.WARNING, "Compiles arbitrary code strings"),
-    "os.system": ("process_execution", SecuritySeverity.DANGER, "Executes arbitrary shell commands (os.system)"),
-    "os.popen": ("process_execution", SecuritySeverity.DANGER, "Opens a pipe to or from a shell command (os.popen)"),
-    "os.kill": ("process_execution", SecuritySeverity.DANGER, "Sends terminate/kill signals to system processes"),
-    "shutil.rmtree": ("filesystem", SecuritySeverity.DANGER, "Recursively deletes entire directory trees"),
-    "os.remove": ("filesystem", SecuritySeverity.WARNING, "Deletes files from the disk"),
-    "os.unlink": ("filesystem", SecuritySeverity.WARNING, "Unlinks/deletes files from the disk"),
-    "webbrowser.open": ("system", SecuritySeverity.INFO, "Opens a web URL in the user's default browser"),
+    "eval": (
+        "dynamic_execution",
+        SecuritySeverity.DANGER,
+        "Executes arbitrary strings as Python code (eval)"
+    ),
+    "exec": (
+        "dynamic_execution",
+        SecuritySeverity.DANGER,
+        "Executes arbitrary dynamic Python code (exec)"
+    ),
+    "__import__": (
+        "dynamic_execution",
+        SecuritySeverity.WARNING,
+        "Dynamically imports modules at runtime"
+    ),
+    "compile": (
+        "dynamic_execution",
+        SecuritySeverity.WARNING,
+        "Compiles arbitrary code strings"
+    ),
+    "importlib.import_module": (
+        "dynamic_execution",
+        SecuritySeverity.WARNING,
+        "Dynamically imports modules via importlib"
+    ),
+    "pickle.loads": (
+        "deserialization",
+        SecuritySeverity.DANGER,
+        "Deserializes untrusted pickle bytes"
+    ),
+    "pickle.load": (
+        "deserialization",
+        SecuritySeverity.DANGER,
+        "Deserializes untrusted pickle stream"
+    ),
+    "marshal.loads": (
+        "deserialization",
+        SecuritySeverity.DANGER,
+        "Deserializes untrusted marshal bytes"
+    ),
+    "marshal.load": (
+        "deserialization",
+        SecuritySeverity.DANGER,
+        "Deserializes untrusted marshal stream"
+    ),
+    "os.system": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Executes arbitrary shell commands (os.system)"
+    ),
+    "os.popen": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Opens a pipe to or from a shell command (os.popen)"
+    ),
+    "os.kill": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Sends terminate/kill signals to system processes"
+    ),
+    "os.startfile": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Launches external programs or files via OS shell"
+    ),
+    "os.execv": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Replaces current process via os.execv"
+    ),
+    "os.execve": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Replaces current process via os.execve"
+    ),
+    "os.execl": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Replaces current process via os.execl"
+    ),
+    "os.execle": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Replaces current process via os.execle"
+    ),
+    "os.execlp": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Replaces current process via os.execlp"
+    ),
+    "os.execvp": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Replaces current process via os.execvp"
+    ),
+    "os.execvpe": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Replaces current process via os.execvpe"
+    ),
+    "os.spawnl": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Spawns a child process via os.spawnl"
+    ),
+    "os.spawnle": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Spawns a child process via os.spawnle"
+    ),
+    "os.spawnv": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Spawns a child process via os.spawnv"
+    ),
+    "os.spawnve": (
+        "process_execution",
+        SecuritySeverity.DANGER,
+        "Spawns a child process via os.spawnve"
+    ),
+    "shutil.rmtree": (
+        "filesystem",
+        SecuritySeverity.DANGER,
+        "Recursively deletes entire directory trees"
+    ),
+    "os.remove": (
+        "filesystem",
+        SecuritySeverity.WARNING,
+        "Deletes files from the disk"
+    ),
+    "os.unlink": (
+        "filesystem",
+        SecuritySeverity.WARNING,
+        "Unlinks/deletes files from the disk"
+    ),
+    "webbrowser.open": (
+        "system",
+        SecuritySeverity.INFO,
+        "Opens a web URL in the user's default browser"
+    ),
 }
+
+_OBFUSCATED_ATTR_NAMES: frozenset[str] = frozenset(
+    {"eval", "exec", "__import__", "system", "popen", "rmtree", "startfile"}
+)
 
 
 class ModASTVisitor(ast.NodeVisitor):
@@ -122,6 +261,7 @@ class ModASTVisitor(ast.NodeVisitor):
                             code_snippet=self._get_line_snippet(node.lineno),
                         )
                     )
+                    break
 
             # Detect standard modding capabilities
             if mod_name.startswith("api") or mod_name.startswith("pytoningans"):
@@ -141,7 +281,11 @@ class ModASTVisitor(ast.NodeVisitor):
             self.imported_names[as_name] = full_name
 
             for danger_mod, (category, description) in DANGEROUS_IMPORTS.items():
-                if module == danger_mod or full_name == danger_mod or full_name.startswith(f"{danger_mod}."):
+                if (
+                    module == danger_mod or
+                    full_name == danger_mod or
+                    full_name.startswith(f"{danger_mod}.")
+                ):
                     self.issues.append(
                         SecurityIssue(
                             file=self.rel_path,
@@ -153,6 +297,7 @@ class ModASTVisitor(ast.NodeVisitor):
                             code_snippet=self._get_line_snippet(node.lineno),
                         )
                     )
+                    break
 
             if module.startswith("api") or module.startswith("pytoningans"):
                 self.capabilities.add("PyToNingans Modding API")
@@ -194,10 +339,14 @@ class ModASTVisitor(ast.NodeVisitor):
                 )
             )
 
-        # Check file writing calls
-        if call_name in ("open",) and len(node.args) >= 2:
-            # check mode argument
-            mode_arg = node.args[1]
+        # Check file writing calls (positional or keyword `mode=`)
+        if call_name in ("open",):
+            mode_arg: Optional[ast.expr] = node.args[1] if len(node.args) >= 2 else None
+            if mode_arg is None:
+                for kw in node.keywords:
+                    if kw.arg != "mode": continue
+                    mode_arg = kw.value
+                    break
             if isinstance(mode_arg, ast.Constant) and isinstance(mode_arg.value, str):
                 if any(mode in mode_arg.value for mode in ("w", "a", "x", "+")):
                     self.issues.append(
@@ -213,10 +362,36 @@ class ModASTVisitor(ast.NodeVisitor):
                     )
                     self.capabilities.add("File Modification")
 
+        # Check dynamic attribute obfuscation (e.g. getattr(os, "system"))
+        if call_name == "getattr" and len(node.args) >= 2:
+            attr_arg = node.args[1]
+            if (
+                isinstance(attr_arg, ast.Constant) and
+                isinstance(attr_arg.value, str) and
+                attr_arg.value in _OBFUSCATED_ATTR_NAMES
+            ):
+                self.issues.append(
+                    SecurityIssue(
+                        file=self.rel_path,
+                        line=node.lineno,
+                        col=node.col_offset,
+                        category="dynamic_execution",
+                        severity=SecuritySeverity.DANGER,
+                        description=(
+                            "Dynamically accesses sensitive attribute "
+                            f"'{attr_arg.value}' via getattr()."
+                        ),
+                        code_snippet=self._get_line_snippet(node.lineno),
+                    )
+                )
+
         if (
-            call_name in ("write_text", "write_bytes")
-            or call_name.endswith((".write_text", ".write_bytes"))
-            or (isinstance(node.func, ast.Attribute) and node.func.attr in ("write_text", "write_bytes"))
+            call_name in ("write_text", "write_bytes") or
+            call_name.endswith((".write_text", ".write_bytes")) or
+            (
+                isinstance(node.func, ast.Attribute) and
+                node.func.attr in ("write_text", "write_bytes")
+            )
         ):
             self.issues.append(
                 SecurityIssue(
@@ -232,7 +407,11 @@ class ModASTVisitor(ast.NodeVisitor):
             self.capabilities.add("File Modification")
 
         # Check network requests calls
-        if any(net in call_name for net in ("requests.", "urllib.", "socket.", "httpx.", "aiohttp.")):
+        if any(
+            net in call_name for net in (
+                "requests.", "urllib.", "socket.", "httpx.", "aiohttp."
+            )
+        ):
             self.issues.append(
                 SecurityIssue(
                     file=self.rel_path,

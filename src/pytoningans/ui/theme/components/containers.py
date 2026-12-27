@@ -224,16 +224,16 @@ QFrame#StatusBadgeOffline QLabel {{
 }}
 
 QLabel#BadgeLocal, QFrame#BadgeLocal {{
-    background-color: rgba(203, 166, 247, 0.2);
-    color: #cba6f7;
-    border: 1px solid #cba6f7;
+    background-color: {p.dev_bg};
+    color: {p.dev_accent};
+    border: 1px solid {p.dev_accent};
     border-radius: 4px;
     padding: 2px 6px;
     font-size: 10px;
     font-weight: bold;
 }}
 QFrame#BadgeLocal QLabel {{
-    color: #cba6f7;
+    color: {p.dev_accent};
     font-size: 10px;
     font-weight: bold;
 }}

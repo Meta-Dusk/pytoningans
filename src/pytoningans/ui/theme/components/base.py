@@ -152,5 +152,63 @@ QLabel#StatStructLabel {{
     font-weight: bold;
     font-size: 13px;
 }}
+
+QScrollBar:vertical {{
+    background: {p.scrollbar_track};
+    width: 10px;
+    margin: 0px;
+    border-radius: 5px;
+}}
+
+QScrollBar::handle:vertical {{
+    background: {p.scrollbar_handle};
+    min-height: 28px;
+    border-radius: 5px;
+    margin: 2px;
+}}
+
+QScrollBar::handle:vertical:hover {{
+    background: {p.scrollbar_handle_hover};
+}}
+
+QScrollBar::handle:vertical:pressed {{
+    background: {p.scrollbar_handle_pressed};
+}}
+
+QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical,
+QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{
+    background: transparent;
+    border: none;
+    height: 0px;
+}}
+
+QScrollBar:horizontal {{
+    background: {p.scrollbar_track};
+    height: 10px;
+    margin: 0px;
+    border-radius: 5px;
+}}
+
+QScrollBar::handle:horizontal {{
+    background: {p.scrollbar_handle};
+    min-width: 28px;
+    border-radius: 5px;
+    margin: 2px;
+}}
+
+QScrollBar::handle:horizontal:hover {{
+    background: {p.scrollbar_handle_hover};
+}}
+
+QScrollBar::handle:horizontal:pressed {{
+    background: {p.scrollbar_handle_pressed};
+}}
+
+QScrollBar::add-line:horizontal, QScrollBar::sub-line:horizontal,
+QScrollBar::add-page:horizontal, QScrollBar::sub-page:horizontal {{
+    background: transparent;
+    border: none;
+    width: 0px;
+}}
 """
 

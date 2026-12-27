@@ -27,6 +27,14 @@ from ...core.mod_manager import (
     get_detailed_mod_list,
 )
 from ...core.settings import SettingsManager
+from ...core.validation import (
+    MAX_CREATOR_HANDLE_LEN,
+    MAX_DESCRIPTION_LEN,
+    MAX_ITEM_NAME_LEN,
+    MAX_TAG_COUNT,
+    MAX_TAG_LEN,
+    normalize_tags,
+)
 from ...utils import get_main_icon
 from ..mod_editor.components import CustomSizeGrip
 from ..title_bar import CustomTitleBar
@@ -85,6 +93,7 @@ class CollectionEditorDialog(QDialog):
         layout.addWidget(name_lbl)
 
         self.name_edit = QLineEdit()
+        self.name_edit.setMaxLength(MAX_ITEM_NAME_LEN)
         self.name_edit.setPlaceholderText("e.g., Cozy Winter Setup")
         if self._existing is not None:
             self.name_edit.setText(self._existing.name)
@@ -111,6 +120,7 @@ class CollectionEditorDialog(QDialog):
         author_lbl = QLabel("Author:")
         author_lbl.setObjectName("SectionHeader")
         self.author_edit = QLineEdit()
+        self.author_edit.setMaxLength(MAX_CREATOR_HANDLE_LEN)
         self.author_edit.setPlaceholderText("Creator name")
         self.author_edit.setText(
             self._existing.author
@@ -330,6 +340,34 @@ class CollectionEditorDialog(QDialog):
             )
             self.name_edit.setFocus()
             return
+        desc: str = self.desc_edit.toPlainText().strip()
+        if len(desc) > MAX_DESCRIPTION_LEN:
+            QMessageBox.warning(
+                self,
+                "Description Too Long",
+                f"Description must be {MAX_DESCRIPTION_LEN} characters or fewer.",
+            )
+            self.desc_edit.setFocus()
+            return
+        raw_tags: list[str] = [
+            t.strip() for t in self.tags_edit.text().split(",") if t.strip()
+        ]
+        if len(raw_tags) > MAX_TAG_COUNT:
+            QMessageBox.warning(
+                self,
+                "Too Many Tags",
+                f"Collections support at most {MAX_TAG_COUNT} tags.",
+            )
+            self.tags_edit.setFocus()
+            return
+        if any(len(t) > MAX_TAG_LEN for t in raw_tags):
+            QMessageBox.warning(
+                self,
+                "Tag Too Long",
+                f"Each tag must be {MAX_TAG_LEN} characters or fewer.",
+            )
+            self.tags_edit.setFocus()
+            return
         self.accept()
 
     def build_collection(self) -> ModCollection:
@@ -354,11 +392,7 @@ class CollectionEditorDialog(QDialog):
             if self._existing is not None
             else self.collection_manager.make_unique_id(name)
         )
-        raw_tags: list[str] = [
-            t.strip().lower()
-            for t in self.tags_edit.text().split(",")
-            if t.strip()
-        ]
+        raw_tags: list[str] = normalize_tags(self.tags_edit.text())
         return ModCollection(
             id=col_id,
             name=name,

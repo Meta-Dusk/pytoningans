@@ -6,20 +6,27 @@ version manifest updates, uninstallation, and placeholder asset generation.
 """
 from __future__ import annotations
 
-import json, shutil, tempfile
+import json, re, shutil, tempfile
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
-from pytoningans.core.constants import EntityType
-from pytoningans.core.mod_manager import (
+from ...core.config_schema import CURRENT_CONFIG_VERSION
+from ...core.constants import EntityType
+from ...core.mod_manager import (
     resolve_mod_path, extract_mod_or_pack_from_zip, invalidate_mod_list_cache
 )
+from ...core.validation import resolve_safe_child_dir
 from .github_hosting import download_github_package
 
 if TYPE_CHECKING:
     from .supabase_client import SupabaseClient
     from .models import CommunityModItem
+
+
+def _is_strictly_inside(base_dir: Path, candidate: Path) -> bool:
+    base_resolved: Path = base_dir.resolve()
+    cand_resolved: Path = candidate.resolve()
+    return cand_resolved != base_resolved and cand_resolved.is_relative_to(base_resolved)
 
 
 def create_placeholder_sprite(path: Path) -> None:
@@ -62,7 +69,10 @@ def _stamp_installed_manifest(target_dir: Path, item: CommunityModItem) -> None:
 
             # Ensure all sub-entity configs in the pack carry CURRENT_CONFIG_VERSION
             for cfg in target_dir.rglob("config.json"):
-                if any(part.startswith(".") or part == "__pycache__" for part in cfg.parts):
+                if any(
+                    part.startswith(".") or part == "__pycache__"
+                    for part in cfg.parts
+                ):
                     continue
                 try:
                     c_data = json.loads(cfg.read_text(encoding="utf-8"))
@@ -82,7 +92,10 @@ def _stamp_installed_manifest(target_dir: Path, item: CommunityModItem) -> None:
                 cfg_file.write_text(json.dumps(c_data, indent=2), encoding="utf-8")
             else:
                 for cfg in target_dir.rglob("config.json"):
-                    if any(part.startswith(".") or part == "__pycache__" for part in cfg.parts):
+                    if any(
+                        part.startswith(".") or part == "__pycache__"
+                        for part in cfg.parts
+                    ):
                         continue
                     try:
                         c_data = json.loads(cfg.read_text(encoding="utf-8"))
@@ -113,7 +126,9 @@ def install_catalog_item(
     Otherwise falls back to generating a valid local scaffold.
     """
     mods_dir.mkdir(parents=True, exist_ok=True)
-    target_dir: Path = mods_dir / item.id
+    target_dir: Optional[Path] = resolve_safe_child_dir(mods_dir, item.id)
+    if target_dir is None:
+        return False, f"Security violation: invalid mod ID '{item.id}'."
 
     if target_dir.exists():
         print(f"[install_catalog_item] Mod folder '{item.id}' already exists locally.")
@@ -148,8 +163,14 @@ def install_catalog_item(
             item.config_version = CURRENT_CONFIG_VERSION
             item.has_update = False
             item.downloads += 1
+            if cloud is not None and cloud.is_configured:
+                try:
+                    cloud.increment_mod_downloads(item.id)
+                except Exception:
+                    pass
             print(
-                f"[install_catalog_item] Successfully downloaded and installed '{item.name}'"
+                "[install_catalog_item] Successfully downloaded and installed "
+                f"'{item.name}'"
             )
             return True, f"Successfully downloaded and installed '{item.name}'."
 
@@ -190,9 +211,14 @@ def install_catalog_item(
                 encoding="utf-8",
             )
 
+            entities_root: Path = (target_dir / "entities").resolve()
             for entity_name in item.contained_entities:
-                slug: str = entity_name.lower().replace(" ", "_")
-                entity_dir: Path = target_dir / "entities" / slug
+                slug: str = re.sub(
+                    r"[^a-z0-9_-]+", "_", entity_name.lower()
+                ).strip("_") or "entity"
+                entity_dir: Path = (entities_root / slug).resolve()
+                if not entity_dir.is_relative_to(entities_root):
+                    continue
                 entity_dir.mkdir(parents=True, exist_ok=True)
                 entity_config: dict[str, Any] = {
                     "name": entity_name,
@@ -259,11 +285,18 @@ def update_installed_mod(
     Updates an installed mod or modpack to the latest catalog release version.
     Downloads the updated package if available, or refreshes manifests cleanly.
     """
-    target_dir: Path = mods_dir / item.id
+    target_dir: Optional[Path] = resolve_safe_child_dir(mods_dir, item.id)
+    if target_dir is None:
+        return False, f"Security violation: invalid mod ID '{item.id}'."
     if not target_dir.exists():
         resolved = resolve_mod_path(mods_dir, item.id)
         if resolved.mod_dir is not None and resolved.mod_dir.exists():
-            target_dir = mods_dir / resolved.pack_id if resolved.pack_id else resolved.mod_dir
+            candidate = (
+                mods_dir / resolved.pack_id if resolved.pack_id else resolved.mod_dir
+            )
+            if not _is_strictly_inside(mods_dir, candidate):
+                return False, f"Security violation: invalid path for '{item.id}'."
+            target_dir = candidate.resolve()
         else:
             return False, f"Local installation for '{item.name}' not found."
 
@@ -322,14 +355,18 @@ def uninstall_installed_mod(
     mods_dir: Path,
 ) -> tuple[bool, str]:
     """Safely removes an installed mod or modpack from mods_dir."""
-    target_dir: Path = mods_dir / item.id
+    target_dir: Optional[Path] = resolve_safe_child_dir(mods_dir, item.id)
+    if target_dir is None:
+        return False, f"Security violation: invalid mod ID '{item.id}'."
     if not target_dir.exists():
         resolved = resolve_mod_path(mods_dir, item.id)
         if resolved.mod_dir is not None and resolved.mod_dir.exists():
-            target_dir = (
-                mods_dir / resolved.pack_id if resolved.pack_id
-                else resolved.mod_dir
+            candidate = (
+                mods_dir / resolved.pack_id if resolved.pack_id else resolved.mod_dir
             )
+            if not _is_strictly_inside(mods_dir, candidate):
+                return False, f"Security violation: invalid path for '{item.id}'."
+            target_dir = candidate.resolve()
         else:
             return False, f"Could not find installed folder for '{item.id}'."
 

@@ -15,13 +15,14 @@ from ...core.spawning import SpawnAreaMode
 from ..mod_catalog import (
     ModPickerPopup, clear_mod_preview_cache, load_mod_preview_pixmap
 )
-from ..theme import IconLabel, UiIcon, apply_button_icon
+from ..theme import IconLabel, UiIcon, apply_button_icon, get_active_palette
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
     from ...core.entity_manager import EntityManager
     from ...core.spawning import SpawningSystem
     from ...core.mod_manager.discovery import ModEntryInfo
+    from ..theme.tokens import ThemePalette
 
 
 class SpawnPanel(QWidget):
@@ -101,14 +102,10 @@ class SpawnPanel(QWidget):
         layout.addWidget(self.mod_selector_frame)
 
         self.outdated_warning_lbl = IconLabel(
-            "", icon_name=UiIcon.WARNING, icon_size=14, icon_color="#fbbf24"
+            "", icon_name=UiIcon.WARNING, icon_size=14, icon_color_token="warning_icon"
         )
         self.outdated_warning_lbl.setWordWrap(True)
-        self.outdated_warning_lbl.setStyleSheet(
-            "IconLabel { background-color: rgba(217, 119, 6, 36); "
-            "border: 1px solid #d97706; border-radius: 4px; padding: 4px 8px; }"
-        )
-        self.outdated_warning_lbl.set_text_style("color: #fbbf24;")
+        self._style_outdated_warning()
         self.outdated_warning_lbl.hide()
         layout.addWidget(self.outdated_warning_lbl)
 
@@ -198,6 +195,21 @@ class SpawnPanel(QWidget):
 
         layout.addStretch()
         self.refresh_spawn_list()
+
+    def _style_outdated_warning(self) -> None:
+        p: ThemePalette = get_active_palette()
+        self.outdated_warning_lbl.setStyleSheet(
+            f"IconLabel {{ background-color: {p.badge_warning_bg}; "
+            f"border: 1px solid {p.badge_warning_border}; "
+            "border-radius: 4px; padding: 4px 8px; }"
+        )
+        self.outdated_warning_lbl.set_text_style(
+            f"color: {p.badge_warning_text};"
+        )
+
+    def refresh_theme(self) -> None:
+        """Re-applies themed colors to the outdated warning banner."""
+        self._style_outdated_warning()
 
     def _connect_signals(self) -> None:
         spawning_sys: SpawningSystem = self.manager.spawning_system

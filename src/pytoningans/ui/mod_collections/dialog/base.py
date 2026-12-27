@@ -71,7 +71,7 @@ class ModCollectionsDialogBase(QDialog):
     detail_meta_lbl: QLabel
     detail_by_lbl: QLabel
     detail_avatar: AvatarLabel
-    detail_author_lbl: QLabel
+    detail_author_lbl: QPushButton
     detail_desc_lbl: QLabel
 
     missing_frame: QFrame

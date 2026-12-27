@@ -50,7 +50,7 @@ class _AvatarFetchWorker(QThread):
             pass
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QFont
+    from PySide6.QtGui import QFont, QMouseEvent
     from PySide6.QtWidgets import QWidget
 
 
@@ -205,8 +205,10 @@ def load_circular_avatar(
 class AvatarLabel(QLabel):
     """
     Interactive circular avatar display widget with antialiased borders,
-    offline caching, and background loading.
+    offline caching, background loading, and optional click signal.
     """
+
+    clicked = Signal()
 
     def __init__(
         self,
@@ -214,6 +216,8 @@ class AvatarLabel(QLabel):
         parent: Optional[QWidget] = None,
         border_color: str = "#89b4fa",
         border_width: int = 2,
+        *,
+        clickable: bool = False,
     ) -> None:
         super().__init__(parent)
         self._size = size
@@ -221,10 +225,30 @@ class AvatarLabel(QLabel):
         self._border_width = border_width
         self._current_source: Optional[str] = None
         self._initial: str = "M"
+        self._clickable: bool = False
 
         self.setFixedSize(size, size)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self._apply_border_style()
+        self.set_clickable(clickable)
+
+    def set_clickable(self, enabled: bool) -> None:
+        """Enables or disables click interaction and pointing-hand cursor."""
+        self._clickable = enabled
+        self.setCursor(
+            Qt.CursorShape.PointingHandCursor
+            if enabled
+            else Qt.CursorShape.ArrowCursor
+        )
+
+    def mouseReleaseEvent(self, ev: QMouseEvent) -> None:
+        if (
+            self._clickable and
+            ev.button() == Qt.MouseButton.LeftButton and
+            self.rect().contains(ev.position().toPoint())
+        ):
+            self.clicked.emit()
+        super().mouseReleaseEvent(ev)
 
     def _apply_border_style(self) -> None:
         radius: int = self._size // 2

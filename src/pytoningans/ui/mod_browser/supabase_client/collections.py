@@ -109,19 +109,19 @@ class SupabaseCollectionsMixin(SupabaseBase):
             return False, f"Failed to unpublish collection: {e}"
 
     def increment_collection_downloads(
-        self, collection_id: str, new_count: int
+        self, collection_id: str, new_count: int = 0
     ) -> None:
-        """Best-effort download counter increment for a community collection."""
-        if not self.is_configured:
+        """Best-effort download counter increment via SECURITY DEFINER RPC."""
+        del new_count
+        if not self.is_configured or not collection_id:
             return
-        endpoint: str = (
-            f"{self.base_url}/rest/v1/mod_collections"
-            f"?id=eq.{urllib.parse.quote(collection_id)}"
-        )
+        endpoint: str = f"{self.base_url}/rest/v1/rpc/increment_collection_downloads"
         headers: dict[str, str] = self._headers(requires_auth=False)
-        payload: bytes = json.dumps({"downloads": max(0, int(new_count))}).encode("utf-8")
+        payload: bytes = json.dumps(
+            {"target_collection_id": collection_id}
+        ).encode("utf-8")
         req = urllib.request.Request(
-            endpoint, data=payload, headers=headers, method="PATCH"
+            endpoint, data=payload, headers=headers, method="POST"
         )
         try:
             with urllib.request.urlopen(req, timeout=6):

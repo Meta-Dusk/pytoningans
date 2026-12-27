@@ -16,17 +16,23 @@ grant all on schema public to public;
 -- ==============================================================================
 -- MODS TABLE
 create table if not exists public.mods (
-  id text primary key,
-  name text not null,
+  id text primary key check (char_length(id) between 1 and 64),
+  name text not null check (char_length(name) between 1 and 80),
   entity_type text not null,
-  version text not null default '1.0.0',
-  author text not null,
+  version text not null default '1.0.0' check (char_length(version) between 1 and 32),
+  author text not null check (char_length(author) between 1 and 32),
   author_id uuid references auth.users (id) on delete set null,
   author_badges text[] not null default '{}',
-  github_username text,
-  author_avatar_url text,
-  description text not null default '',
-  tags text[] not null default '{}',
+  github_username text check (
+    github_username is null
+    or char_length(github_username) <= 39
+  ),
+  author_avatar_url text check (
+    author_avatar_url is null
+    or char_length(author_avatar_url) <= 500
+  ),
+  description text not null default '' check (char_length(description) <= 1000),
+  tags text[] not null default '{}' check (cardinality(tags) <= 10),
   dependencies text[] not null default '{}',
   optional_dependencies text[] not null default '{}',
   rating numeric(3, 1) not null default 10.0 check (
@@ -42,8 +48,11 @@ create table if not exists public.mods (
   repo_url text,
   icon_url text,
   preview_image_path text,
-  downloads integer not null default 0,
-  size_bytes bigint not null default 0,
+  downloads integer not null default 0 check (downloads >= 0),
+  size_bytes bigint not null default 0 check (
+    size_bytes >= 0
+    and size_bytes <= 262144000
+  ),
   verification_status text not null default 'pending' check (
     verification_status in ('pending', 'approved', 'rejected')
   ),
@@ -64,11 +73,14 @@ create index if not exists idx_mods_verified_by on public.mods (verified_by);
 create table if not exists public.mod_releases (
   id uuid primary key default gen_random_uuid(),
   mod_id text not null references public.mods (id) on delete cascade,
-  version text not null,
-  changelog text not null default '',
+  version text not null check (char_length(version) between 1 and 32),
+  changelog text not null default '' check (char_length(changelog) <= 4000),
   download_url text,
   package_hash text,
-  size_bytes bigint not null default 0,
+  size_bytes bigint not null default 0 check (
+    size_bytes >= 0
+    and size_bytes <= 262144000
+  ),
   config_version integer not null default 10,
   target_app_version text not null default '0.8.3',
   dependencies text[] not null default '{}',
@@ -90,6 +102,23 @@ create table if not exists public.mod_ratings (
 );
 
 create index if not exists idx_mod_ratings_user_id on public.mod_ratings (user_id);
+
+-- PUBLIC CREATOR PROFILES TABLE
+create table if not exists public.profiles (
+  user_id uuid primary key references auth.users (id) on delete cascade,
+  username text not null check (char_length(username) between 1 and 32),
+  bio text not null default '' check (char_length(bio) <= 240),
+  avatar_url text check (
+    avatar_url is null
+    or char_length(avatar_url) <= 500
+  ),
+  github_username text check (
+    github_username is null
+    or char_length(github_username) <= 39
+  ),
+  created_at timestamp with time zone not null default now(),
+  updated_at timestamp with time zone not null default now()
+);
 
 -- CREATOR ROLES TABLE
 create table if not exists public.creator_roles (
@@ -115,18 +144,24 @@ create index if not exists idx_admins_granted_by on public.admins (granted_by);
 
 -- MOD COLLECTIONS TABLE
 create table if not exists public.mod_collections (
-  id text primary key,
-  name text not null,
-  description text not null default '',
-  author text not null,
+  id text primary key check (char_length(id) between 1 and 64),
+  name text not null check (char_length(name) between 1 and 80),
+  description text not null default '' check (char_length(description) <= 1000),
+  author text not null check (char_length(author) between 1 and 32),
   author_id uuid references auth.users (id) on delete set null,
   author_badges text[] not null default '{}',
-  github_username text,
-  author_avatar_url text,
-  tags text[] not null default '{}',
+  github_username text check (
+    github_username is null
+    or char_length(github_username) <= 39
+  ),
+  author_avatar_url text check (
+    author_avatar_url is null
+    or char_length(author_avatar_url) <= 500
+  ),
+  tags text[] not null default '{}' check (cardinality(tags) <= 10),
   packs text[] not null default '{}',
   mods text[] not null default '{}',
-  downloads integer not null default 0,
+  downloads integer not null default 0 check (downloads >= 0),
   created_at timestamp with time zone not null default now(),
   updated_at timestamp with time zone not null default now()
 );
@@ -134,7 +169,7 @@ create table if not exists public.mod_collections (
 create index if not exists idx_mod_collections_author_id on public.mod_collections (author_id);
 
 -- ==============================================================================
--- AUTOMATIC UPDATED_AT TRIGGER
+-- AUTOMATIC UPDATED_AT TRIGGER & HELPER FUNCTIONS
 -- ==============================================================================
 create or replace function public.handle_updated_at () returns trigger language plpgsql
 set
@@ -157,6 +192,42 @@ create trigger set_mod_collections_updated_at
 before update on public.mod_collections for each row
 execute function public.handle_updated_at ();
 
+drop trigger if exists set_profiles_updated_at on public.profiles;
+
+create trigger set_profiles_updated_at
+before update on public.profiles for each row
+execute function public.handle_updated_at ();
+
+create or replace function public.is_admin_user () returns boolean language sql stable security definer
+set
+  search_path = '' as $$
+  select exists (
+    select 1
+    from public.admins
+    where user_id = auth.uid ()
+  );
+$$;
+
+create or replace function public.increment_mod_downloads (target_mod_id text) returns void language plpgsql security definer
+set
+  search_path = '' as $$
+begin
+  update public.mods
+  set downloads = downloads + 1
+  where id = target_mod_id;
+end;
+$$;
+
+create or replace function public.increment_collection_downloads (target_collection_id text) returns void language plpgsql security definer
+set
+  search_path = '' as $$
+begin
+  update public.mod_collections
+  set downloads = downloads + 1
+  where id = target_collection_id;
+end;
+$$;
+
 -- ==============================================================================
 -- ROW LEVEL SECURITY (RLS) POLICIES
 -- ==============================================================================
@@ -166,11 +237,62 @@ alter table public.mod_releases enable row level security;
 
 alter table public.mod_ratings enable row level security;
 
+alter table public.profiles enable row level security;
+
 alter table public.creator_roles enable row level security;
 
 alter table public.admins enable row level security;
 
 alter table public.mod_collections enable row level security;
+
+-- --- Profiles Policies ---
+drop policy if exists "Profiles are viewable by everyone" on public.profiles;
+
+create policy "Profiles are viewable by everyone" on public.profiles for
+select
+  using (true);
+
+drop policy if exists "Users can insert their own profile" on public.profiles;
+
+create policy "Users can insert their own profile" on public.profiles for insert
+with
+  check (
+    (
+      select
+        auth.role ()
+    ) = 'authenticated'
+    and (
+      select
+        auth.uid ()
+    ) = user_id
+  );
+
+drop policy if exists "Users can update their own profile" on public.profiles;
+
+create policy "Users can update their own profile" on public.profiles
+for update
+  using (
+    (
+      select
+        auth.uid ()
+    ) = user_id
+  )
+with
+  check (
+    (
+      select
+        auth.uid ()
+    ) = user_id
+  );
+
+drop policy if exists "Users can delete their own profile" on public.profiles;
+
+create policy "Users can delete their own profile" on public.profiles for delete using (
+  (
+    select
+      auth.uid ()
+  ) = user_id
+);
 
 -- --- Mod Collections Policies ---
 drop policy if exists "Collections are viewable by everyone" on public.mod_collections;
@@ -187,7 +309,11 @@ with
     (
       select
         auth.role ()
-    ) in ('authenticated', 'anon')
+    ) = 'authenticated'
+    and (
+      select
+        auth.uid ()
+    ) = author_id
   );
 
 drop policy if exists "Creators and admins can update collections" on public.mod_collections;
@@ -199,18 +325,15 @@ for update
       select
         auth.uid ()
     ) = author_id
-    or exists (
+    or public.is_admin_user ()
+  )
+with
+  check (
+    (
       select
-        1
-      from
-        public.admins
-      where
-        user_id = auth.uid ()
-    )
-    or (
-      select
-        auth.role ()
-    ) = 'anon'
+        auth.uid ()
+    ) = author_id
+    or public.is_admin_user ()
   );
 
 drop policy if exists "Creators and admins can delete collections" on public.mod_collections;
@@ -220,18 +343,7 @@ create policy "Creators and admins can delete collections" on public.mod_collect
     select
       auth.uid ()
   ) = author_id
-  or exists (
-    select
-      1
-    from
-      public.admins
-    where
-      user_id = auth.uid ()
-  )
-  or (
-    select
-      auth.role ()
-  ) = 'anon'
+  or public.is_admin_user ()
 );
 
 -- --- Creator Roles Policies ---
@@ -250,7 +362,7 @@ select
     (
       select
         auth.role ()
-    ) in ('authenticated', 'anon')
+    ) = 'authenticated'
   );
 
 -- Seed Core Developer Account
@@ -279,6 +391,20 @@ set role = excluded.role,
 handle = excluded.handle,
 github_username = excluded.github_username;
 
+insert into
+  public.profiles (user_id, username, github_username)
+select
+  user_id,
+  coalesce(
+    nullif(left(handle, 32), ''),
+    nullif(left(github_username, 32), ''),
+    'Creator'
+  ),
+  left(github_username, 39)
+from
+  public.creator_roles
+on conflict (user_id) do nothing;
+
 -- --- Mods Policies ---
 drop policy if exists "Mods are viewable by everyone" on public.mods;
 
@@ -294,7 +420,15 @@ with
     (
       select
         auth.role ()
-    ) in ('authenticated', 'anon')
+    ) = 'authenticated'
+    and (
+      select
+        auth.uid ()
+    ) = author_id
+    and (
+      verification_status = 'pending'
+      or public.is_admin_user ()
+    )
   );
 
 drop policy if exists "Creators and admins can update mods" on public.mods;
@@ -306,18 +440,20 @@ for update
       select
         auth.uid ()
     ) = author_id
-    or exists (
-      select
-        1
-      from
-        public.admins
-      where
-        user_id = auth.uid ()
-    )
+    or public.is_admin_user ()
+  )
+with
+  check (
+    public.is_admin_user ()
     or (
-      select
-        auth.role ()
-    ) = 'anon'
+      (
+        select
+          auth.uid ()
+      ) = author_id
+      and verification_status = 'pending'
+      and verified_by is null
+      and verified_at is null
+    )
   );
 
 drop policy if exists "Creators can delete their own mods" on public.mods;
@@ -327,10 +463,7 @@ create policy "Creators can delete their own mods" on public.mods for delete usi
     select
       auth.uid ()
   ) = author_id
-  or (
-    select
-      auth.role ()
-  ) = 'anon'
+  or public.is_admin_user ()
 );
 
 -- --- Releases Policies ---
@@ -345,6 +478,29 @@ drop policy if exists "Creators can add releases for their mods" on public.mod_r
 create policy "Creators can add releases for their mods" on public.mod_releases for insert
 with
   check (
+    (
+      select
+        auth.role ()
+    ) = 'authenticated'
+    and exists (
+      select
+        1
+      from
+        public.mods
+      where
+        id = mod_releases.mod_id
+        and author_id = (
+          select
+            auth.uid ()
+        )
+    )
+  );
+
+drop policy if exists "Creators and admins can update releases" on public.mod_releases;
+
+create policy "Creators and admins can update releases" on public.mod_releases
+for update
+  using (
     exists (
       select
         1
@@ -352,18 +508,28 @@ with
         public.mods
       where
         id = mod_releases.mod_id
-        and (
-          author_id = (
-            select
-              auth.uid ()
-          )
-          or author_id is null
+        and author_id = (
+          select
+            auth.uid ()
         )
     )
-    or (
+    or public.is_admin_user ()
+  )
+with
+  check (
+    exists (
       select
-        auth.role ()
-    ) = 'anon'
+        1
+      from
+        public.mods
+      where
+        id = mod_releases.mod_id
+        and author_id = (
+          select
+            auth.uid ()
+        )
+    )
+    or public.is_admin_user ()
   );
 
 drop policy if exists "Creators can delete releases of their own mods" on public.mod_releases;
@@ -381,10 +547,7 @@ create policy "Creators can delete releases of their own mods" on public.mod_rel
           auth.uid ()
       )
   )
-  or (
-    select
-      auth.role ()
-  ) = 'anon'
+  or public.is_admin_user ()
 );
 
 -- --- Ratings Policies ---
@@ -402,7 +565,11 @@ with
     (
       select
         auth.role ()
-    ) in ('authenticated', 'anon')
+    ) = 'authenticated'
+    and (
+      select
+        auth.uid ()
+    ) = user_id
   );
 
 drop policy if exists "Authenticated users can update their ratings" on public.mod_ratings;
@@ -414,10 +581,6 @@ for update
       select
         auth.uid ()
     ) = user_id
-    or (
-      select
-        auth.role ()
-    ) = 'anon'
   )
 with
   check (
@@ -425,10 +588,6 @@ with
       select
         auth.uid ()
     ) = user_id
-    or (
-      select
-        auth.role ()
-    ) = 'anon'
   );
 
 drop policy if exists "Authenticated users can delete their ratings" on public.mod_ratings;
@@ -438,10 +597,6 @@ create policy "Authenticated users can delete their ratings" on public.mod_ratin
     select
       auth.uid ()
   ) = user_id
-  or (
-    select
-      auth.role ()
-  ) = 'anon'
 );
 
 -- ==============================================================================
@@ -458,27 +613,47 @@ authenticated;
 
 grant
 select
-,
-  insert,
-update,
-delete on table public.mods to anon,
-authenticated;
+  on table public.mods to anon;
 
 grant
 select
 ,
   insert,
 update,
-delete on table public.mod_releases to anon,
-authenticated;
+delete on table public.mods to authenticated;
+
+grant
+select
+  on table public.mod_releases to anon;
 
 grant
 select
 ,
   insert,
 update,
-delete on table public.mod_ratings to anon,
-authenticated;
+delete on table public.mod_releases to authenticated;
+
+grant
+select
+  on table public.mod_ratings to anon;
+
+grant
+select
+,
+  insert,
+update,
+delete on table public.mod_ratings to authenticated;
+
+grant
+select
+  on table public.profiles to anon;
+
+grant
+select
+,
+  insert,
+update,
+delete on table public.profiles to authenticated;
 
 grant
 select
@@ -487,21 +662,35 @@ select
 
 grant
 select
-  on table public.admins to anon,
-  authenticated;
+  on table public.admins to authenticated;
+
+grant
+select
+  on table public.mod_collections to anon;
 
 grant
 select
 ,
   insert,
 update,
-delete on table public.mod_collections to anon,
-authenticated;
+delete on table public.mod_collections to authenticated;
 
 grant usage,
 select
   on all sequences in schema public to anon,
   authenticated;
+
+grant
+execute on function public.is_admin_user () to anon,
+authenticated;
+
+grant
+execute on function public.increment_mod_downloads (text) to anon,
+authenticated;
+
+grant
+execute on function public.increment_collection_downloads (text) to anon,
+authenticated;
 
 -- ==============================================================================
 -- SECURITY HARDENING

@@ -24,11 +24,13 @@ from ..async_workers import (
 )
 from ..components import (
     AuthDialog,
+    CreatorProfileDialog,
     DependencyInstallDialog,
     ModCardWidget,
     PublishModDialog,
     RatingDialog,
     UnpublishModDialog,
+    build_creator_info_from_mod,
 )
 from .base import ModBrowserDialogBase
 
@@ -154,6 +156,7 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
                     card.publish_requested.connect(self._on_card_publish_requested)
                     card.unpublish_requested.connect(self._on_unpublish_requested)
                     card.dependency_clicked.connect(self._on_dependency_clicked)
+                    card.creator_clicked.connect(self._on_creator_clicked)
 
                     self.cards_layout.addWidget(card)
                     self._cards.append(card)
@@ -192,6 +195,19 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
     def _on_dependency_clicked(self, mod_id: str) -> None:
         """Filters the catalog search bar to locate a clicked dependency."""
         self.filter_bar.search_input.setText(mod_id)
+
+    def _on_creator_clicked(self, item: CommunityModItem) -> None:
+        """Opens the public Creator Profile viewer for the clicked author."""
+        info = build_creator_info_from_mod(item)
+        dlg = CreatorProfileDialog(
+            info,
+            catalog_items=self.client._catalog_items,
+            show_filter_actions=True,
+            parent=self,
+        )
+        dlg.filter_author_requested.connect(self.filter_bar.search_input.setText)
+        dlg.item_selected.connect(self.filter_bar.search_input.setText)
+        dlg.exec()
 
     def _run_install_flow(self, item: CommunityModItem, *, action: str) -> None:
         installed = resolve_dependency_states(self.mod_manager.mods_dir).installed

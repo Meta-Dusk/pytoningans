@@ -11,6 +11,16 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Optional, Any, Callable
 
+from ..validation import (
+    MAX_ARCHIVE_COMPRESSED_BYTES,
+    MAX_ARCHIVE_EXTRACTED_BYTES,
+    MAX_ARCHIVE_FILE_COUNT,
+    MAX_ARCHIVE_SINGLE_FILE_BYTES,
+    MAX_MANIFEST_JSON_BYTES,
+)
+
+_EXTRACT_CHUNK_SIZE: int = 65536
+
 IGNORED_ARCHIVE_PATTERNS: set[str] = {
     "__pycache__",
     ".git",
@@ -100,7 +110,7 @@ def export_mod_or_pack_to_zip(
             message=f"Failed to export archive: {str(e)}",
         )
 
-
+# TODO: Refactor `extract_mod_or_pack_from_zip()` method to be more readable by having less indentations, or just convert it to a class
 def extract_mod_or_pack_from_zip(
     zip_path: Path,
     target_mods_dir: Path,
@@ -124,14 +134,49 @@ def extract_mod_or_pack_from_zip(
             success=False, message="Selected file is not a valid ZIP archive."
         )
 
+    if zip_path.stat().st_size > MAX_ARCHIVE_COMPRESSED_BYTES:
+        return ArchiveResult(
+            success=False,
+            message=(
+                "Security violation: archive exceeds maximum allowed compressed size "
+                f"({MAX_ARCHIVE_COMPRESSED_BYTES // (1024 * 1024)} MB)."
+            ),
+        )
+
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
-            namelist: list[str] = zf.namelist()
-            if not namelist:
+            infolist: list[zipfile.ZipInfo] = zf.infolist()
+            if not infolist:
                 return ArchiveResult(success=False, message="Archive is empty.")
+            if len(infolist) > MAX_ARCHIVE_FILE_COUNT:
+                return ArchiveResult(
+                    success=False,
+                    message=(
+                        f"Security violation: archive contains {len(infolist)} entries "
+                        f"(limit: {MAX_ARCHIVE_FILE_COUNT})."
+                    ),
+                )
 
-            # Zip-slip security validation
-            for name in namelist:
+            namelist: list[str] = [info.filename for info in infolist]
+
+            # Zip-slip, drive-letter, and symlink security validation
+            for member in infolist:
+                name: str = member.filename
+                if stat.S_ISLNK(member.external_attr >> 16):
+                    return ArchiveResult(
+                        success=False,
+                        message=(
+                            f"Security violation: symbolic link detected in '{name}'."
+                        ),
+                    )
+                normalized: str = name.replace("\\", "/")
+                parts: list[str] = [p for p in normalized.split("/") if p]
+                has_drive: bool = len(normalized) >= 2 and normalized[1] == ":"
+                if normalized.startswith("/") or has_drive or ".." in parts:
+                    return ArchiveResult(
+                        success=False,
+                        message=f"Security violation: path traversal detected in '{name}'.",
+                    )
                 dest: Path = (target_mods_dir / name).resolve()
                 if dest.is_relative_to(target_mods_dir):
                     continue
@@ -176,12 +221,20 @@ def extract_mod_or_pack_from_zip(
                         target_manifest = wrapper_candidate
                         break
 
-                # Primary: Extract 'id' from manifest file
+                # Primary: Extract 'id' from manifest file (bounded read)
                 if target_manifest is not None:
                     try:
-                        manifest_bytes: bytes = zf.read(target_manifest)
-                        manifest_data: dict[str, Any] = json.loads(manifest_bytes.decode("utf-8"))
-                        resolved_folder_name = manifest_data.get("id")
+                        manifest_info: zipfile.ZipInfo = zf.getinfo(target_manifest)
+                        if manifest_info.file_size <= MAX_MANIFEST_JSON_BYTES:
+                            with zf.open(manifest_info) as mf:
+                                manifest_bytes: bytes = mf.read(
+                                    MAX_MANIFEST_JSON_BYTES + 1
+                                )
+                            if len(manifest_bytes) <= MAX_MANIFEST_JSON_BYTES:
+                                manifest_data: dict[str, Any] = json.loads(
+                                    manifest_bytes.decode("utf-8")
+                                )
+                                resolved_folder_name = manifest_data.get("id")
                     except Exception:
                         pass
 
@@ -213,7 +266,8 @@ def extract_mod_or_pack_from_zip(
                 stage_dir: Path = Path(stage_temp_dir) / safe_folder_name
                 stage_dir.mkdir(parents=True, exist_ok=True)
 
-                for member in zf.infolist():
+                total_extracted_bytes: int = 0
+                for member in infolist:
                     if has_single_wrapper:
                         # Strip wrapper prefix
                         relative_parts: list[str] = member.filename.strip(
@@ -238,8 +292,30 @@ def extract_mod_or_pack_from_zip(
                         target_path.mkdir(parents=True, exist_ok=True)
                     else:
                         target_path.parent.mkdir(parents=True, exist_ok=True)
+                        file_bytes: int = 0
                         with zf.open(member) as src_file, open(target_path, "wb") as dst_file:
-                            shutil.copyfileobj(src_file, dst_file)
+                            while chunk := src_file.read(_EXTRACT_CHUNK_SIZE):
+                                file_bytes += len(chunk)
+                                total_extracted_bytes += len(chunk)
+                                if file_bytes > MAX_ARCHIVE_SINGLE_FILE_BYTES:
+                                    return ArchiveResult(
+                                        success=False,
+                                        message=(
+                                            "Security violation: file "
+                                            f"'{member.filename}' exceeds single-file "
+                                            "size limit."
+                                        ),
+                                    )
+                                if total_extracted_bytes > MAX_ARCHIVE_EXTRACTED_BYTES:
+                                    return ArchiveResult(
+                                        success=False,
+                                        message=(
+                                            "Security violation: extracted archive "
+                                            "exceeds maximum allowed size "
+                                            f"({MAX_ARCHIVE_EXTRACTED_BYTES // (1024 * 1024)} MB)."
+                                        ),
+                                    )
+                                dst_file.write(chunk)
 
                 # Staging succeeded. Deploy to dest_dir.
                 if dest_dir.exists() and overwrite:
