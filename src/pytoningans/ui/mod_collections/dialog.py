@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QStackedWidget,
+    QTabWidget,
     QVBoxLayout,
     QWidget,
 )
@@ -33,18 +34,26 @@ from ...core.mod_manager import (
     parse_dependency_spec,
 )
 from ...utils import get_main_icon, restart_application, track_worker
-from ..mod_browser.async_workers import BatchModInstallWorker, CatalogSyncWorker
+from ..mod_browser.async_workers import (
+    BatchModInstallWorker,
+    CatalogSyncWorker,
+    CollectionPublishWorker,
+)
+from ..mod_browser.auth import AuthManager
 from ..mod_browser.client import ModBrowserClient
+from ..mod_browser.components.auth_dialog import AuthDialog
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import IconLabel, UiIcon, apply_button_icon, get_themed_icon, repolish
 from ..title_bar import CustomTitleBar
+from .community_tab import CommunityCollectionsTab
 from .editor_dialog import CollectionEditorDialog
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QResizeEvent
     from ...core.mod_manager import ModManager
     from ..main_menu import MainMenu
-    from ..mod_browser.models import CommunityModItem
+    from ..mod_browser import CommunityModItem
+    from ..mod_browser.auth import UserProfile
 
 _ROLE_COL_ID: int = int(Qt.ItemDataRole.UserRole)
 
@@ -60,6 +69,7 @@ class ModCollectionsDialog(QDialog):
         *,
         main_menu: Optional[MainMenu] = None,
         collection_manager: Optional[ModCollectionManager] = None,
+        initial_tab: int = 0,
         parent: Optional[QWidget] = None,
     ) -> None:
         super().__init__(parent)
@@ -70,18 +80,25 @@ class ModCollectionsDialog(QDialog):
         self.collection_manager: ModCollectionManager = (
             collection_manager or ModCollectionManager()
         )
-        self._browser_client: Optional[ModBrowserClient] = None
-        self._active_worker: Optional[CatalogSyncWorker | BatchModInstallWorker] = None
+        self._browser_client: ModBrowserClient = ModBrowserClient(
+            self.mod_manager.mods_dir
+        )
+        self._active_worker: Optional[
+            CatalogSyncWorker | BatchModInstallWorker | CollectionPublishWorker
+        ] = None
         self._collections_by_id: dict[str, ModCollection] = {}
         self._reports_by_id: dict[str, CollectionStatusReport] = {}
 
         self._setup_ui()
         self._refresh_collections()
+        if initial_tab == 1:
+            self.tabs.setCurrentIndex(1)
+            self.community_tab.maybe_initial_sync()
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
-        self.setMinimumSize(840, 520)
-        self.resize(900, 580)
+        self.setMinimumSize(860, 540)
+        self.resize(940, 610)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -90,13 +107,16 @@ class ModCollectionsDialog(QDialog):
         self.title_bar = CustomTitleBar(self, "Mod Collections")
         root.addWidget(self.title_bar)
 
-        content = QWidget(self)
-        content_layout = QHBoxLayout(content)
-        content_layout.setContentsMargins(16, 14, 16, 14)
+        self.tabs = QTabWidget(self)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
+
+        local_page = QWidget(self)
+        content_layout = QHBoxLayout(local_page)
+        content_layout.setContentsMargins(12, 12, 12, 12)
         content_layout.setSpacing(14)
 
         # Left column: Saved collections + create/snapshot/import
-        left_col = QWidget(content)
+        left_col = QWidget(local_page)
         left_col.setFixedWidth(265)
         left_layout = QVBoxLayout(left_col)
         left_layout.setContentsMargins(0, 0, 0, 0)
@@ -131,7 +151,7 @@ class ModCollectionsDialog(QDialog):
         content_layout.addWidget(left_col)
 
         # Right column: stacked empty state vs detail view
-        self.right_stack = QStackedWidget(content)
+        self.right_stack = QStackedWidget(local_page)
 
         empty_page = QWidget()
         empty_layout = QVBoxLayout(empty_page)
@@ -156,10 +176,38 @@ class ModCollectionsDialog(QDialog):
         self.right_stack.addWidget(detail_page)
         content_layout.addWidget(self.right_stack, stretch=1)
 
-        root.addWidget(content, stretch=1)
+        self.tabs.addTab(local_page, "My Collections")
+        self.community_tab = CommunityCollectionsTab(
+            self.mod_manager,
+            self.collection_manager,
+            self._browser_client,
+            parent=self,
+        )
+        self.community_tab.collection_saved.connect(self._on_community_collection_saved)
+        self.tabs.addTab(self.community_tab, "Community Collections")
+
+        root.addWidget(self.tabs, stretch=1)
 
         self.grip = CustomSizeGrip(self)
         self.grip.setFixedSize(16, 16)
+
+    def _on_tab_changed(self, index: int) -> None:
+        if index == 1:
+            self.community_tab.maybe_initial_sync()
+
+    def _on_community_collection_saved(
+        self, local_col_id: str, install_missing: bool
+    ) -> None:
+        self.tabs.setCurrentIndex(0)
+        self._refresh_collections(select_id=local_col_id)
+        if install_missing:
+            self._on_install_missing_clicked()
+        else:
+            QMessageBox.information(
+                self,
+                "Collection Saved",
+                "Saved the community collection to 'My Collections'.",
+            )
 
     def _build_detail_page(self) -> QWidget:
         page = QWidget()
@@ -263,12 +311,17 @@ class ModCollectionsDialog(QDialog):
         self.export_btn.clicked.connect(self._on_export_clicked)
         self.dup_btn = QPushButton("Duplicate")
         self.dup_btn.clicked.connect(self._on_duplicate_clicked)
+        self.publish_btn = QPushButton("Publish")
+        self.publish_btn.setToolTip("Publish or update this collection in Community Collections")
+        apply_button_icon(self.publish_btn, UiIcon.CLOUD, size=13)
+        self.publish_btn.clicked.connect(self._on_publish_clicked)
         self.del_btn = QPushButton("Delete")
         self.del_btn.setObjectName("DangerBtn")
         self.del_btn.clicked.connect(self._on_delete_clicked)
         mgmt_row.addWidget(self.edit_btn)
         mgmt_row.addWidget(self.export_btn)
         mgmt_row.addWidget(self.dup_btn)
+        mgmt_row.addWidget(self.publish_btn)
         mgmt_row.addStretch()
         mgmt_row.addWidget(self.del_btn)
         layout.addLayout(mgmt_row)
@@ -590,6 +643,78 @@ class ModCollectionsDialog(QDialog):
         elif not busy:
             self.install_status_lbl.hide()
 
+    def _on_publish_clicked(self) -> None:
+        col_id = self._current_collection_id()
+        if not col_id or col_id not in self._collections_by_id:
+            return
+        col = self._collections_by_id[col_id]
+        if not col.packs and not col.mods:
+            QMessageBox.warning(
+                self,
+                "Empty Collection",
+                "Add at least one modpack or mod before publishing a collection.",
+            )
+            return
+
+        if not self._browser_client.cloud.is_configured:
+            QMessageBox.warning(
+                self,
+                "Cloud Not Configured",
+                "Supabase Cloud is not configured. Connect to cloud in Mod Browser first.",
+            )
+            return
+
+        auth = AuthManager.get()
+        user: Optional[UserProfile] = auth.current_user
+        if user is None or not user.id or user.id.startswith("local_"):
+            auth_dlg = AuthDialog(self)
+            if auth_dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            user = auth.current_user
+            if user is None or not user.id or user.id.startswith("local_"):
+                return
+
+        catalog_ids: set[str] = {item.id for item in self._browser_client._catalog_items}
+        unlisted: list[str] = [
+            item_id for item_id in (col.packs + col.mods)
+            if catalog_ids and item_id not in catalog_ids
+        ]
+        if unlisted:
+            reply = QMessageBox.question(
+                self,
+                "Some Items Not in Community Catalog",
+                f"{len(unlisted)} item(s) in '{col.name}' were not found in the cached "
+                "community catalog:\n• "
+                + "\n• ".join(unlisted[:8])
+                + ("\n• ..." if len(unlisted) > 8 else "")
+                + "\n\nOther users may need to install them manually. Publish anyway?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply != QMessageBox.StandardButton.Yes:
+                return
+
+        self.publish_btn.setEnabled(False)
+        worker = CollectionPublishWorker(
+            self._browser_client, "publish", collection=col
+        )
+        worker.completed.connect(self._on_publish_completed)
+        self._active_worker = worker
+        track_worker(worker)
+        worker.start()
+
+    def _on_publish_completed(
+        self, ok: bool, msg: str, _item: object
+    ) -> None:
+        if not isValid(self):
+            return
+        self.publish_btn.setEnabled(True)
+        self._active_worker = None
+        if ok:
+            self.community_tab.refresh_from_cache()
+            QMessageBox.information(self, "Collection Published", msg)
+        else:
+            QMessageBox.warning(self, "Publish Failed", msg)
+
     def _on_install_missing_clicked(self) -> None:
         col_id: Optional[str] = self._current_collection_id()
         if col_id is None or col_id not in self._reports_by_id:
@@ -598,8 +723,6 @@ class ModCollectionsDialog(QDialog):
         if not missing_ids:
             return
 
-        if self._browser_client is None:
-            self._browser_client = ModBrowserClient(self.mod_manager.mods_dir)
         client: ModBrowserClient = self._browser_client
 
         catalog_ids: set[str] = {item.id for item in client._catalog_items}
@@ -632,9 +755,6 @@ class ModCollectionsDialog(QDialog):
         self._launch_missing_installs(missing_ids)
 
     def _launch_missing_installs(self, missing_ids: tuple[str, ...]) -> None:
-        if self._browser_client is None:
-            self._set_install_busy(False)
-            return
         client: ModBrowserClient = self._browser_client
         catalog_by_id: dict[str, CommunityModItem] = {
             item.id: item for item in client._catalog_items

@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ....core.constants import EntityType
 from ..catalog_seed import DEFAULT_CATALOG_DATA
-from ..models import CommunityModItem
+from ..models import CommunityCollectionItem, CommunityModItem
 from .base import ModBrowserClientBase
 
 if TYPE_CHECKING:
@@ -140,6 +140,63 @@ class CatalogOpsMixin(ModBrowserClientBase):
                 results.sort(key=lambda m: m.created_at, reverse=True)
 
         return results
+
+    def _load_local_collections_cache(self) -> None:
+        """Initializes cached community collections from disk."""
+        if not self._collections_cache_file.exists():
+            return
+        try:
+            cached = json.loads(self._collections_cache_file.read_text(encoding="utf-8"))
+            if isinstance(cached, list):
+                self._community_collections = [
+                    CommunityCollectionItem.from_dict(row)
+                    for row in cached
+                    if isinstance(row, dict)
+                ]
+        except Exception:
+            pass
+
+    def _save_collections_cache(self) -> None:
+        """Saves community collections to local disk cache."""
+        try:
+            data = [item.to_dict() for item in self._community_collections]
+            self._collections_cache_file.write_text(
+                json.dumps(data, indent=2), encoding="utf-8"
+            )
+        except Exception:
+            pass
+
+    def refresh_collections_from_cloud(self) -> tuple[bool, str]:
+        """Fetches community collections from Supabase and refreshes cache."""
+        if not self.cloud.is_configured:
+            return False, "Cloud sync is not configured (Running in Offline Mode)."
+        res = self.cloud.fetch_collections()
+        if not res.success:
+            return False, res.message
+        self._community_collections = [
+            CommunityCollectionItem.from_dict(row)
+            for row in res.data
+            if isinstance(row, dict)
+        ]
+        self._save_collections_cache()
+        return True, f"Loaded {len(self._community_collections)} community collection(s)."
+
+    def get_community_collections(
+        self, query: str = ""
+    ) -> list[CommunityCollectionItem]:
+        """Returns cached community collections filtered by `query`."""
+        q: str = query.strip().lower()
+        if not q:
+            return list(self._community_collections)
+        return [
+            col for col in self._community_collections
+            if q in col.name.lower() or
+            q in col.author.lower() or
+            q in col.description.lower() or
+            any(q in t for t in col.tags) or
+            any(q in p.lower() for p in col.packs) or
+            any(q in m.lower() for m in col.mods)
+        ]
 
 
 def _matches_category(item: CommunityModItem, category: str) -> bool:

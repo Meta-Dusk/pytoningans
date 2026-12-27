@@ -8,10 +8,11 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Optional, Any
 
-from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
-from pytoningans.core.constants import EntityType, VerificationStatus
-from pytoningans.core.mod_manager.dependencies import normalize_dependency_list
-from pytoningans.core.roles import get_github_for_creator, is_developer_account
+from ...core.config_schema import CURRENT_CONFIG_VERSION
+from ...core.constants import EntityType, VerificationStatus
+from ...core.mod_manager.dependencies import normalize_dependency_list
+from ...core.roles import get_github_for_creator, is_developer_account
+from ...core.mod_manager.collections import ModCollection
 from ...utils import get_app_version, _DEFAULT_APP_VERSION, formatted_size
 
 
@@ -362,4 +363,92 @@ class CommunityModItem:
             ),
             verified_by=data.get("verified_by"),
             verified_at=data.get("verified_at"),
+        )
+
+
+@dataclass(slots=True, kw_only=True)
+class CommunityCollectionItem:
+    """DTO representing a curated mod/modpack collection shared in Supabase Cloud."""
+
+    id: str
+    name: str
+    author: str
+    description: str = ""
+    author_id: Optional[str] = None
+    author_badges: list[str] = field(default_factory=list)
+    github_username: Optional[str] = None
+    tags: list[str] = field(default_factory=list)
+    packs: list[str] = field(default_factory=list)
+    mods: list[str] = field(default_factory=list)
+    downloads: int = 0
+    created_at: str = ""
+    updated_at: str = ""
+
+    @property
+    def is_developer(self) -> bool:
+        """Returns True if the author is a recognized PyToNingans core developer."""
+        if "Developer" in self.author_badges:
+            return True
+        return is_developer_account(user_id=self.author_id or "", handle=self.author)
+
+    @property
+    def author_github(self) -> Optional[str]:
+        """Returns GitHub handle for the collection author if available."""
+        if self.github_username:
+            return self.github_username.strip().lstrip("@")
+        return get_github_for_creator(user_id=self.author_id or "", handle=self.author)
+
+    @property
+    def total_items(self) -> int:
+        return len(self.packs) + len(self.mods)
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self.name,
+            "author": self.author,
+            "description": self.description,
+            "author_id": self.author_id,
+            "author_badges": list(self.author_badges),
+            "github_username": self.github_username,
+            "tags": list(self.tags),
+            "packs": list(self.packs),
+            "mods": list(self.mods),
+            "downloads": self.downloads,
+            "created_at": self.created_at,
+            "updated_at": self.updated_at,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> CommunityCollectionItem:
+        return cls(
+            id=str(data.get("id") or "").strip(),
+            name=str(data.get("name") or "").strip() or "Untitled Collection",
+            author=str(data.get("author") or "").strip() or "Community Creator",
+            description=str(data.get("description") or "").strip(),
+            author_id=data.get("author_id"),
+            author_badges=list(data.get("author_badges") or []),
+            github_username=data.get("github_username"),
+            tags=[
+                str(t).strip().lower()
+                for t in (data.get("tags") or [])
+                if str(t).strip()
+            ],
+            packs=[str(p).strip() for p in (data.get("packs") or []) if str(p).strip()],
+            mods=[str(m).strip() for m in (data.get("mods") or []) if str(m).strip()],
+            downloads=int(data.get("downloads", 0) or 0),
+            created_at=str(data.get("created_at") or "")[:10],
+            updated_at=str(data.get("updated_at") or "")[:10],
+        )
+
+    def to_local_collection(self) -> ModCollection:
+        """Converts this community listing into a local `ModCollection` instance."""
+        return ModCollection(
+            id=self.id,
+            name=self.name,
+            description=self.description,
+            author=self.author,
+            tags=list(self.tags),
+            packs=list(self.packs),
+            mods=list(self.mods),
         )

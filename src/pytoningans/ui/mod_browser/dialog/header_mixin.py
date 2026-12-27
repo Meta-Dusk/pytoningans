@@ -63,6 +63,14 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
         self.refresh_btn.clicked.connect(dlg._refresh_catalog)
         primary_layout.addWidget(self.refresh_btn)
 
+        self.collections_btn = QPushButton("Collections")
+        apply_button_icon(self.collections_btn, UiIcon.FLAT_LIST, size=13)
+        self.collections_btn.setToolTip(
+            "Browse, save, and publish community mod collections"
+        )
+        self.collections_btn.clicked.connect(self._on_collections_clicked)
+        primary_layout.addWidget(self.collections_btn)
+
         self.publish_btn = QPushButton("Publish Mod/Pack")
         self.publish_btn.setToolTip(
             "Publish your GitHub-hosted mod or pack to the community"
@@ -94,6 +102,20 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
         secondary_layout.addWidget(self.admin_verify_btn)
 
         return secondary_layout
+
+    def _on_collections_clicked(self) -> None:
+        """Opens Mod Collections dialog directly on the Community Collections tab."""
+        from ...mod_collections import ModCollectionsDialog
+
+        dlg = ModCollectionsDialog(
+            self.mod_manager,
+            main_menu=self.main_menu,
+            initial_tab=1,
+            parent=self,
+        )
+        dlg.collections_applied.connect(self._dlg()._apply_filters)
+        dlg.collections_applied.connect(self.mods_updated.emit)
+        dlg.exec()
 
     def _on_session_expired(self, reason: str) -> None:
         self._update_auth_ui(None)

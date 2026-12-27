@@ -232,3 +232,59 @@ class AdminCheckWorker(QThread):
             self.check_completed.emit(self.cloud.is_admin())
         except Exception:
             self.check_completed.emit(False)
+
+
+class CollectionsSyncWorker(QThread):
+    """Background worker for syncing community mod collections from Supabase."""
+
+    sync_completed = Signal(bool, str, int)
+
+    def __init__(
+        self, client: ModBrowserClient, parent: Optional[QObject] = None
+    ) -> None:
+        super().__init__(parent)
+        self.client: ModBrowserClient = client
+
+    def run(self) -> None:
+        try:
+            ok, msg = self.client.refresh_collections_from_cloud()
+            self.sync_completed.emit(ok, msg, len(self.client._community_collections))
+        except Exception as exc:
+            self.sync_completed.emit(False, f"Collections sync error: {exc}", 0)
+
+
+class CollectionPublishWorker(QThread):
+    """Background worker for publishing or unpublishing a community mod collection."""
+
+    completed = Signal(bool, str, object)
+
+    def __init__(
+        self,
+        client: ModBrowserClient,
+        action: Literal["publish", "unpublish"],
+        *,
+        collection: object = None,
+        collection_id: str = "",
+        parent: Optional[QObject] = None,
+    ) -> None:
+        super().__init__(parent)
+        self.client: ModBrowserClient = client
+        self.action: Literal["publish", "unpublish"] = action
+        self.collection: object = collection
+        self.collection_id: str = collection_id
+
+    def run(self) -> None:
+        try:
+            if self.action == "publish":
+                ok, msg, item = self.client.publish_community_collection(self.collection)
+                self.completed.emit(ok, msg, item)
+                return
+            if self.action == "unpublish":
+                ok, msg = self.client.unpublish_community_collection(self.collection_id)
+                self.completed.emit(ok, msg, None)
+                return
+            self.completed.emit(
+                False, f"Unknown collection action '{self.action}'.", None
+            )
+        except Exception as exc:
+            self.completed.emit(False, f"Collection request failed: {exc}", None)

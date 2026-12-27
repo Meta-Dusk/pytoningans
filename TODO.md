@@ -46,7 +46,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Implement feature of letting people upload their own mod/pack collections.
+- [P2] Rework the Mod Browser window to be less cluttered. Avoid using too much text, such as using the icon equivalent of context actions when possible (make sure it makes sense).
 
 ## Mod Editor Improvements
 

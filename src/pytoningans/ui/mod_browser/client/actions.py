@@ -17,7 +17,7 @@ from ..installer_service import (
     uninstall_installed_mod,
     update_installed_mod,
 )
-from ..models import CommunityModItem, ModRelease, parse_semver
+from ..models import CommunityCollectionItem, CommunityModItem, ModRelease, parse_semver
 from .base import ModBrowserClientBase
 
 if TYPE_CHECKING:
@@ -393,3 +393,74 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
     def _create_placeholder_sprite(self, path: Path) -> None:
         """Generates a valid 32x32 transparent colored PNG sprite sheet placeholder."""
         create_placeholder_sprite(path)
+
+    def publish_community_collection(
+        self, collection: Any
+    ) -> tuple[bool, str, Optional[CommunityCollectionItem]]:
+        """Publishes or updates a local ModCollection in Supabase Cloud."""
+        current_user: Optional[UserProfile] = AuthManager.get().current_user
+        if current_user is None or not current_user.id or current_user.id.startswith("local_"):
+            return (
+                False,
+                "You must sign in to a cloud account to publish collections.",
+                None
+            )
+        if not self.cloud.is_configured:
+            return False, "Cloud database is not configured.", None
+        if not collection.packs and not collection.mods:
+            return False, "Collection must include at least one modpack or mod.", None
+
+        author_name: str = current_user.username or collection.author or "Creator"
+        payload: dict[str, Any] = {
+            "id": collection.id,
+            "name": collection.name,
+            "description": collection.description,
+            "author": author_name,
+            "author_id": current_user.id,
+            "author_badges": list(current_user.badges),
+            "github_username": current_user.github_username,
+            "tags": list(collection.tags),
+            "packs": list(collection.packs),
+            "mods": list(collection.mods),
+        }
+        ok, msg = self.cloud.publish_collection(payload)
+        if not ok:
+            return False, msg, None
+
+        published = CommunityCollectionItem.from_dict(payload)
+        existing_idx: int = next(
+            (
+                i for i,
+                c in enumerate(self._community_collections)
+                if c.id == published.id
+            ),
+            -1,
+        )
+        if existing_idx >= 0:
+            published.downloads = self._community_collections[existing_idx].downloads
+            self._community_collections[existing_idx] = published
+        else:
+            self._community_collections.insert(0, published)
+        self._client()._save_collections_cache()
+        return True, f"Published collection '{published.name}' to the community catalog!", published
+
+    def unpublish_community_collection(self, collection_id: str) -> tuple[bool, str]:
+        """Removes a community collection owned by the current user (or admin)."""
+        current_user: Optional[UserProfile] = AuthManager.get().current_user
+        if (
+            current_user is None or
+            not current_user.id or
+            current_user.id.startswith("local_")
+        ):
+            return False, "You must be signed in to unpublish collections."
+        if not self.cloud.is_configured:
+            return False, "Cloud database is not configured."
+
+        ok, msg = self.cloud.unpublish_collection(collection_id)
+        if not ok:
+            return False, msg
+        self._community_collections = [
+            c for c in self._community_collections if c.id != collection_id
+        ]
+        self._client()._save_collections_cache()
+        return True, msg

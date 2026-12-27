@@ -215,3 +215,4 @@ Open **Mod Collections** from the **Library** section of the **Mod Manager Hub**
   * *Switch to Collection* enables the collection (plus any installed transitive required dependencies) and disables other installed packs and standalone mods.
   * *Enable Collection Only* enables the collection alongside whatever you already have active.
 * **Share via JSON**: Export collections to `.json` files and import them on another machine. If any listed mods or modpacks are not installed locally, click **Install Missing from Browser** to download available items from the community catalog.
+* **Community Collections**: Switch to the **Community Collections** tab (or click **Collections** in the Mod Browser) to browse shared collections, save them locally with one click, and publish your own collections to Supabase Cloud (requires signing in; no GitHub repository required for collections).

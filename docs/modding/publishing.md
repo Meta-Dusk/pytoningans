@@ -103,3 +103,11 @@ flowchart LR
 * **Dependency Badges & Multi-Mod Downloads**: Mods declaring `dependencies` or `optional_dependencies` show color-coded clickable pills on their cards (green when satisfied, red/orange/amber when missing, mismatched, or disabled). Clicking **Install** opens a dependency popup with options to download **all related (optional + required)**, **required only**, **optional only**, or **without any dependencies**.
 * **Database Migration (`002_mod_dependencies.sql`)**: Supabase stores `dependencies` and `optional_dependencies` as `text[]` columns on `public.mods` and `public.mod_releases`. Run `supabase/migrations/002_mod_dependencies.sql` once in the Supabase SQL Editor for existing databases.
 * **Rating System**: Community scores range from 1.0 to 10.0, averaged in real time.
+
+## Publishing Mod Collections
+
+You can also share curated **Mod Collections** directly from the **Mod Collections** dialog (**Publish** button on the **My Collections** tab):
+
+* **No GitHub repo required**: Collections store metadata and mod/modpack ID lists directly in Supabase (`public.mod_collections`).
+* **Cloud account required**: Sign in via the Mod Browser account dialog when prompted.
+* **Discovery & one-click install**: Other users can browse shared collections from **Collections** in the Mod Browser (or the **Community Collections** tab), save them locally, and install missing mods automatically.
