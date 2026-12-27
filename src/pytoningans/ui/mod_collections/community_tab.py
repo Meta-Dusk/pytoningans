@@ -1,7 +1,7 @@
 """Community Collections browser tab for ModCollectionsDialog."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Literal, Optional
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QColor
@@ -35,16 +35,17 @@ if TYPE_CHECKING:
     from ...core.mod_manager import ModManager, ModEntryInfo, ModPack, ModCollection
     from ..mod_browser.auth import UserProfile
     from ..mod_browser.client import ModBrowserClient
-    from ..mod_browser.models import CommunityCollectionItem
+    from ..mod_browser.models import CommunityCollectionItem, CommunityModItem
 
 _ROLE_COL_ID: int = int(Qt.ItemDataRole.UserRole)
+type _LocalSyncState = Literal["not_saved", "up_to_date", "outdated"]
 
 
 class CommunityCollectionsTab(QWidget):
     """Browse, filter, save, install missing items, and unpublish community collections."""
 
-    collection_saved = Signal(str, bool)
-    """Emits `(local_collection_id, install_missing_after)`."""
+    collection_saved = Signal(str, bool, bool)
+    """Emits `(local_collection_id, install_missing_after, was_already_saved)`."""
 
     def __init__(
         self,
@@ -268,6 +269,27 @@ class CommunityCollectionsTab(QWidget):
         val = item.data(_ROLE_COL_ID)
         return str(val) if val else None
 
+    def _get_local_sync_state(self, col: CommunityCollectionItem) -> _LocalSyncState:
+        """Checks whether `col` is already saved locally and matches the cloud copy."""
+        local: Optional[ModCollection] = self.collection_manager.get_collection(col.id)
+        if local is None:
+            return "not_saved"
+        local_key = (
+            local.name,
+            local.description,
+            sorted(local.packs),
+            sorted(local.mods),
+            sorted(local.tags),
+        )
+        cloud_key = (
+            col.name,
+            col.description,
+            sorted(col.packs),
+            sorted(col.mods),
+            sorted(col.tags),
+        )
+        return "up_to_date" if local_key == cloud_key else "outdated"
+
     def _render_list(self, *, select_id: Optional[str] = None) -> None:
         target_id: Optional[str] = select_id or self._current_item_id()
         query: str = self.search_edit.text().strip()
@@ -280,10 +302,24 @@ class CommunityCollectionsTab(QWidget):
         self.collections_list.clear()
         sel_row: int = -1
         for idx, col in enumerate(items):
-            sub: str = f"by {col.author} • {col.total_items} item(s) • {col.downloads} dl"
-            lw_item = QListWidgetItem(f"{col.name}\n  {sub}")
+            sync_state: _LocalSyncState = self._get_local_sync_state(col)
+            parts: list[str] = [
+                f"by {col.author}",
+                f"{col.total_items} item(s)",
+                f"{col.downloads} dl"
+            ]
+            if sync_state == "up_to_date":
+                parts.append("Saved")
+            elif sync_state == "outdated":
+                parts.append("Update Available")
+            lw_item = QListWidgetItem(f"{col.name}\n  {' • '.join(parts)}")
             lw_item.setData(_ROLE_COL_ID, col.id)
-            lw_item.setIcon(get_themed_icon(UiIcon.FLAT_LIST, size=14))
+            if sync_state == "up_to_date":
+                lw_item.setIcon(get_themed_icon(UiIcon.CHECK, size=14, color="#22c55e"))
+            elif sync_state == "outdated":
+                lw_item.setIcon(get_themed_icon(UiIcon.UPDATE, size=14, color="#38bdf8"))
+            else:
+                lw_item.setIcon(get_themed_icon(UiIcon.FLAT_LIST, size=14))
             self.collections_list.addItem(lw_item)
             if target_id and col.id == target_id:
                 sel_row = idx
@@ -338,9 +374,16 @@ class CommunityCollectionsTab(QWidget):
         else:
             self.detail_desc_lbl.hide()
 
+        catalog_by_id: dict[str, CommunityModItem] = {
+            item.id: item for item in self.browser_client._catalog_items
+        }
+        has_catalog: bool = bool(catalog_by_id)
+        sync_state: _LocalSyncState = self._get_local_sync_state(col)
+
         self.detail_items_list.clear()
-        missing_count: int = 0
         installed_count: int = 0
+        downloadable_count: int = 0
+        unavailable_count: int = 0
 
         for pid in col.packs:
             pack: Optional[ModPack] = installed_packs.get(pid)
@@ -348,8 +391,23 @@ class CommunityCollectionsTab(QWidget):
                 installed_count += 1
                 row = QListWidgetItem(f"[Pack] {pack.name}  —  Installed")
                 row.setIcon(get_themed_icon(UiIcon.CHECK, size=14, color="#22c55e"))
+            elif pid in catalog_by_id:
+                downloadable_count += 1
+                cat_item = catalog_by_id[pid]
+                row = QListWidgetItem(
+                    f"[Pack] {cat_item.name}  —  Downloadable (v{cat_item.version})"
+                )
+                row.setIcon(get_themed_icon(UiIcon.DOWNLOAD, size=14, color="#89b4fa"))
+                row.setForeground(QColor("#89b4fa"))
+            elif has_catalog:
+                unavailable_count += 1
+                row = QListWidgetItem(
+                    f"[Pack] {pid}  —  Unavailable Online (Local-Only)"
+                )
+                row.setIcon(get_themed_icon(UiIcon.WARNING, size=14, color="#f87171"))
+                row.setForeground(QColor("#f87171"))
             else:
-                missing_count += 1
+                unavailable_count += 1
                 row = QListWidgetItem(f"[Pack] {pid}  —  Missing")
                 row.setIcon(get_themed_icon(UiIcon.WARNING, size=14, color="#fbbf24"))
                 row.setForeground(QColor("#fbbf24"))
@@ -361,25 +419,77 @@ class CommunityCollectionsTab(QWidget):
                 installed_count += 1
                 row = QListWidgetItem(f"[Mod] {entry.display_name}  —  Installed")
                 row.setIcon(get_themed_icon(UiIcon.CHECK, size=14, color="#22c55e"))
+            elif mid in catalog_by_id:
+                downloadable_count += 1
+                cat_item = catalog_by_id[mid]
+                row = QListWidgetItem(
+                    f"[Mod] {cat_item.name}  —  Downloadable (v{cat_item.version})"
+                )
+                row.setIcon(get_themed_icon(UiIcon.DOWNLOAD, size=14, color="#89b4fa"))
+                row.setForeground(QColor("#89b4fa"))
+            elif has_catalog:
+                unavailable_count += 1
+                row = QListWidgetItem(
+                    f"[Mod] {mid}  —  Unavailable Online (Local-Only)"
+                )
+                row.setIcon(get_themed_icon(UiIcon.WARNING, size=14, color="#f87171"))
+                row.setForeground(QColor("#f87171"))
             else:
-                missing_count += 1
+                unavailable_count += 1
                 row = QListWidgetItem(f"[Mod] {mid}  —  Missing")
                 row.setIcon(get_themed_icon(UiIcon.WARNING, size=14, color="#fbbf24"))
                 row.setForeground(QColor("#fbbf24"))
             self.detail_items_list.addItem(row)
 
-        if missing_count == 0 and installed_count > 0:
-            self.status_pill.setText("All Installed")
-            self.status_pill.setObjectName("PillVersion")
-        elif missing_count > 0:
-            self.status_pill.setText(f"{installed_count} Installed, {missing_count} Missing")
-            self.status_pill.setObjectName("PillVersionLegacy")
+        pill_parts: list[str] = []
+        if sync_state == "up_to_date":
+            pill_parts.append("Saved")
+        elif sync_state == "outdated":
+            pill_parts.append("Update Available")
+        if downloadable_count == 0 and unavailable_count == 0 and installed_count > 0:
+            pill_parts.append("All Installed")
         else:
-            self.status_pill.setText("Empty")
-            self.status_pill.setObjectName("PillVersion")
+            if installed_count > 0:
+                pill_parts.append(f"{installed_count} Installed")
+            if downloadable_count > 0:
+                pill_parts.append(f"{downloadable_count} Downloadable")
+            if unavailable_count > 0:
+                pill_parts.append(
+                    f"{unavailable_count} Unavailable Online"
+                    if has_catalog
+                    else f"{unavailable_count} Missing"
+                )
+        self.status_pill.setText(" • ".join(pill_parts) or "Empty")
+        self.status_pill.setObjectName(
+            "PillVersionLegacy" if (unavailable_count > 0 or sync_state == "outdated") else "PillVersion"
+        )
         repolish(self.status_pill)
 
-        self.save_install_btn.setVisible(missing_count > 0)
+        if sync_state == "up_to_date":
+            self.save_btn.setText("Open in My Collections")
+            apply_button_icon(self.save_btn, UiIcon.CHECK, size=13, color="#22c55e")
+        elif sync_state == "outdated":
+            self.save_btn.setText("Update Local Copy")
+            apply_button_icon(self.save_btn, UiIcon.UPDATE, size=13, color="#38bdf8")
+        else:
+            self.save_btn.setText("Save to My Collections")
+            apply_button_icon(self.save_btn, UiIcon.DOWNLOAD, size=13)
+
+        if downloadable_count > 0:
+            if sync_state == "up_to_date":
+                self.save_install_btn.setText(f"Install Missing ({downloadable_count})")
+            elif sync_state == "outdated":
+                self.save_install_btn.setText(
+                    f"Update and Install Missing ({downloadable_count})"
+                )
+            else:
+                self.save_install_btn.setText(
+                    f"Save and Install Missing ({downloadable_count})"
+                )
+            self.save_install_btn.show()
+        else:
+            self.save_install_btn.hide()
+
         self.unpub_btn.setVisible(self._can_unpublish(col))
 
     def _save_selected(self, *, install_missing: bool) -> None:
@@ -387,20 +497,49 @@ class CommunityCollectionsTab(QWidget):
         if not col_id or col_id not in self._items_by_id:
             return
         col: CommunityCollectionItem = self._items_by_id[col_id]
+        sync_state: _LocalSyncState = self._get_local_sync_state(col)
+
+        if sync_state == "up_to_date":
+            self.collection_saved.emit(col.id, install_missing, True)
+            return
+
         local: ModCollection = col.to_local_collection()
-        existing: Optional[ModCollection] = (
-            self.collection_manager.get_collection(local.id)
-        )
-        if existing is not None:
-            local.id = self.collection_manager.make_unique_id(local.name)
+        if sync_state == "outdated":
+            msg_box = QMessageBox(self)
+            msg_box.setWindowTitle("Update Saved Collection")
+            msg_box.setIcon(QMessageBox.Icon.Question)
+            msg_box.setText(
+                f"You already have '{col.name}' saved locally, and the cloud version differs.\n\n"
+                "Do you want to update your existing local copy or save as a new copy?"
+            )
+            update_btn = msg_box.addButton(
+                "Update Existing Local Copy", QMessageBox.ButtonRole.AcceptRole
+            )
+            copy_btn = msg_box.addButton(
+                "Save as New Copy", QMessageBox.ButtonRole.ActionRole
+            )
+            msg_box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+            msg_box.exec()
+            clicked = msg_box.clickedButton()
+            if clicked == update_btn:
+                local.id = col.id
+            elif clicked == copy_btn:
+                local.id = self.collection_manager.make_unique_id(local.name)
+            else:
+                return
+        else:
+            local.id = col.id
+
         saved: ModCollection = self.collection_manager.save_collection(local)
 
-        # Best-effort download counter bump
-        col.downloads += 1
-        self.browser_client.cloud.increment_collection_downloads(col.id, col.downloads)
-        self.browser_client._save_collections_cache()
+        if sync_state == "not_saved":
+            col.downloads += 1
+            self.browser_client.cloud.increment_collection_downloads(
+                col.id, col.downloads
+            )
+            self.browser_client._save_collections_cache()
         self._render_list(select_id=col.id)
-        self.collection_saved.emit(saved.id, install_missing)
+        self.collection_saved.emit(saved.id, install_missing, False)
 
     def _on_unpublish_clicked(self) -> None:
         col_id: Optional[str] = self._current_item_id()

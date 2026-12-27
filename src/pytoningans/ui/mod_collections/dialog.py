@@ -50,6 +50,7 @@ from .editor_dialog import CollectionEditorDialog
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QResizeEvent
+    from PySide6.QtWidgets import QAbstractButton
     from ...core.mod_manager import ModManager
     from ..main_menu import MainMenu
     from ..mod_browser import CommunityModItem
@@ -57,7 +58,7 @@ if TYPE_CHECKING:
 
 _ROLE_COL_ID: int = int(Qt.ItemDataRole.UserRole)
 
-
+# TODO: Refactor ModCollectionsDialog to be more modular!
 class ModCollectionsDialog(QDialog):
     """Curated mod & modpack collections manager with Switch/Additive activation."""
 
@@ -193,16 +194,17 @@ class ModCollectionsDialog(QDialog):
 
     def _on_tab_changed(self, index: int) -> None:
         if index == 1:
+            self.community_tab.refresh_from_cache()
             self.community_tab.maybe_initial_sync()
 
     def _on_community_collection_saved(
-        self, local_col_id: str, install_missing: bool
+        self, local_col_id: str, install_missing: bool, was_already_saved: bool
     ) -> None:
         self.tabs.setCurrentIndex(0)
         self._refresh_collections(select_id=local_col_id)
         if install_missing:
             self._on_install_missing_clicked()
-        else:
+        elif not was_already_saved:
             QMessageBox.information(
                 self,
                 "Collection Saved",
@@ -436,14 +438,43 @@ class ModCollectionsDialog(QDialog):
             self.missing_frame.hide()
             self.install_status_lbl.hide()
 
+        catalog_by_id: dict[str, CommunityModItem] = {
+            item.id: item for item in self._browser_client._catalog_items
+        }
+        has_catalog: bool = bool(catalog_by_id)
+
         self.detail_items_list.clear()
         for entry in report.items:
             kind_lbl: str = "[Pack]" if entry.is_pack else "[Mod]"
             if not entry.installed:
-                text: str = f"{kind_lbl} {entry.item_id}  —  Missing"
-                item = QListWidgetItem(text)
-                item.setIcon(get_themed_icon(UiIcon.WARNING, size=14, color="#f87171"))
-                item.setForeground(QColor("#f87171"))
+                if entry.item_id in catalog_by_id:
+                    cat_item = catalog_by_id[entry.item_id]
+                    text: str = (
+                        f"{kind_lbl} {cat_item.name}  —  "
+                        f"Downloadable (v{cat_item.version})"
+                    )
+                    item = QListWidgetItem(text)
+                    item.setIcon(
+                        get_themed_icon(UiIcon.DOWNLOAD, size=14, color="#89b4fa")
+                    )
+                    item.setForeground(QColor("#89b4fa"))
+                elif has_catalog:
+                    text = (
+                        f"{kind_lbl} {entry.item_id}  —  "
+                        "Unavailable Online (Local-Only)"
+                    )
+                    item = QListWidgetItem(text)
+                    item.setIcon(
+                        get_themed_icon(UiIcon.WARNING, size=14, color="#f87171")
+                    )
+                    item.setForeground(QColor("#f87171"))
+                else:
+                    text = f"{kind_lbl} {entry.item_id}  —  Missing"
+                    item = QListWidgetItem(text)
+                    item.setIcon(
+                        get_themed_icon(UiIcon.WARNING, size=14, color="#fbbf24")
+                    )
+                    item.setForeground(QColor("#fbbf24"))
             elif entry.missing_dependency_error:
                 text = f"{kind_lbl} {entry.display_name}  —  Missing Dep"
                 item = QListWidgetItem(text)
@@ -674,28 +705,88 @@ class ModCollectionsDialog(QDialog):
             if user is None or not user.id or user.id.startswith("local_"):
                 return
 
-        catalog_ids: set[str] = {item.id for item in self._browser_client._catalog_items}
-        unlisted: list[str] = [
-            item_id for item_id in (col.packs + col.mods)
-            if catalog_ids and item_id not in catalog_ids
-        ]
-        if unlisted:
-            reply = QMessageBox.question(
-                self,
-                "Some Items Not in Community Catalog",
-                f"{len(unlisted)} item(s) in '{col.name}' were not found in the cached "
-                "community catalog:\n• "
-                + "\n• ".join(unlisted[:8])
-                + ("\n• ..." if len(unlisted) > 8 else "")
-                + "\n\nOther users may need to install them manually. Publish anyway?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        if not self._browser_client._catalog_items and self._browser_client.cloud.is_configured:
+            self.publish_btn.setEnabled(False)
+            worker = CatalogSyncWorker(self._browser_client)
+            worker.sync_completed.connect(
+                lambda _ok, _msg, _cnt, target_col=col: self._on_catalog_synced_for_publish(
+                    target_col
+                )
             )
-            if reply != QMessageBox.StandardButton.Yes:
+            self._active_worker = worker
+            track_worker(worker)
+            worker.start()
+            return
+
+        self._continue_publish_after_catalog_check(col)
+
+    def _on_catalog_synced_for_publish(self, col: ModCollection) -> None:
+        if not isValid(self):
+            return
+        self.publish_btn.setEnabled(True)
+        self._active_worker = None
+        self._continue_publish_after_catalog_check(col)
+
+    def _continue_publish_after_catalog_check(self, col: ModCollection) -> None:
+        catalog_ids: set[str] = {item.id for item in self._browser_client._catalog_items}
+        target_col: ModCollection = col
+
+        if catalog_ids:
+            published_packs: list[str] = [p for p in col.packs if p in catalog_ids]
+            published_mods: list[str] = [m for m in col.mods if m in catalog_ids]
+            local_only: list[str] = [
+                item_id for item_id in (col.packs + col.mods)
+                if item_id not in catalog_ids
+            ]
+
+            if not published_packs and not published_mods:
+                QMessageBox.warning(
+                    self,
+                    "No Published Items in Collection",
+                    f"None of the mods or modpacks in '{col.name}' are published in the "
+                    "Community Mod Browser yet, so other users would not be able to "
+                    "download them.\n\nPublish at least one mod or modpack first.",
+                )
                 return
+
+            if local_only:
+                msg_box = QMessageBox(self)
+                msg_box.setWindowTitle("Local-Only Items Detected")
+                msg_box.setIcon(QMessageBox.Icon.Warning)
+                preview = "\n• ".join(local_only[:8])
+                if len(local_only) > 8:
+                    preview += "\n• ..."
+                msg_box.setText(
+                    f"{len(local_only)} item(s) in '{col.name}' are not published in the "
+                    f"Community Mod Browser:\n• {preview}\n\n"
+                    "Other users can only auto-download published items."
+                )
+                pub_only_btn = msg_box.addButton(
+                    "Publish Published Items Only", QMessageBox.ButtonRole.AcceptRole
+                )
+                all_btn = msg_box.addButton(
+                    "Publish All Anyway", QMessageBox.ButtonRole.ActionRole
+                )
+                msg_box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+                msg_box.exec()
+                clicked: QAbstractButton = msg_box.clickedButton()
+                if clicked == pub_only_btn:
+                    target_col = ModCollection(
+                        id=col.id,
+                        name=col.name,
+                        description=col.description,
+                        author=col.author,
+                        tags=list(col.tags),
+                        packs=published_packs,
+                        mods=published_mods,
+                        created_at=col.created_at,
+                    )
+                elif clicked != all_btn:
+                    return
 
         self.publish_btn.setEnabled(False)
         worker = CollectionPublishWorker(
-            self._browser_client, "publish", collection=col
+            self._browser_client, "publish", collection=target_col
         )
         worker.completed.connect(self._on_publish_completed)
         self._active_worker = worker

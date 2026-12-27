@@ -247,6 +247,8 @@ class CollectionsSyncWorker(QThread):
 
     def run(self) -> None:
         try:
+            if not self.client._catalog_items and self.client.cloud.is_configured:
+                self.client.refresh_catalog_from_cloud()
             ok, msg = self.client.refresh_collections_from_cloud()
             self.sync_completed.emit(ok, msg, len(self.client._community_collections))
         except Exception as exc:
