@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QEasingCurve, QPointF, QVariantAnimation
 
+from ...audio import ModSoundEvent
 from ...constants import AnimationMeta, BehaviorType, DeathAnimation, EntityState
 from ...settings import SettingsManager
 from .base_mixin import BaseEntityMixin
@@ -78,6 +79,9 @@ class LivingCombatMixin(BaseEntityMixin):
 
         ent._on_damage(amount)
 
+        if actual_damage > 0 and ent.current_health > 0:
+            ent._play_sound_event(ModSoundEvent.HURT)
+
         if ent.current_health <= 0:
             self.die()
         elif (
@@ -121,6 +125,7 @@ class LivingCombatMixin(BaseEntityMixin):
         ent.current_health = 0
         ent._regen_accumulator = 0.0
         ent.is_dead = True
+        ent._play_sound_event(ModSoundEvent.DEATH)
         if ent.ai_sys is not None:
             ent.ai_sys.retaliate_target = None
             ent.ai_sys.retaliate_time_left = 0
@@ -190,6 +195,7 @@ class LivingCombatMixin(BaseEntityMixin):
         ent.current_health = ent.mod_manager.max_health
         ent._regen_accumulator = 0.0
         ent.is_dead = False
+        ent._play_sound_event(ModSoundEvent.REVIVE)
         ent.velocity_y = 0.0
         if ent.ai_sys is not None:
             ent.ai_sys.retaliate_target = None

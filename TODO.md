@@ -26,6 +26,7 @@ but around medium effort required.
 - [P4] Make sure to bundle a modpack as sample content when installing offline. This could just easily be done by simply including specified GitHub repos to be downloaded (mods specifically) in the installer.
 - [P4] Optional Audio Systems. Make as optimized as possible!
 - [P4] Make a website just for hosting the downloads (this will be the alternative for downloading the app, but its download link will just use GitHub as the download mirror). This website will contain a much more stylized approach on showcasing the app (for people who don't want to use GitHub).
+- [P4] Make a startup animation whenever the app launches: show the main logo first, then the loading screen.
 - [P6] Make a GitHub banner for the repo.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 

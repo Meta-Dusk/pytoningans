@@ -70,6 +70,7 @@ from .types import (
     HitboxShapeKind,
     AttackType,
     DeathAnimation,
+    ModSoundEvent,
     ModId,
     OptionalOnHitWindowCallback,
     OptionalOnHitEntityCallback,
@@ -152,6 +153,7 @@ __all__ = [
     "HitboxShapeKind",
     "AttackType",
     "DeathAnimation",
+    "ModSoundEvent",
     "ModId",
     
     # Callback Types

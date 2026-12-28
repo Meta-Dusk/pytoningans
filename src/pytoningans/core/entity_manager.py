@@ -9,7 +9,7 @@ from PySide6.QtGui import QPixmapCache, QGuiApplication
 from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker
 from .settings import SettingsManager
-from .audio import AudioManager
+from .audio import AudioManager, ModSoundEvent
 from .discord_rpc import DiscordRPCManager
 from .logging import LogLevel, LogManager
 
@@ -426,6 +426,7 @@ class EntityManager:
         if custom_data:
             entity.custom_data.update(custom_data)
 
+        entity._play_sound_event(ModSoundEvent.SPAWN)
         self._on_spawn(entity)
         return entity
 

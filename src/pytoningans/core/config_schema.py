@@ -5,7 +5,7 @@ from .constants import (
     EntityState, BehaviorType, AnimationMeta, AttackType, DeathAnimation, EntityType
 )
 
-CURRENT_CONFIG_VERSION = 12
+CURRENT_CONFIG_VERSION = 13
 
 
 def _default_app_version() -> str:
@@ -98,6 +98,7 @@ class ModConfig:
         }
     )
     dialogue: DialogueConfig = field(default_factory=DialogueConfig)
+    sounds: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

@@ -8,6 +8,7 @@ from PySide6.QtGui import QTransform
 
 from .base_mixin import BaseEntityMixin
 from ...api import BaseEntityBehavior, BaseItemBehavior, BaseStructureBehavior
+from ...audio import ModSoundEvent
 from ...constants import EntityState
 
 if TYPE_CHECKING:
@@ -105,6 +106,8 @@ class EntityAnimationMixin(BaseEntityMixin):
 
     def _on_state_change(self, old_state: str, new_state: str) -> None:
         entity: BaseEntity = self._entity()
+        if new_state == EntityState.INTERACT:
+            entity._play_sound_event(ModSoundEvent.INTERACT)
         behavior: Optional[BaseBehavior] = entity.behavior
         if behavior is None:
             return

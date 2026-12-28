@@ -7,7 +7,18 @@ from .manager import (
     MAX_VOICES_PER_SOUND,
     AudioManager,
 )
-from .models import AudioCacheStats, AudioCategory, SystemSound
+from .mod_sounds import (
+    parse_mod_sounds,
+    play_mod_sound_event,
+    serialize_mod_sounds,
+)
+from .models import (
+    AudioCacheStats,
+    AudioCategory,
+    ModSoundBinding,
+    ModSoundEvent,
+    SystemSound,
+)
 
 __all__ = [
     "AudioCacheStats",
@@ -16,5 +27,10 @@ __all__ = [
     "MAX_CACHED_SOUNDS",
     "MAX_SOUND_FILE_BYTES",
     "MAX_VOICES_PER_SOUND",
+    "ModSoundBinding",
+    "ModSoundEvent",
     "SystemSound",
+    "parse_mod_sounds",
+    "play_mod_sound_event",
+    "serialize_mod_sounds",
 ]

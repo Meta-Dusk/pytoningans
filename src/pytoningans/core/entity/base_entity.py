@@ -12,6 +12,7 @@ from ..api import (
     BaseStructureBehavior,
     Pos2D,
 )
+from ..audio import ModSoundEvent, play_mod_sound_event
 from ..constants import EntityState, EntityType, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
 from ..entity.mixins import (
@@ -332,7 +333,36 @@ class BaseEntity(
                 EntityState.JUMPING if up_speed > 0.0 else EntityState.FALLING
             )
 
+        self._play_sound_event(ModSoundEvent.BOUNCE)
         self._on_bounce()
+
+    def play_sound(
+        self,
+        name_or_path: str,
+        *,
+        volume: float = 1.0,
+        cooldown_ms: Optional[int] = None,
+    ) -> bool:
+        """Plays a mapped mod sound event key or relative `.wav` inside this mod."""
+        if self.mod_manager is None:
+            return False
+        return play_mod_sound_event(
+            self.mod_manager.current_mod_path,
+            self.mod_manager.sounds,
+            name_or_path,
+            volume=volume,
+            cooldown_ms=cooldown_ms,
+        )
+
+    def _play_sound_event(self, event: ModSoundEvent | str) -> None:
+        """Fast O(1)-guarded hook for built-in mod sound lifecycle events."""
+        mm: Optional[ModManager] = self.mod_manager
+        if mm is None or not mm.sounds:
+            return
+        key: str = str(event)
+        if key not in mm.sounds:
+            return
+        self.play_sound(key)
 
     def position(self) -> Pos2D:
         """

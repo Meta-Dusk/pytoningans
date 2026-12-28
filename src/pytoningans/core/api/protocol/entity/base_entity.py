@@ -159,6 +159,19 @@ class IBaseEntity(IGraphicsItem, Protocol):
         """Applies an upward bounce impulse and triggers `on_bounce()`."""
         ...
 
+    def play_sound(
+        self,
+        name_or_path: str,
+        *,
+        volume: float = 1.0,
+        cooldown_ms: Optional[int] = None,
+    ) -> bool:
+        """
+        Plays a mapped mod sound event key (e.g. `'hurt'`) or a relative `.wav`
+        file inside the mod folder (e.g. `'sounds/custom.wav'`).
+        """
+        ...
+
     def destroy(self) -> None:
         """Removes the entity from the world, detaches components, and cleans up memory."""
         ...

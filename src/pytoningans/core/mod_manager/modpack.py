@@ -483,7 +483,11 @@ def load_pack_script(
             if owned_name not in registered_names:
                 registered_names.append(owned_name)
 
-        controller = _instantiate_pack_controller(module, manifest)
+        controller: Optional[BaseModPack] = _instantiate_pack_controller(
+            module, manifest
+        )
+        if controller is not None:
+            controller._pack_dir = pack_dir
         return LoadedPackScript(
             controller=controller,
             module=module,

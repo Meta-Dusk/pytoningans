@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QPointF, QRectF, QRect
 from ...api import BaseEntityBehavior, InteractionType, Pos2D
+from ...audio import ModSoundEvent
 from ...constants import AttackType, BehaviorType, EntityState
 from ..physics.helpers import get_compound_body_bounds, get_effective_hitbox
 from ..physics.hitbox_geometry import (
@@ -229,9 +230,13 @@ def process_combat(ai: AISystem) -> None:
                     base_hitbox.x() + base_hitbox.width(),
                     base_hitbox.y(), range_px, base_hitbox.height()
                 )
-            attack_shapes = [(QRectF(atk_hitbox).translated(ai.entity.pos()), None, None)]
+            attack_shapes = [
+                (QRectF(atk_hitbox).translated(ai.entity.pos()), None, None)
+            ]
         else:
             return
+
+    ai.entity._play_sound_event(ModSoundEvent.ATTACK)
 
     # Check desktop window hits if entity is configured to move windows
     if (

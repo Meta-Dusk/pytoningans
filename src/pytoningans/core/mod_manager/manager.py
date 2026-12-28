@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtGui import QPixmap
 
+from ..audio import ModSoundBinding, parse_mod_sounds, serialize_mod_sounds
 from ..config_schema import (
     CURRENT_CONFIG_VERSION, BehaviorConfig, DialogueConfig, ModConfig,
 )
@@ -117,6 +118,7 @@ class ModManager:
         self.plain_dialogue: list[str] = []
         self.death_dialogue: list[str] = []
         self.window_triggers: list[dict[str, Any]] = []
+        self.sounds: dict[str, ModSoundBinding] = {}
 
         self.death_animation: DeathAnimation = DeathAnimation.SPRITE
         self.auto_close_on_death: bool = False
@@ -267,6 +269,9 @@ class ModManager:
 
         parsed_app_version: str = str(data.get("app_version") or "").strip()
         parsed_behavior_script: str = str(data.get("behavior_script") or "").strip()
+        # Parse optional mod sound hooks before constructing ModConfig
+        self.sounds = parse_mod_sounds(data.get("sounds"))
+
         # Instantiate the config to store the entity type
         self.config = ModConfig(
             name=data.get("name", mod_folder_name),
@@ -282,6 +287,7 @@ class ModManager:
             scale=parsed_scale,
             smooth_scaling=parsed_smooth,
             behavior_script=parsed_behavior_script,
+            sounds=serialize_mod_sounds(self.sounds),
         )
 
         # Extract into flat variables
@@ -495,6 +501,7 @@ class ModManager:
                 death_dialogue=self.death_dialogue,
                 window_triggers=self.window_triggers,
             ),
+            sounds=serialize_mod_sounds(self.sounds),
         )
 
         self.config = config

@@ -24,6 +24,33 @@ class SystemSound(StrEnum):
     UI_CLICK = "ui_click"
 
 
+@unique
+class ModSoundEvent(StrEnum):
+    """Standard mod lifecycle/interaction sound events mapped in `config.json`."""
+
+    SPAWN = "spawn"
+    CLICK = "click"
+    DRAG = "drag"
+    INTERACT = "interact"
+    ATTACK = "attack"
+    HURT = "hurt"
+    DEATH = "death"
+    REVIVE = "revive"
+    USE = "use"
+    PICKUP = "pickup"
+    DROP = "drop"
+    BOUNCE = "bounce"
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ModSoundBinding:
+    """Normalized sound binding for a single mod event key."""
+
+    files: tuple[str, ...]
+    volume: float = 1.0
+    cooldown_ms: int = 45
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class AudioCacheStats:
     """Snapshot of the optional audio engine's runtime cache and voice usage."""
