@@ -2,7 +2,15 @@ from __future__ import annotations
 
 from typing import Optional
 from PySide6.QtWidgets import (
-    QWidget, QVBoxLayout, QHBoxLayout, QLabel, QPushButton, QSpinBox, QFrame
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QSpinBox,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
 )
 from PySide6.QtCore import Qt
 
@@ -69,10 +77,32 @@ class AnimationPreviewPanel(QWidget):
         self.prev_frame_btn.setFixedWidth(64)
         self.prev_frame_btn.setEnabled(False)
 
+        self.frame_stack = QStackedWidget()
+        self.frame_stack.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.live_frame_label = QLabel("Frame: 0/0")
+        self.live_frame_label.setObjectName("LiveFrameReadout")
+        self.live_frame_label.setSizePolicy(
+            QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed
+        )
+        self.live_frame_label.setAlignment(
+            Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft
+        )
+        self.live_frame_label.setToolTip(
+            "Live playback frame counter (switch to Manual Mode to scrub frames)."
+        )
+
         self.frame_spin = QSpinBox()
         self.frame_spin.setPrefix("Frame: ")
         self.frame_spin.setMinimum(0)
-        self.frame_spin.setEnabled(False)
+        self.frame_spin.setToolTip(
+            "Scrub or enter a frame index for frame-by-frame inspection."
+        )
+
+        self.frame_stack.addWidget(self.live_frame_label)
+        self.frame_stack.addWidget(self.frame_spin)
+        self.frame_stack.setCurrentIndex(0)
 
         self.next_frame_btn = QPushButton("")
         apply_button_icon(self.next_frame_btn, UiIcon.ARROW_RIGHT, size=13)
@@ -81,7 +111,7 @@ class AnimationPreviewPanel(QWidget):
 
         manual_ctrls.addWidget(self.manual_mode_btn)
         manual_ctrls.addWidget(self.prev_frame_btn)
-        manual_ctrls.addWidget(self.frame_spin, stretch=1)
+        manual_ctrls.addWidget(self.frame_stack, stretch=1)
         manual_ctrls.addWidget(self.next_frame_btn)
 
         layout.addWidget(title)

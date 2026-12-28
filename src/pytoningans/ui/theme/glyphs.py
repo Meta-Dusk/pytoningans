@@ -57,6 +57,7 @@ class UiIcon(StrEnum):
     PLUS = "plus"
     SUN = "sun"
     MOON = "moon"
+    CAMERA = "camera"
 
 
 _GlyphDrawer = Callable[[QPainter, QColor], None]
@@ -489,6 +490,19 @@ def _draw_moon(p: QPainter, c: QColor) -> None:
     p.drawPath(crescent)
 
 
+def _draw_camera(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QRectF(2.0, 5.0, 12.0, 8.0), 1.6, 1.6)
+    hump = QPainterPath()
+    hump.moveTo(5.2, 5.0)
+    hump.lineTo(6.3, 3.1)
+    hump.lineTo(9.7, 3.1)
+    hump.lineTo(10.8, 5.0)
+    p.drawPath(hump)
+    p.drawEllipse(QPointF(8.0, 9.0), 2.3, 2.3)
+
+
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
@@ -534,6 +548,7 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.PLUS: _draw_plus,
     UiIcon.SUN: _draw_sun,
     UiIcon.MOON: _draw_moon,
+    UiIcon.CAMERA: _draw_camera,
 }
 
 

@@ -24,6 +24,14 @@ class WindowCollisionMode(StrEnum):
     UNOCCLUDED_ONLY = "unoccluded_only"
 
 
+@unique
+class ScreenshotSaveMode(StrEnum):
+    SAVE_FILE = "save_file"
+    SAVE_AND_COPY = "save_and_copy"
+    COPY_ONLY = "copy_only"
+    ASK_SAVE_AS = "ask_save_as"
+
+
 @dataclass(slots=True, kw_only=True)
 class AppSettings:
     """Global user preferences and application configuration settings."""
@@ -42,6 +50,8 @@ class AppSettings:
     enable_file_logging: bool = True
     max_log_files: int = 10
     show_fps: bool = False
+    enable_window_screenshots: bool = False
+    screenshot_save_mode: str = ScreenshotSaveMode.SAVE_FILE
     mod_catalog_sort_by: str = "name"
     mod_catalog_sort_ascending: bool = True
     mod_catalog_view_mode: str = "flat"
@@ -97,6 +107,12 @@ class SettingsManager(QObject):
                 enable_file_logging=data.get("enable_file_logging", True),
                 max_log_files=self._clamp_max_log_files(data.get("max_log_files", 10)),
                 show_fps=data.get("show_fps", False),
+                enable_window_screenshots=bool(
+                    data.get("enable_window_screenshots", False)
+                ),
+                screenshot_save_mode=self._normalize_screenshot_mode(
+                    data.get("screenshot_save_mode", ScreenshotSaveMode.SAVE_FILE)
+                ),
                 mod_catalog_sort_by=data.get("mod_catalog_sort_by", "name"),
                 mod_catalog_sort_ascending=data.get("mod_catalog_sort_ascending", True),
                 mod_catalog_view_mode=data.get("mod_catalog_view_mode", "flat"),
@@ -133,6 +149,12 @@ class SettingsManager(QObject):
         except (TypeError, ValueError):
             value = 10
         return max(1, min(100, value))
+
+    @staticmethod
+    def _normalize_screenshot_mode(raw: Any) -> str:
+        valid: set[str] = {m.value for m in ScreenshotSaveMode}
+        val: str = str(raw or "").strip()
+        return val if val in valid else ScreenshotSaveMode.SAVE_FILE
 
     @staticmethod
     def _normalize_id_list(raw: Any) -> list[str]:
@@ -209,6 +231,8 @@ class SettingsManager(QObject):
         enable_file_logging: Optional[bool] = None,
         max_log_files: Optional[int] = None,
         show_fps: Optional[bool] = None,
+        enable_window_screenshots: Optional[bool] = None,
+        screenshot_save_mode: Optional[str] = None,
         mod_catalog_sort_by: Optional[str] = None,
         mod_catalog_sort_ascending: Optional[bool] = None,
         mod_catalog_view_mode: Optional[str] = None,
@@ -310,6 +334,17 @@ class SettingsManager(QObject):
         if show_fps is not None and self.settings.show_fps != show_fps:
             self.settings.show_fps = show_fps
             changed = True
+        if (
+            enable_window_screenshots is not None
+            and self.settings.enable_window_screenshots != enable_window_screenshots
+        ):
+            self.settings.enable_window_screenshots = enable_window_screenshots
+            changed = True
+        if screenshot_save_mode is not None:
+            norm_mode: str = self._normalize_screenshot_mode(screenshot_save_mode)
+            if self.settings.screenshot_save_mode != norm_mode:
+                self.settings.screenshot_save_mode = norm_mode
+                changed = True
         if (
             mod_catalog_sort_by is not None and
             self.settings.mod_catalog_sort_by != mod_catalog_sort_by

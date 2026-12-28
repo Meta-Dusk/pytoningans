@@ -9,6 +9,7 @@ from PySide6.QtGui import QDesktopServices
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QMessageBox,
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (
 
 from pytoningans.core.logging import LogManager
 from pytoningans.core.mod_manager import get_local_api_version, sync_mods_api
-from pytoningans.core.settings import SettingsManager
+from pytoningans.core.settings import ScreenshotSaveMode, SettingsManager
 from ...mod_browser.client import ModBrowserClient
 from pytoningans.utils import (
     clear_app_caches,
@@ -30,6 +31,7 @@ from pytoningans.utils import (
     get_cache_storage_stats,
     get_logs_directory,
     get_mods_directory,
+    get_screenshots_directory,
     get_settings_path,
     open_folder_in_vscode,
 )
@@ -166,6 +168,50 @@ class DeveloperTab(BaseSettingsTab):
         cache_clear_row.addStretch()
         dev_layout.addLayout(cache_clear_row)
 
+        dev_layout.addWidget(create_separator())
+
+        self.window_screenshots_cb = QCheckBox(
+            "Show Window Screenshot Button in Title Bar"
+        )
+        self.window_screenshots_cb.setToolTip(
+            "Adds a camera button to window title bars for clean captures "
+            "(auto-hides the button during capture; right-click for delayed capture, "
+            "Save As, or Copy)."
+        )
+        self.window_screenshots_cb.toggled.connect(self._notify_values_changed)
+        self.window_screenshots_cb.toggled.connect(self._on_window_screenshots_toggled)
+        dev_layout.addWidget(self.window_screenshots_cb)
+
+        screenshot_row = QHBoxLayout()
+        screenshot_row.setSpacing(8)
+        screenshot_row.addWidget(QLabel("Screenshot Action:"))
+
+        self.screenshot_mode_combo = QComboBox()
+        self.screenshot_mode_combo.addItem(
+            "Save PNG to Screenshots folder", ScreenshotSaveMode.SAVE_FILE.value
+        )
+        self.screenshot_mode_combo.addItem(
+            "Save PNG and copy to clipboard", ScreenshotSaveMode.SAVE_AND_COPY.value
+        )
+        self.screenshot_mode_combo.addItem(
+            "Copy to clipboard only", ScreenshotSaveMode.COPY_ONLY.value
+        )
+        self.screenshot_mode_combo.addItem(
+            "Always ask where to save (Save As...)", ScreenshotSaveMode.ASK_SAVE_AS.value
+        )
+        self.screenshot_mode_combo.currentIndexChanged.connect(
+            self._notify_values_changed
+        )
+        screenshot_row.addWidget(self.screenshot_mode_combo, stretch=1)
+
+        self.open_screenshots_btn = QPushButton("Open Folder")
+        self.open_screenshots_btn.setToolTip("Opens Documents/PyToNingans/screenshots")
+        self.open_screenshots_btn.clicked.connect(self._open_screenshots_dir)
+        screenshot_row.addWidget(self.open_screenshots_btn)
+        dev_layout.addLayout(screenshot_row)
+
+        dev_layout.addWidget(create_separator())
+
         self.open_console_btn = QPushButton("Open Developer Console")
         self.open_console_btn.setToolTip(
             "Open the in-app timestamped log viewer and command console."
@@ -258,6 +304,12 @@ class DeveloperTab(BaseSettingsTab):
         self.show_fps_cb.setChecked(settings.show_fps)
         self.file_logging_cb.setChecked(settings.enable_file_logging)
         self.max_log_files_spin.setValue(settings.max_log_files)
+        self.window_screenshots_cb.setChecked(settings.enable_window_screenshots)
+        self.screenshot_mode_combo.setEnabled(settings.enable_window_screenshots)
+        mode_idx: int = self.screenshot_mode_combo.findData(
+            settings.screenshot_save_mode
+        )
+        self.screenshot_mode_combo.setCurrentIndex(mode_idx if mode_idx >= 0 else 0)
         self._is_loading = False
         QTimer.singleShot(0, self._deferred_refresh)
 
@@ -274,7 +326,20 @@ class DeveloperTab(BaseSettingsTab):
             "enable_file_logging": self.file_logging_cb.isChecked(),
             "max_log_files": self.max_log_files_spin.value(),
             "show_fps": self.show_fps_cb.isChecked(),
+            "enable_window_screenshots": self.window_screenshots_cb.isChecked(),
+            "screenshot_save_mode": str(
+                self.screenshot_mode_combo.currentData()
+                or ScreenshotSaveMode.SAVE_FILE.value
+            ),
         }
+
+    def _on_window_screenshots_toggled(self, checked: bool) -> None:
+        self.screenshot_mode_combo.setEnabled(checked)
+
+    def _open_screenshots_dir(self) -> None:
+        screenshots_dir: Path = get_screenshots_directory()
+        screenshots_dir.mkdir(parents=True, exist_ok=True)
+        QDesktopServices.openUrl(QUrl.fromLocalFile(str(screenshots_dir)))
 
     def _on_max_log_files_changed(self, _value: int) -> None:
         self._notify_values_changed()

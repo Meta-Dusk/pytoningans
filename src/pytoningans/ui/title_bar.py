@@ -4,17 +4,19 @@ from typing import Optional, TYPE_CHECKING
 import weakref
 
 from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QLabel, QPushButton, QStyle, QStyleOption
+    QWidget, QHBoxLayout, QLabel, QMenu, QPushButton, QStyle, QStyleOption, QToolTip
 )
-from PySide6.QtCore import Qt, QPoint, QEvent, QObject, QRect
-from PySide6.QtGui import QColor, QPainter, QPen
+from PySide6.QtCore import Qt, QPoint, QEvent, QObject, QRect, QTimer
+from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
+from PySide6.QtCore import QUrl
 from shiboken6 import isValid
 
-from ..utils import get_app_version
+from ..core.settings import ScreenshotSaveMode, SettingsManager
+from ..utils import capture_window_screenshot, get_app_version, get_screenshots_directory
 from .theme import UiIcon, apply_button_icon, get_active_palette
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QMouseEvent, QPaintEvent
+    from PySide6.QtGui import QAction, QMouseEvent, QPaintEvent
 
 
 class _WindowBorderOverlay(QWidget):
@@ -67,10 +69,15 @@ class CustomTitleBar(QWidget):
         self._can_maximize: bool = can_maximize
         self._drag_offset: Optional[QPoint] = None
         self._border_overlay: Optional[_WindowBorderOverlay] = None
+        self._title_text: str = title
         self._setup_ui(title, parent)
         if bool(parent.windowFlags() & Qt.WindowType.FramelessWindowHint):
             self._border_overlay = _WindowBorderOverlay(parent)
         parent.installEventFilter(self)
+        SettingsManager.get().settings_changed.connect(
+            self._sync_screenshot_btn_visibility
+        )
+        self.destroyed.connect(self._on_destroyed)
 
     @property
     def parent_window(self) -> Optional[QWidget]:
@@ -95,7 +102,31 @@ class CustomTitleBar(QWidget):
         
         layout.addStretch()
         self._action_insert_idx: int = layout.count()
-        
+
+        self.screenshot_btn: QPushButton = QPushButton("")
+        self.screenshot_btn.setFixedSize(32, 32)
+        self.screenshot_btn.setObjectName("TitleBarBtn")
+        self.screenshot_btn.setToolTip(
+            "Capture clean screenshot of this window (Right-click for options)"
+        )
+        apply_button_icon(
+            self.screenshot_btn,
+            UiIcon.CAMERA,
+            size=12,
+            color_token="titlebar_btn_color",
+        )
+        self.screenshot_btn.clicked.connect(self._on_screenshot_clicked)
+        self.screenshot_btn.setContextMenuPolicy(
+            Qt.ContextMenuPolicy.CustomContextMenu
+        )
+        self.screenshot_btn.customContextMenuRequested.connect(
+            self._on_screenshot_context_menu
+        )
+        self.screenshot_btn.setVisible(
+            SettingsManager.get().settings.enable_window_screenshots
+        )
+        layout.addWidget(self.screenshot_btn)
+
         self.minimize_btn: Optional[QPushButton] = None
         if self._can_minimize:
             self.minimize_btn = QPushButton("")
@@ -240,11 +271,104 @@ class CustomTitleBar(QWidget):
             color_token="titlebar_btn_color",
         )
 
+    def _on_destroyed(self) -> None:
+        try:
+            SettingsManager.get().settings_changed.disconnect(
+                self._sync_screenshot_btn_visibility
+            )
+        except (RuntimeError, TypeError):
+            pass
+
+    def _sync_screenshot_btn_visibility(self) -> None:
+        if not isValid(self) or not isValid(self.screenshot_btn):
+            return
+        self.screenshot_btn.setVisible(
+            SettingsManager.get().settings.enable_window_screenshots
+        )
+
+    def _capture_screenshot(self, mode: Optional[str] = None) -> None:
+        parent: Optional[QWidget] = self.parent_window
+        if parent is None or not isValid(parent):
+            return
+        effective_mode: str = (
+            mode if mode is not None
+            else SettingsManager.get().settings.screenshot_save_mode
+        )
+        result = capture_window_screenshot(
+            parent,
+            mode=effective_mode,
+            hide_widgets=(self.screenshot_btn,),
+            title_hint=self._title_text,
+        )
+        if result.cancelled:
+            return
+        if result.success and isValid(self) and isValid(self.screenshot_btn):
+            apply_button_icon(
+                self.screenshot_btn,
+                UiIcon.CHECK,
+                size=12,
+                color_token="success_icon",
+            )
+            QTimer.singleShot(1400, self._restore_camera_icon)
+        if isValid(self) and isValid(self.screenshot_btn):
+            QToolTip.showText(
+                self.screenshot_btn.mapToGlobal(
+                    QPoint(0, self.screenshot_btn.height())
+                ),
+                result.message,
+                self.screenshot_btn,
+            )
+
+    def _restore_camera_icon(self) -> None:
+        if not isValid(self) or not isValid(self.screenshot_btn):
+            return
+        apply_button_icon(
+            self.screenshot_btn,
+            UiIcon.CAMERA,
+            size=12,
+            color_token="titlebar_btn_color",
+        )
+
+    def _on_screenshot_clicked(self) -> None:
+        self._capture_screenshot()
+
+    def _on_screenshot_context_menu(self, pos: QPoint) -> None:
+        menu = QMenu(self)
+        now_act: QAction = menu.addAction("Capture Now")
+        delay_act: QAction = menu.addAction("Capture in 3 Seconds")
+        save_as_act: QAction = menu.addAction("Save As...")
+        copy_act: QAction = menu.addAction("Copy to Clipboard")
+        menu.addSeparator()
+        open_dir_act: QAction = menu.addAction("Open Screenshots Folder")
+
+        chosen: Optional[QAction] = menu.exec(self.screenshot_btn.mapToGlobal(pos))
+        if chosen is None:
+            return
+        if chosen == now_act:
+            self._capture_screenshot()
+        elif chosen == delay_act:
+            QTimer.singleShot(3000, self._capture_screenshot)
+        elif chosen == save_as_act:
+            self._capture_screenshot(ScreenshotSaveMode.ASK_SAVE_AS)
+        elif chosen == copy_act:
+            self._capture_screenshot(ScreenshotSaveMode.COPY_ONLY)
+        elif chosen == open_dir_act:
+            QDesktopServices.openUrl(
+                QUrl.fromLocalFile(str(get_screenshots_directory()))
+            )
+
     def refresh_theme(self) -> None:
         """Updates window border overlay and control button icons for active theme."""
         overlay = self.__dict__.get("_border_overlay")
         if overlay is not None and isValid(overlay):
             overlay.sync_to_parent()
+        if isValid(self.screenshot_btn):
+            apply_button_icon(
+                self.screenshot_btn,
+                UiIcon.CAMERA,
+                size=12,
+                color_token="titlebar_btn_color",
+            )
         if self.minimize_btn is not None:
             apply_button_icon(
                 self.minimize_btn,
