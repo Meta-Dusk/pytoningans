@@ -66,14 +66,28 @@ class SettingsDialog(QDialog):
     open_console_requested = Signal()
     check_updates_requested = Signal()
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        defer_initial_load: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.settings_manager: SettingsManager = SettingsManager.get()
         self._is_loading: bool = True
         self._force_close: bool = False
         self._tab_widgets: list[BaseSettingsTab] = []
         self._setup_ui()
+        if not defer_initial_load:
+            self._load_current_values()
+            self._apply_initial_size()
+            self._center_window()
+            self._is_loading = False
+
+    def finish_initial_load(self) -> None:
+        """Completes deferred value loading, storage refreshes, sizing, and centering."""
         self._load_current_values()
+        self.developer_tab.refresh_storage_labels()
         self._apply_initial_size()
         self._center_window()
         self._is_loading = False

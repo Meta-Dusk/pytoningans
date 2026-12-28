@@ -66,6 +66,12 @@ class AppSettings:
     max_entities: int = 0
     max_structures: int = 0
     max_items: int = 0
+    enable_audio: bool = True
+    audio_muted: bool = False
+    audio_master_volume: float = 0.6
+    audio_sfx_volume: float = 1.0
+    audio_ui_volume: float = 1.0
+    audio_max_voices: int = 8
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
 
@@ -134,6 +140,20 @@ class SettingsManager(QObject):
                 max_entities=self._clamp_entity_limit(data.get("max_entities", 0)),
                 max_structures=self._clamp_entity_limit(data.get("max_structures", 0)),
                 max_items=self._clamp_entity_limit(data.get("max_items", 0)),
+                enable_audio=bool(data.get("enable_audio", True)),
+                audio_muted=bool(data.get("audio_muted", False)),
+                audio_master_volume=self._clamp_volume(
+                    data.get("audio_master_volume", 0.6), default=0.6
+                ),
+                audio_sfx_volume=self._clamp_volume(
+                    data.get("audio_sfx_volume", 1.0), default=1.0
+                ),
+                audio_ui_volume=self._clamp_volume(
+                    data.get("audio_ui_volume", 1.0), default=1.0
+                ),
+                audio_max_voices=self._clamp_audio_voices(
+                    data.get("audio_max_voices", 8)
+                ),
                 disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
                 disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
@@ -163,6 +183,22 @@ class SettingsManager(QObject):
         except (TypeError, ValueError):
             value = 0
         return max(0, min(500, value))
+
+    @staticmethod
+    def _clamp_volume(raw: Any, default: float = 1.0) -> float:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            value = default
+        return max(0.0, min(1.0, round(value, 3)))
+
+    @staticmethod
+    def _clamp_audio_voices(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 8
+        return max(1, min(32, value))
 
     def get_entity_limit(self, entity_type: str) -> int:
         """Returns the configured hard cap for an entity type (0 = unlimited)."""
@@ -269,6 +305,12 @@ class SettingsManager(QObject):
         max_entities: Optional[int] = None,
         max_structures: Optional[int] = None,
         max_items: Optional[int] = None,
+        enable_audio: Optional[bool] = None,
+        audio_muted: Optional[bool] = None,
+        audio_master_volume: Optional[float] = None,
+        audio_sfx_volume: Optional[float] = None,
+        audio_ui_volume: Optional[float] = None,
+        audio_max_voices: Optional[int] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
     ) -> None:
@@ -443,6 +485,32 @@ class SettingsManager(QObject):
             clamped_items: int = self._clamp_entity_limit(max_items)
             if self.settings.max_items != clamped_items:
                 self.settings.max_items = clamped_items
+                changed = True
+        if enable_audio is not None and self.settings.enable_audio != enable_audio:
+            self.settings.enable_audio = enable_audio
+            changed = True
+        if audio_muted is not None and self.settings.audio_muted != audio_muted:
+            self.settings.audio_muted = audio_muted
+            changed = True
+        if audio_master_volume is not None:
+            clamped_master: float = self._clamp_volume(audio_master_volume, default=0.6)
+            if self.settings.audio_master_volume != clamped_master:
+                self.settings.audio_master_volume = clamped_master
+                changed = True
+        if audio_sfx_volume is not None:
+            clamped_sfx: float = self._clamp_volume(audio_sfx_volume, default=1.0)
+            if self.settings.audio_sfx_volume != clamped_sfx:
+                self.settings.audio_sfx_volume = clamped_sfx
+                changed = True
+        if audio_ui_volume is not None:
+            clamped_ui: float = self._clamp_volume(audio_ui_volume, default=1.0)
+            if self.settings.audio_ui_volume != clamped_ui:
+                self.settings.audio_ui_volume = clamped_ui
+                changed = True
+        if audio_max_voices is not None:
+            clamped_voices: int = self._clamp_audio_voices(audio_max_voices)
+            if self.settings.audio_max_voices != clamped_voices:
+                self.settings.audio_max_voices = clamped_voices
                 changed = True
         if disabled_mods is not None:
             norm_mods = self._normalize_id_list(disabled_mods)

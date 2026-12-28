@@ -8,6 +8,7 @@ from PySide6.QtGui import QFontDatabase, QFont
 from PySide6.QtCore import QEvent, Qt, QTimer
 from shiboken6 import isValid
 
+from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.constants import APP_CONFIG, EntityType
 from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.logging import LogLevel, LogManager, install_logging
@@ -73,6 +74,10 @@ def main() -> None:
 
     settings_manager.settings_changed.connect(_sync_log_settings)
     app.aboutToQuit.connect(log_manager.shutdown)
+    audio_manager: AudioManager = AudioManager.get()
+    audio_manager.sync_with_settings(settings_manager.settings)
+    settings_manager.settings_changed.connect(audio_manager.sync_with_settings)
+    app.aboutToQuit.connect(audio_manager.shutdown)
     log_manager.log(
         LogLevel.SYSTEM,
         f"Starting {APP_CONFIG.name}...",
@@ -148,6 +153,7 @@ def main() -> None:
 
     menu.show()
     tray.show()
+    QTimer.singleShot(120, lambda: audio_manager.play_system(SystemSound.STARTUP_CHIME))
     QTimer.singleShot(1500, menu.maybe_check_updates_on_startup)
 
     exit_code: int = app.exec()
@@ -155,6 +161,7 @@ def main() -> None:
     tray.deleteLater()
     _close_open_windows(menu)
     entity_manager.shutdown()
+    audio_manager.shutdown()
     discord_rpc.shutdown()
     log_manager.shutdown()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)

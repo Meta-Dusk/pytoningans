@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmapCache, QGuiApplication
 from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker
 from .settings import SettingsManager
+from .audio import AudioManager
 from .discord_rpc import DiscordRPCManager
 from .logging import LogLevel, LogManager
 
@@ -55,6 +56,7 @@ class EntityManager:
         
         self.spawning_system: SpawningSystem = SpawningSystem(self)
         self.ui_manager: CustomUIManager = CustomUIManager()
+        self.audio: AudioManager = AudioManager.get()
         ModPackRegistry.set_entity_manager(self)
 
         self.time_scale: float = 1.0

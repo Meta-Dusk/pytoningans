@@ -125,6 +125,12 @@ class MainMenu(QWidget):
         summary_layout.addWidget(self.strip_item_lbl)
         summary_layout.addStretch()
 
+        self.strip_mute_btn = QPushButton("", summary_frame)
+        self.strip_mute_btn.setObjectName("RowBtn")
+        self.strip_mute_btn.setFixedSize(26, 22)
+        self.strip_mute_btn.clicked.connect(self._on_strip_toggle_mute)
+        summary_layout.addWidget(self.strip_mute_btn)
+
         self.strip_pause_btn = QPushButton("", summary_frame)
         self.strip_pause_btn.setObjectName("RowBtn")
         self.strip_pause_btn.setFixedSize(26, 22)
@@ -225,6 +231,8 @@ class MainMenu(QWidget):
         self.stats_timer.timeout.connect(self._refresh_live_summary)
         if self.isVisible():
             self.stats_timer.start(500)
+        SettingsManager.get().settings_changed.connect(self._sync_mute_button)
+        self._sync_mute_button()
         self._refresh_live_summary()
         self._help_shortcut = QShortcut(
             QKeySequence("F1"),
@@ -304,6 +312,32 @@ class MainMenu(QWidget):
         self.manager.toggle_pause()
         self._refresh_live_summary()
 
+    def _on_strip_toggle_mute(self) -> None:
+        sm = SettingsManager.get()
+        sm.update_settings(audio_muted=not sm.settings.audio_muted)
+        self._sync_mute_button()
+
+    def _sync_mute_button(self) -> None:
+        if not isValid(self) or not isValid(self.strip_mute_btn):
+            return
+        cfg = SettingsManager.get().settings
+        enabled: bool = bool(cfg.enable_audio)
+        muted: bool = bool(cfg.audio_muted)
+        self.strip_mute_btn.setEnabled(enabled)
+        apply_button_icon(
+            self.strip_mute_btn,
+            UiIcon.VOLUME_OFF if (muted or not enabled) else UiIcon.VOLUME_ON,
+            size=12,
+        )
+        if not enabled:
+            self.strip_mute_btn.setToolTip(
+                "Audio engine disabled (enable in Settings -> Developer)"
+            )
+        elif muted:
+            self.strip_mute_btn.setToolTip("Unmute audio")
+        else:
+            self.strip_mute_btn.setToolTip("Mute audio")
+
     def _refresh_live_summary(self) -> None:
         self.live_controls_panel.update_stats()
         total_entities: int = len(self.manager.active_entities)
@@ -327,6 +361,7 @@ class MainMenu(QWidget):
         self.strip_pause_btn.setToolTip(
             "Resume simulation" if is_paused else "Pause simulation"
         )
+        self._sync_mute_button()
         tab_title = f"Live Controls ({total})" if total > 0 else "Live Controls"
         self.tabs.setTabText(self._live_tab_idx, tab_title)
 
@@ -453,14 +488,33 @@ class MainMenu(QWidget):
 
     def open_settings(self) -> None:
         if self.settings_dialog is None:
-            self.settings_dialog = SettingsDialog(self)
-            self.settings_dialog.open_console_requested.connect(self.open_console)
-            self.settings_dialog.check_updates_requested.connect(
-                lambda: self.open_update_dialog()
+            def _init_settings(loader: StartupLoadingScreen) -> None:
+                dlg = SettingsDialog(self, defer_initial_load=True)
+                dlg.open_console_requested.connect(self.open_console)
+                dlg.check_updates_requested.connect(
+                    lambda: self.open_update_dialog()
+                )
+                loader.set_progress(
+                    65,
+                    "Opening Application Settings...",
+                    "Loading preferences and storage stats...",
+                )
+                dlg.finish_initial_load()
+                loader.set_progress(100, "Opening Application Settings...", "Ready!")
+                self.settings_dialog = dlg
+
+            self._run_with_loading(
+                "Opening Application Settings...",
+                "Building settings tabs...",
+                _init_settings,
             )
-            self.settings_dialog.show()
+            if self.settings_dialog is not None:
+                self.settings_dialog.show()
+                self.settings_dialog.raise_()
+                self.settings_dialog.activateWindow()
         elif not self.settings_dialog.isVisible():
             self.settings_dialog.prepare_for_show()
+            self.settings_dialog.developer_tab.refresh_storage_labels()
             self.settings_dialog.show()
         else:
             self.settings_dialog.raise_()
@@ -664,6 +718,10 @@ class MainMenu(QWidget):
         request_application_quit()
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        try:
+            SettingsManager.get().settings_changed.disconnect(self._sync_mute_button)
+        except (RuntimeError, TypeError):
+            pass
         self.notification_indicator.cleanup()
         super().closeEvent(event)
 

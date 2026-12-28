@@ -18,6 +18,7 @@ from __future__ import annotations
 __version__: str = "0.14.0"
 
 from .protocol.core import (
+    IAudioManager,
     IEntityManager,
     IModInfo
 )
@@ -166,6 +167,7 @@ __all__ = [
     "ITeleportationComponent",
     
     # Engine, and World
+    "IAudioManager",
     "IModInfo",
     "IEntityManager",
     "IWorld",

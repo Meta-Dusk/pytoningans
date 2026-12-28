@@ -59,6 +59,8 @@ class UiIcon(StrEnum):
     MOON = "moon"
     CAMERA = "camera"
     HELP = "help"
+    VOLUME_ON = "volume_on"
+    VOLUME_OFF = "volume_off"
 
 
 _GlyphDrawer = Callable[[QPainter, QColor], None]
@@ -518,6 +520,38 @@ def _draw_help(p: QPainter, c: QColor) -> None:
     p.drawEllipse(QPointF(8.0, 11.4), 0.9, 0.9)
 
 
+def _draw_volume_on(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    speaker = QPolygonF([
+        QPointF(2.2, 6.0),
+        QPointF(5.0, 6.0),
+        QPointF(8.2, 3.2),
+        QPointF(8.2, 12.8),
+        QPointF(5.0, 10.0),
+        QPointF(2.2, 10.0),
+    ])
+    p.drawPolygon(speaker)
+    p.drawArc(QRectF(8.2, 5.2, 3.4, 5.6), -60 * 16, 120 * 16)
+    p.drawArc(QRectF(8.4, 3.2, 5.6, 9.6), -60 * 16, 120 * 16)
+
+
+def _draw_volume_off(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    speaker = QPolygonF([
+        QPointF(2.2, 6.0),
+        QPointF(5.0, 6.0),
+        QPointF(8.2, 3.2),
+        QPointF(8.2, 12.8),
+        QPointF(5.0, 10.0),
+        QPointF(2.2, 10.0),
+    ])
+    p.drawPolygon(speaker)
+    p.drawLine(QPointF(10.5, 6.0), QPointF(14.0, 10.0))
+    p.drawLine(QPointF(14.0, 6.0), QPointF(10.5, 10.0))
+
+
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
@@ -565,6 +599,8 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.MOON: _draw_moon,
     UiIcon.CAMERA: _draw_camera,
     UiIcon.HELP: _draw_help,
+    UiIcon.VOLUME_ON: _draw_volume_on,
+    UiIcon.VOLUME_OFF: _draw_volume_off,
 }
 
 

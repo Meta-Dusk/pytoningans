@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 from shiboken6 import isValid
 
+from ...core.audio import AudioManager, SystemSound
 from ...core.logging import LogLevel, LogManager, LogRecord
 from ..theme import UiIcon, get_active_palette, get_themed_pixmap
 
@@ -161,8 +162,14 @@ class NotificationIndicatorWidget(QWidget):
             return
         if record.level == LogLevel.ERROR:
             self._unread_errors += 1
+            AudioManager.get().play_system(
+                SystemSound.WARNING_CHIME, cooldown_ms=400
+            )
         elif record.level == LogLevel.WARN:
             self._unread_warnings += 1
+            AudioManager.get().play_system(
+                SystemSound.NOTIFICATION_BELL, cooldown_ms=400
+            )
         else:
             return
         first_line: str = record.message.splitlines()[0] if record.message else ""
