@@ -49,13 +49,11 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] When opening menus that require a bit of loading, a small (almost unnoticeable) popup appears, only be to immediately closed. A better way to show loading progress, would just to reuse the loading widget for opening such menus.
+None for now.
 
 ## Main Features
 
-- [P1] When right-clicking the exit button of any title bar, it should show an optional "shut down" extra button as well (UX improvement).
 - [P4] Add a built-in help guide/documentation in the app for ease of access, and just add a link to the documentation hosted in the GitHub pages one as well.
-- [P4] Rework the dialog editor, to be more intuitive, such as in the window detection section for custom dialog, the app could potentially provide known aliases for programs (while making sure to prioritize privacy and security). Additionally also make editing dialog text feel native (like support for custom keybinds, such as a keybind for making a text selection to be tagged as "grouped", which is just surrounding it with 'g' tags).
 
 ## Mod Editor Improvements
 

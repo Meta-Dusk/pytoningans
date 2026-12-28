@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import Callable, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
@@ -21,6 +21,7 @@ from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult, UpdateCheckStatus
 from ...utils import get_main_icon, request_application_quit, track_worker
 from ..developer_console import DeveloperConsoleDialog
+from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_browser import ModBrowserDialog
 from ..mod_editor.components import CustomSizeGrip
 from ..mod_manager_hub import ModManagerHub
@@ -353,16 +354,53 @@ class MainMenu(QWidget):
         if self.hub_window is not None:
             self.hub_window.mark_dirty()
 
+    def _run_with_loading(
+        self,
+        title: str,
+        detail: str,
+        work: Callable[[StartupLoadingScreen], None],
+    ) -> None:
+        run_with_loading(title, detail, work)
+
     def _open_hub(self) -> None:
         if self.hub_window is None:
-            self.hub_window = ModManagerHub(self)
-            self.hub_window.mods_updated.connect(
-                lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
+            def _init_hub(loader: StartupLoadingScreen) -> None:
+                hub = ModManagerHub(self, defer_initial_refresh=True)
+                hub.mods_updated.connect(
+                    lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
+                )
+                loader.set_progress(
+                    60, "Opening Mod Manager Hub...", "Scanning installed mods..."
+                )
+                hub._refresh_list()
+                loader.set_progress(100, "Opening Mod Manager Hub...", "Ready!")
+                self.hub_window = hub
+
+            self._run_with_loading(
+                "Opening Mod Manager Hub...",
+                "Initializing workspace...",
+                _init_hub,
             )
-            self.hub_window.show()
+            if self.hub_window is not None:
+                self.hub_window.show()
         elif not self.hub_window.isVisible():
-            self.hub_window.prepare_for_show(refresh_if_dirty=True)
-            self.hub_window.show()
+            hub = self.hub_window
+            if hub._is_dirty:
+                def _reload_hub(loader: StartupLoadingScreen) -> None:
+                    loader.set_progress(
+                        50, "Refreshing Mod Manager Hub...", "Rescanning mods..."
+                    )
+                    hub.prepare_for_show(refresh_if_dirty=True)
+                    loader.set_progress(100, "Refreshing Mod Manager Hub...", "Ready!")
+
+                self._run_with_loading(
+                    "Refreshing Mod Manager Hub...",
+                    "Checking for mod changes...",
+                    _reload_hub,
+                )
+            else:
+                hub.prepare_for_show(refresh_if_dirty=False)
+            hub.show()
         else:
             self.hub_window.raise_()
             self.hub_window.activateWindow()
@@ -372,8 +410,22 @@ class MainMenu(QWidget):
 
     def open_mod_settings(self) -> None:
         if self.mod_settings_dialog is None:
-            self.mod_settings_dialog = ModSettingsDialog(self.manager, self)
-            self.mod_settings_dialog.show()
+            def _init_mod_settings(loader: StartupLoadingScreen) -> None:
+                dlg = ModSettingsDialog(self.manager, self, defer_initial_refresh=True)
+                loader.set_progress(
+                    65, "Opening Mod Settings...", "Building mod panels..."
+                )
+                dlg.refresh_panels()
+                loader.set_progress(100, "Opening Mod Settings...", "Ready!")
+                self.mod_settings_dialog = dlg
+
+            self._run_with_loading(
+                "Opening Mod Settings...",
+                "Loading mod settings panels...",
+                _init_mod_settings,
+            )
+            if self.mod_settings_dialog is not None:
+                self.mod_settings_dialog.show()
         elif not self.mod_settings_dialog.isVisible():
             self.mod_settings_dialog.refresh_panels(rescan=False)
             self.mod_settings_dialog.show()
@@ -405,11 +457,23 @@ class MainMenu(QWidget):
 
     def open_browser(self) -> None:
         if self.browser_dialog is None:
-            self.browser_dialog = ModBrowserDialog(
-                self.manager.mod_manager, main_menu=self
+            def _init_browser(loader: StartupLoadingScreen) -> None:
+                dlg = ModBrowserDialog(
+                    self.manager.mod_manager, main_menu=self, defer_initial_load=True
+                )
+                dlg.mods_updated.connect(self._on_external_mods_updated)
+                loader.set_progress(75, "Opening Mod Browser...", "Loading local and cached mods...")
+                dlg._on_initial_load()
+                loader.set_progress(100, "Opening Mod Browser...", "Ready!")
+                self.browser_dialog = dlg
+
+            self._run_with_loading(
+                "Opening Mod Browser...",
+                "Preparing catalog...",
+                _init_browser,
             )
-            self.browser_dialog.mods_updated.connect(self._on_external_mods_updated)
-            self.browser_dialog.show()
+            if self.browser_dialog is not None:
+                self.browser_dialog.show()
         elif not self.browser_dialog.isVisible():
             self.browser_dialog.prepare_for_show()
             self.browser_dialog.show()
@@ -456,12 +520,24 @@ class MainMenu(QWidget):
     ) -> None:
         """Opens the cached App Updates dialog and optionally checks GitHub."""
         if self.update_dialog is None:
-            self.update_dialog = AppUpdateDialog(self)
-            self.update_dialog.version_skipped.connect(self._on_update_version_skipped)
-        self.update_dialog.prepare_for_show(result=result, auto_check=auto_check)
-        if not self.update_dialog.isVisible():
-            self.update_dialog.show()
+            def _init_updates(loader: StartupLoadingScreen) -> None:
+                dlg = AppUpdateDialog(self)
+                dlg.version_skipped.connect(self._on_update_version_skipped)
+                loader.set_progress(75, "Opening App Updates...", "Checking status...")
+                dlg.prepare_for_show(result=result, auto_check=auto_check)
+                loader.set_progress(100, "Opening App Updates...", "Ready!")
+                self.update_dialog = dlg
+
+            self._run_with_loading(
+                "Opening App Updates...",
+                "Preparing release viewer...",
+                _init_updates,
+            )
         else:
+            self.update_dialog.prepare_for_show(result=result, auto_check=auto_check)
+        if self.update_dialog is not None and not self.update_dialog.isVisible():
+            self.update_dialog.show()
+        elif self.update_dialog is not None:
             self.update_dialog.raise_()
             self.update_dialog.activateWindow()
 

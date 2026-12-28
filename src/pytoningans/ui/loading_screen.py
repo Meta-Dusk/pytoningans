@@ -1,7 +1,7 @@
 """Minimal themed startup loading screen for PyToNingans."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QGuiApplication
@@ -28,8 +28,14 @@ if TYPE_CHECKING:
 class StartupLoadingScreen(QWidget):
     """Frameless centered splash screen displaying startup and mod loading progress."""
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        subtitle: Optional[str] = None,
+    ) -> None:
         super().__init__(parent)
+        self._subtitle: Optional[str] = subtitle
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
             Qt.WindowType.SplashScreen |
@@ -74,7 +80,10 @@ class StartupLoadingScreen(QWidget):
         )
         title_col.addWidget(self.title_label)
 
-        self.version_label = QLabel(f"v{get_app_version()}")
+        version_text: str = (
+            self._subtitle if self._subtitle is not None else f"v{get_app_version()}"
+        )
+        self.version_label = QLabel(version_text)
         self.version_label.setStyleSheet(
             f"color: {pal.titlebar_version}; font-size: 11px;"
         )
@@ -148,8 +157,19 @@ class StartupLoadingScreen(QWidget):
         geom.moveCenter(screen.availableGeometry().center())
         self.move(geom.topLeft())
 
+    def set_indeterminate(self, status: str, detail: str = "") -> None:
+        """Switches the bar to an indeterminate marquee and updates status text."""
+        self.progress_bar.setRange(0, 0)
+        self.percent_label.hide()
+        self.status_label.setText(status)
+        self.detail_label.setText(detail)
+        QApplication.processEvents()
+
     def set_progress(self, value: int, status: str, detail: str = "") -> None:
         """Updates the loading bar, primary status, and optional detail text."""
+        if self.progress_bar.maximum() == 0:
+            self.progress_bar.setRange(0, 100)
+            self.percent_label.show()
         clamped: int = max(0, min(100, int(value)))
         self.progress_bar.setValue(clamped)
         self.percent_label.setText(f"{clamped}%")
@@ -161,3 +181,25 @@ class StartupLoadingScreen(QWidget):
         """Closes and hides the splash screen cleanly."""
         self.hide()
         self.close()
+
+
+AppLoadingScreen = StartupLoadingScreen
+
+
+def run_with_loading(
+    title: str,
+    detail: str,
+    work: Callable[[StartupLoadingScreen], None],
+    *,
+    subtitle: Optional[str] = None,
+) -> None:
+    """Displays the themed loading screen while running synchronous UI setup work."""
+    loader = StartupLoadingScreen(subtitle=subtitle)
+    loader.set_progress(15, title, detail)
+    loader.show()
+    loader.raise_()
+    QApplication.processEvents()
+    try:
+        work(loader)
+    finally:
+        loader.finish()

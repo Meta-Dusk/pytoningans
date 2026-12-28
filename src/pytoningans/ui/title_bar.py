@@ -4,7 +4,7 @@ from typing import Optional, TYPE_CHECKING
 import weakref
 
 from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QLabel, QMenu, QPushButton, QStyle, QStyleOption, QToolTip
+    QWidget, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QStyle, QStyleOption, QToolTip
 )
 from PySide6.QtCore import Qt, QPoint, QEvent, QObject, QRect, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
@@ -12,8 +12,13 @@ from PySide6.QtCore import QUrl
 from shiboken6 import isValid
 
 from ..core.settings import ScreenshotSaveMode, SettingsManager
-from ..utils import capture_window_screenshot, get_app_version, get_screenshots_directory
-from .theme import UiIcon, apply_button_icon, get_active_palette
+from ..utils import (
+    capture_window_screenshot,
+    get_app_version,
+    get_screenshots_directory,
+    request_application_quit,
+)
+from .theme import UiIcon, apply_button_icon, get_active_palette, get_themed_icon
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QAction, QMouseEvent, QPaintEvent
@@ -30,7 +35,7 @@ class _WindowBorderOverlay(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
         self.setGeometry(parent.rect())
-        self.setVisible(not parent.isMaximized())
+        self.setVisible(parent.isVisible() and not parent.isMaximized())
         self.raise_()
 
     def sync_to_parent(self) -> None:
@@ -158,6 +163,7 @@ class CustomTitleBar(QWidget):
         self.close_btn: QPushButton = QPushButton("")
         self.close_btn.setFixedSize(32, 32)
         self.close_btn.setObjectName("TitleBarCloseBtn")
+        self.close_btn.setToolTip("Close window (Right-click for Shut Down)")
         apply_button_icon(
             self.close_btn,
             UiIcon.WIN_CLOSE,
@@ -165,6 +171,10 @@ class CustomTitleBar(QWidget):
             color_token="titlebar_btn_color",
         )
         self.close_btn.clicked.connect(parent.close)
+        self.close_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.close_btn.customContextMenuRequested.connect(
+            self._on_close_btn_context_menu
+        )
         layout.addWidget(self.close_btn)
 
     def add_action_widget(self, widget: QWidget) -> None:
@@ -328,6 +338,42 @@ class CustomTitleBar(QWidget):
             size=12,
             color_token="titlebar_btn_color",
         )
+
+    def _on_close_btn_context_menu(self, pos: QPoint) -> None:
+        menu = QMenu(self)
+        close_act: QAction = menu.addAction(
+            get_themed_icon(UiIcon.WIN_CLOSE, size=14), "Close Window"
+        )
+        menu.addSeparator()
+        shutdown_act: QAction = menu.addAction(
+            get_themed_icon(
+                UiIcon.POWER,
+                size=14,
+                color=get_active_palette().danger_icon,
+            ),
+            "Shut Down PyToNingans...",
+        )
+
+        chosen: Optional[QAction] = menu.exec(self.close_btn.mapToGlobal(pos))
+        if chosen is None:
+            return
+        parent: Optional[QWidget] = self.parent_window
+        if chosen == close_act:
+            if parent is not None and isValid(parent):
+                parent.close()
+        elif chosen == shutdown_act:
+            anchor: QWidget = (
+                parent if (parent is not None and isValid(parent)) else self
+            )
+            reply: QMessageBox.StandardButton = QMessageBox.question(
+                anchor,
+                "Shut Down PyToNingans",
+                "Shut down PyToNingans completely and close all windows?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                request_application_quit()
 
     def _on_screenshot_clicked(self) -> None:
         self._capture_screenshot()

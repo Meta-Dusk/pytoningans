@@ -44,6 +44,8 @@ class ModEditorWindow(QWidget):
         mod_manager: ModManager,
         initial_mod: Optional[str] = None,
         on_request_switch_mod: Optional[Callable[[], None]] = None,
+        *,
+        defer_initial_load: bool = False,
     ) -> None:
         super().__init__(
             windowTitle="Mod Editor", windowIcon=get_main_icon()
@@ -52,12 +54,14 @@ class ModEditorWindow(QWidget):
         self._current_loaded_mod: Optional[str] = None
         self._initial_mod: Optional[str] = initial_mod
         self._on_request_switch_mod: Optional[Callable[[], None]] = on_request_switch_mod
+        self._pending_load_warning: Optional[tuple[str, str]] = None
         
         self._setup_ui()
         self._connect_signals()
         
         # Load the requested mod (or first available mod) once the window is initialized.
-        QTimer.singleShot(0, self._check_initial_load)
+        if not defer_initial_load:
+            QTimer.singleShot(0, self._check_initial_load)
             
         self._center_window()
     
@@ -74,9 +78,17 @@ class ModEditorWindow(QWidget):
         if mods:
             self.load_mod(next(iter(mods.keys())))
 
-    def load_mod(self, mod_folder: str) -> None:
+    def load_mod(self, mod_folder: str, *, defer_warnings: bool = False) -> None:
         """Switches the editor to load the specified mod folder or pack sub-mod ID."""
-        self._on_mod_changed(mod_folder)
+        self._on_mod_changed(mod_folder, defer_warnings=defer_warnings)
+
+    def show_pending_load_warning(self) -> None:
+        """Displays any deferred warning queued while a loading overlay was active."""
+        if self._pending_load_warning is None:
+            return
+        title, message = self._pending_load_warning
+        self._pending_load_warning = None
+        QMessageBox.warning(self, title, message)
 
     def _set_version_pill_style(self, *, is_legacy: bool) -> None:
         self.version_label.setObjectName(
@@ -369,11 +381,14 @@ class ModEditorWindow(QWidget):
         if self._on_request_switch_mod is not None:
             self._on_request_switch_mod()
 
-    def _on_mod_changed(self, mod_folder: Optional[str]) -> None:
+    def _on_mod_changed(
+        self, mod_folder: Optional[str], *, defer_warnings: bool = False
+    ) -> None:
         if mod_folder is None: return
         
         # Block duplicate load events caused by UI initialization triggers
         if self._current_loaded_mod == mod_folder: return
+        self._pending_load_warning = None
         self._current_loaded_mod = mod_folder
             
         if self.controller.load_mod(mod_folder):
@@ -383,10 +398,11 @@ class ModEditorWindow(QWidget):
             if current_version < CURRENT_CONFIG_VERSION:
                 # Add a visual warning color for outdated mods
                 self._set_version_pill_style(is_legacy=True)
-                QMessageBox.warning(
-                    self, "Legacy Mod",
-                    f"Saving will upgrade config to v{CURRENT_CONFIG_VERSION}."
-                )
+                warn_msg = f"Saving will upgrade config to v{CURRENT_CONFIG_VERSION}."
+                if defer_warnings:
+                    self._pending_load_warning = ("Legacy Mod", warn_msg)
+                else:
+                    QMessageBox.warning(self, "Legacy Mod", warn_msg)
             else:
                 self._set_version_pill_style(is_legacy=False)
             
@@ -435,7 +451,12 @@ class ModEditorWindow(QWidget):
                 panel.load_data()
             self._update_discord_presence()
         else:
-            QMessageBox.warning(self, "Load Error", f"Could not load {mod_folder}.")
+            self._current_loaded_mod = None
+            err_msg = f"Could not load {mod_folder}."
+            if defer_warnings:
+                self._pending_load_warning = ("Load Error", err_msg)
+            else:
+                QMessageBox.warning(self, "Load Error", err_msg)
 
     def _save_changes(self) -> None:
         mod_folder: Optional[str] = self._current_loaded_mod

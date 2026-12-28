@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
+from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_catalog import ModCatalogTableWidget, clear_mod_preview_cache
 from ..mod_editor import ModEditorWindow
 from ..mod_editor.components import CustomSizeGrip
@@ -32,7 +33,9 @@ if TYPE_CHECKING:
 class ModManagerHub(QWidget):
     mods_updated = Signal()
 
-    def __init__(self, main_menu: MainMenu) -> None:
+    def __init__(
+        self, main_menu: MainMenu, *, defer_initial_refresh: bool = False
+    ) -> None:
         super().__init__(
             windowTitle="Mod Manager Hub", windowIcon=get_main_icon()
         )
@@ -43,7 +46,8 @@ class ModManagerHub(QWidget):
         self._is_dirty: bool = False
 
         self._setup_ui()
-        QTimer.singleShot(0, self._refresh_list)
+        if not defer_initial_refresh:
+            QTimer.singleShot(0, self._refresh_list)
         DiscordRPCManager.get().push_context(
             "mod_manager_hub",
             details="Managing Mods",
@@ -382,23 +386,61 @@ class ModManagerHub(QWidget):
 
     def _open_editor(self, mod_folder: str) -> None:
         self.switch_hint_label.hide()
+        selected_entry: Optional[ModEntryInfo] = self.catalog_table.get_selected_entry()
+        display_name: str = (
+            selected_entry.display_name
+            if selected_entry is not None and selected_entry.mod_id == mod_folder
+            else mod_folder
+        )
         if self.editor_window is None or not self.editor_window.isVisible():
-            self.editor_window = ModEditorWindow(
-                self.mod_manager,
-                initial_mod=mod_folder,
-                on_request_switch_mod=self._focus_hub_for_mod_switch,
+            def _init_editor(loader: StartupLoadingScreen) -> None:
+                editor = ModEditorWindow(
+                    self.mod_manager,
+                    initial_mod=mod_folder,
+                    on_request_switch_mod=self._focus_hub_for_mod_switch,
+                    defer_initial_load=True,
+                )
+                editor.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+                editor.destroyed.connect(self._on_editor_destroyed)
+                editor.mods_updated.connect(self._on_editor_saved)
+                loader.set_progress(
+                    55, "Opening Mod Editor...", f"Loading {display_name}..."
+                )
+                editor.load_mod(mod_folder, defer_warnings=True)
+                loader.set_progress(100, "Opening Mod Editor...", "Ready!")
+                self.editor_window = editor
+
+            run_with_loading(
+                "Opening Mod Editor...",
+                "Building editor workspace...",
+                _init_editor,
             )
-            self.editor_window.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-            self.editor_window.destroyed.connect(self._on_editor_destroyed)
-            self.editor_window.mods_updated.connect(self._on_editor_saved)
-            self.editor_window.show()
+            if self.editor_window is not None:
+                self.editor_window.show()
+                self.editor_window.raise_()
+                self.editor_window.activateWindow()
+                self.editor_window.show_pending_load_warning()
             return
 
-        self.editor_window.load_mod(mod_folder)
-        if self.editor_window.isMinimized():
-            self.editor_window.showNormal()
-        self.editor_window.raise_()
-        self.editor_window.activateWindow()
+        editor = self.editor_window
+        if editor._current_loaded_mod != mod_folder:
+            def _switch_mod(loader: StartupLoadingScreen) -> None:
+                loader.set_progress(
+                    50, "Opening Mod Editor...", f"Loading {display_name}..."
+                )
+                editor.load_mod(mod_folder, defer_warnings=True)
+                loader.set_progress(100, "Opening Mod Editor...", "Ready!")
+
+            run_with_loading(
+                "Opening Mod Editor...",
+                f"Loading {display_name}...",
+                _switch_mod,
+            )
+        if editor.isMinimized():
+            editor.showNormal()
+        editor.raise_()
+        editor.activateWindow()
+        editor.show_pending_load_warning()
 
     def _on_editor_saved(self) -> None:
         """Refreshes the hub's list when the editor saves, preserving selection."""
