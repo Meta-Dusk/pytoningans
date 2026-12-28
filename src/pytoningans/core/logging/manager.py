@@ -59,8 +59,12 @@ def _format_terminal_line(record: LogRecord, use_ansi: bool) -> str:
     plain: str = record.format_plain()
     if not use_ansi:
         return plain
-    color = _ANSI_COLORS.get(record.level, "")
-    src = f" [{record.source}]" if record.source else ""
+    color: str = _ANSI_COLORS.get(record.level, "")
+    src: str = (
+        f" [{record.source}]"
+        if record.source and record.source.strip().lower() != record.level.value.lower()
+        else ""
+    )
     return (
         f"{_ANSI_DIM}[{record.timestamp}]{_ANSI_RESET} "
         f"{color}[{record.level}]{_ANSI_RESET}{src} {record.message}"
@@ -468,12 +472,17 @@ class LogManager(QObject):
         _context: QMessageLogContext,
         message: str,
     ) -> None:
-        level = LogLevel.QT
+        level: LogLevel = LogLevel.QT
         if mode in (QtMsgType.QtCriticalMsg, QtMsgType.QtFatalMsg):
             level = LogLevel.ERROR
         elif mode == QtMsgType.QtWarningMsg:
             level = LogLevel.WARN
-        self.log(level, message, source="Qt", is_stderr=(level == LogLevel.ERROR))
+        self.log(
+            level,
+            message,
+            source="" if level == LogLevel.QT else "Qt",
+            is_stderr=(level == LogLevel.ERROR),
+        )
 
     def _handle_uncaught_exception(
         self,
@@ -484,15 +493,15 @@ class LogManager(QObject):
         if issubclass(exc_type, KeyboardInterrupt):
             self._orig_excepthook(exc_type, exc_value, exc_traceback)
             return
-        tb_text = "".join(
+        tb_text: str = "".join(
             traceback.format_exception(exc_type, exc_value, exc_traceback)
         )
         self.log(LogLevel.ERROR, f"UNHANDLED CRASH:\n{tb_text.rstrip()}", is_stderr=True)
         try:
-            target_dir = self._logs_dir or get_logs_directory()
+            target_dir: Path = self._logs_dir or get_logs_directory()
             target_dir.mkdir(parents=True, exist_ok=True)
-            stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
-            crash_path = target_dir / f"crash_{stamp}.log"
+            stamp: str = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
+            crash_path: Path = target_dir / f"crash_{stamp}.log"
             crash_path.write_text(
                 f"=== UNHANDLED CRASH LOG ===\n{tb_text}", encoding="utf-8"
             )
@@ -508,7 +517,7 @@ class LogManager(QObject):
         is_stderr: bool = False,
     ) -> LogRecord:
         """Records, prints (timestamped), writes to file, and emits a LogRecord."""
-        now_str = datetime.now().strftime("%H:%M:%S")
+        now_str: str = datetime.now().strftime("%H:%M:%S")
         record = LogRecord(
             timestamp=now_str,
             level=level,
@@ -538,10 +547,10 @@ class LogManager(QObject):
         return record
 
     def _write_original_stream(self, record: LogRecord, *, is_stderr: bool) -> None:
-        stream = self._orig_stderr if is_stderr else self._orig_stdout
+        stream: Optional[TextIO] = self._orig_stderr if is_stderr else self._orig_stdout
         if stream is None:
             return
-        use_ansi = self._use_ansi_stderr if is_stderr else self._use_ansi_stdout
+        use_ansi: bool = self._use_ansi_stderr if is_stderr else self._use_ansi_stdout
         try:
             stream.write(_format_terminal_line(record, use_ansi) + "\n")
             stream.flush()

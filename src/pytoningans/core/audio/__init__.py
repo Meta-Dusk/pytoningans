@@ -9,6 +9,7 @@ from .manager import (
 )
 from .mod_sounds import (
     parse_mod_sounds,
+    parse_sound_mappings,
     play_mod_sound_event,
     serialize_mod_sounds,
 )
@@ -31,6 +32,7 @@ __all__ = [
     "ModSoundEvent",
     "SystemSound",
     "parse_mod_sounds",
+    "parse_sound_mappings",
     "play_mod_sound_event",
     "serialize_mod_sounds",
 ]

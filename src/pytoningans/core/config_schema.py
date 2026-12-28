@@ -99,6 +99,7 @@ class ModConfig:
     )
     dialogue: DialogueConfig = field(default_factory=DialogueConfig)
     sounds: dict[str, Any] = field(default_factory=dict)
+    sound_mappings: dict[str, str] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)

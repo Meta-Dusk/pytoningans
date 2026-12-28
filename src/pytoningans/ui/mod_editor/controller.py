@@ -7,6 +7,7 @@ from typing import Any, Optional
 from PySide6.QtCore import QPoint, QRect, Qt
 from PySide6.QtGui import QPainter, QPixmap
 
+from ...core.audio import MAX_SOUND_FILE_BYTES, ModSoundBinding, play_mod_sound_event
 from ...core.mod_manager import (
     ModManager,
     ModPackRegistry,
@@ -455,6 +456,157 @@ class ModEditorController:
 
     def set_pack_optional_dependencies(self, deps: list[str]) -> None:
         self._pack_optional_dependencies = normalize_dependency_list(deps)
+
+    # --- Sound Effects & Event Mappings ---
+    def get_sounds(self) -> dict[str, ModSoundBinding]:
+        return dict(self.manager.sounds)
+
+    def get_sound_names(self) -> list[str]:
+        return sorted(self.manager.sounds.keys())
+
+    def get_sound_mappings(self) -> dict[str, str]:
+        return dict(self.manager.sound_mappings)
+
+    def get_available_mod_wav_files(self) -> list[str]:
+        mod_dir: Path = self.manager.current_mod_path
+        sounds_dir: Path = mod_dir / "sounds"
+        if not sounds_dir.is_dir():
+            return []
+        result: list[str] = []
+        for wav_file in sorted(sounds_dir.rglob("*.wav")):
+            if not wav_file.is_file():
+                continue
+            try:
+                rel: str = wav_file.relative_to(mod_dir).as_posix()
+                result.append(rel)
+            except ValueError:
+                continue
+        return result
+
+    def import_wav_to_mod(self, source_path: str | Path) -> tuple[Optional[str], str]:
+        """Validates a `.wav` file and copies external files into `<mod>/sounds/`."""
+        src = Path(source_path)
+        if not src.is_file():
+            return None, f"File not found: {src}"
+        if src.suffix.lower() != ".wav":
+            return None, "Only .wav audio files are supported."
+        try:
+            size_bytes: int = src.stat().st_size
+            resolved_src: Path = src.resolve()
+        except OSError as exc:
+            return None, str(exc)
+        if size_bytes <= 0:
+            return None, "Selected audio file is empty."
+        if size_bytes > MAX_SOUND_FILE_BYTES:
+            return None, "Audio file exceeds the 10 MB size limit."
+
+        mod_dir: Path = self.manager.current_mod_path.resolve()
+        if resolved_src.is_relative_to(mod_dir):
+            return resolved_src.relative_to(mod_dir).as_posix(), ""
+
+        sounds_dir: Path = mod_dir / "sounds"
+        sounds_dir.mkdir(parents=True, exist_ok=True)
+        safe_stem: str = (
+            "".join(
+                ch if (
+                    ch.isalnum() or ch in ("_", "-")
+                ) else "_" for ch in src.stem
+            ).strip("_")
+            or "sound"
+        )
+        candidate: Path = sounds_dir / f"{safe_stem}.wav"
+        counter: int = 2
+        while candidate.exists():
+            try:
+                if (
+                    candidate.stat().st_size == size_bytes and
+                    candidate.read_bytes() == resolved_src.read_bytes()
+                ):
+                    return candidate.relative_to(mod_dir).as_posix(), ""
+            except OSError:
+                pass
+            candidate = sounds_dir / f"{safe_stem}_{counter}.wav"
+            counter += 1
+
+        try:
+            shutil.copy2(resolved_src, candidate)
+        except OSError as exc:
+            return None, f"Failed to copy audio file: {exc}"
+        return candidate.relative_to(mod_dir).as_posix(), ""
+
+    def add_sound(self, name: str, *, initial_file: Optional[str] = None) -> bool:
+        clean: str = name.strip().lower()
+        if not clean or clean in self.manager.sounds:
+            return False
+        files: tuple[str, ...] = (initial_file,) if initial_file else ()
+        self.manager.sounds[clean] = ModSoundBinding(files=files, volume=1.0, cooldown_ms=45)
+        return True
+
+    def rename_sound(self, old_name: str, new_name: str) -> bool:
+        old_key: str = old_name.strip().lower()
+        new_key: str = new_name.strip().lower()
+        if (
+            not new_key or
+            old_key not in self.manager.sounds or
+            new_key in self.manager.sounds
+        ):
+            return False
+        binding: ModSoundBinding = self.manager.sounds.pop(old_key)
+        self.manager.sounds[new_key] = binding
+        for event_key, target in list(self.manager.sound_mappings.items()):
+            if target == old_key:
+                self.manager.sound_mappings[event_key] = new_key
+        return True
+
+    def delete_sound(self, name: str) -> bool:
+        key: str = name.strip().lower()
+        if key not in self.manager.sounds:
+            return False
+        del self.manager.sounds[key]
+        for event_key, target in list(self.manager.sound_mappings.items()):
+            if target == key:
+                del self.manager.sound_mappings[event_key]
+        return True
+
+    def update_sound(
+        self,
+        name: str,
+        files: tuple[str, ...],
+        volume: float,
+        cooldown_ms: int,
+    ) -> None:
+        key: str = name.strip().lower()
+        if key not in self.manager.sounds:
+            return
+        self.manager.sounds[key] = ModSoundBinding(
+            files=tuple(files),
+            volume=max(0.0, min(1.0, round(float(volume), 3))),
+            cooldown_ms=max(0, min(60_000, int(cooldown_ms))),
+        )
+
+    def set_sound_mapping(self, event_key: str, sound_name: str) -> None:
+        event: str = event_key.strip().lower()
+        target: str = sound_name.strip().lower()
+        if not event:
+            return
+        if not target:
+            self.manager.sound_mappings.pop(event, None)
+            return
+        if target in self.manager.sounds:
+            self.manager.sound_mappings[event] = target
+
+    def remove_sound_mapping(self, event_key: str) -> None:
+        self.manager.sound_mappings.pop(event_key.strip().lower(), None)
+
+    def preview_sound(self, name_or_path: str, *, volume: float = 1.0) -> bool:
+        return play_mod_sound_event(
+            self.manager.current_mod_path,
+            self.manager.sounds,
+            name_or_path,
+            sound_mappings=self.manager.sound_mappings,
+            volume=volume,
+            cooldown_ms=0,
+        )
     
     def replace_sprite_sheet(
         self, mod_folder: str, new_image_path: str

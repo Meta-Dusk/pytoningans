@@ -350,6 +350,7 @@ class BaseEntity(
             self.mod_manager.current_mod_path,
             self.mod_manager.sounds,
             name_or_path,
+            sound_mappings=self.mod_manager.sound_mappings,
             volume=volume,
             cooldown_ms=cooldown_ms,
         )
@@ -360,7 +361,7 @@ class BaseEntity(
         if mm is None or not mm.sounds:
             return
         key: str = str(event)
-        if key not in mm.sounds:
+        if key not in mm.sound_mappings and key not in mm.sounds:
             return
         self.play_sound(key)
 

@@ -25,7 +25,7 @@ from ...ui.mod_editor.controller import ModEditorController
 from ...ui.mod_editor.resize_dialog import ResizeSpriteDialog
 from ...ui.mod_editor.panels import (
     BasePanel, AnimationSubsystem, BehaviorStatsPanel, BehaviorScriptPanel,
-    StructureBehaviorPanel, ItemBehaviorPanel, DialoguePanel, PhysicsPanel,
+    StructureBehaviorPanel, ItemBehaviorPanel, DialoguePanel, SoundPanel, PhysicsPanel,
     InstanceNamesPanel, TagsPanel, DependenciesPanel, ModPackControllerPanel,
 )
 
@@ -133,6 +133,7 @@ class ModEditorWindow(QWidget):
 
         # Instantiate Subsystems
         self.dialogue_panel = DialoguePanel(self.controller)
+        self.sound_panel = SoundPanel(self.controller)
         self.behavior_stats = BehaviorStatsPanel(self.controller)
         self.behavior_script = BehaviorScriptPanel(self.controller)
         self.structure_behavior = StructureBehaviorPanel(self.controller)
@@ -148,7 +149,7 @@ class ModEditorWindow(QWidget):
         self.modpack_controller_panel = ModPackControllerPanel(self.controller)
 
         self.panels: list[BasePanel] = [
-            self.dialogue_panel, self.behavior_stats, self.behavior_script,
+            self.dialogue_panel, self.sound_panel, self.behavior_stats, self.behavior_script,
             self.structure_behavior, self.item_behavior, self.anim_sys,
             self.physics_panel, self.instance_names_panel, self.tags_panel,
             self.dependencies_panel, self.modpack_controller_panel,
@@ -259,6 +260,7 @@ class ModEditorWindow(QWidget):
         behavior_layout.addWidget(self.item_behavior)
         behavior_layout.addWidget(self.behavior_script)
         behavior_layout.addWidget(self.dialogue_panel)
+        behavior_layout.addWidget(self.sound_panel)
         self.structure_behavior.hide()
         self.item_behavior.hide()
 

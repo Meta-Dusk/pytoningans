@@ -12,6 +12,7 @@ from PySide6.QtGui import QGuiApplication, QScreen, QPixmap
 from ...core.world import WorldOverlay
 from ...core.settings import SettingsManager
 from ...core.spawning import SpawnAreaMode
+from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_catalog import (
     ModPickerPopup, clear_mod_preview_cache, load_mod_preview_pixmap
 )
@@ -327,16 +328,45 @@ class SpawnPanel(QWidget):
     def _on_browse_mods_clicked(self) -> None:
         """Opens the cached searchable, sortable mod picker popup."""
         if self._picker_popup is None:
-            self._picker_popup = ModPickerPopup(
-                self.manager.mod_manager,
-                current_mod_id=self._selected_mod_id,
-                parent=self,
-            )
-            self._picker_dirty = False
-        elif self._picker_dirty:
-            self._picker_popup.refresh_from_manager(force_refresh=False)
-            self._picker_dirty = False
+            def _init_picker(loader: StartupLoadingScreen) -> None:
+                popup = ModPickerPopup(
+                    self.manager.mod_manager,
+                    current_mod_id=self._selected_mod_id,
+                    parent=self,
+                    defer_initial_populate=True,
+                )
+                loader.set_progress(
+                    65, "Opening Mod Selector...", "Loading installed mods..."
+                )
+                popup.finish_initial_populate()
+                loader.set_progress(100, "Opening Mod Selector...", "Ready!")
+                self._picker_popup = popup
+                self._picker_dirty = False
 
+            run_with_loading(
+                "Opening Mod Selector...",
+                "Preparing mod catalog...",
+                _init_picker,
+            )
+        elif self._picker_dirty:
+            popup: ModPickerPopup = self._picker_popup
+
+            def _refresh_picker(loader: StartupLoadingScreen) -> None:
+                loader.set_progress(
+                    60, "Refreshing Mod Selector...", "Updating mod catalog..."
+                )
+                popup.refresh_from_manager(force_refresh=False)
+                self._picker_dirty = False
+                loader.set_progress(100, "Refreshing Mod Selector...", "Ready!")
+
+            run_with_loading(
+                "Refreshing Mod Selector...",
+                "Updating mod catalog...",
+                _refresh_picker,
+            )
+
+        if self._picker_popup is None:
+            return
         if self._picker_popup.exec() == QDialog.DialogCode.Accepted:
             chosen_id: Optional[str] = self._picker_popup.selected_mod_id
             if not chosen_id:

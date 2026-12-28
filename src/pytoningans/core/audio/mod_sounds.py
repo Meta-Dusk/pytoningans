@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .manager import AudioManager
-from .models import AudioCategory, ModSoundBinding
+from .models import AudioCategory, ModSoundBinding, ModSoundEvent
 
 _MAX_COOLDOWN_MS: int = 60_000
 
@@ -121,17 +121,46 @@ def serialize_mod_sounds(bindings: dict[str, ModSoundBinding]) -> dict[str, Any]
     return result
 
 
+def parse_sound_mappings(
+    raw: Any, sounds: dict[str, ModSoundBinding]
+) -> dict[str, str]:
+    """
+    Parses `sound_mappings` (`event_or_trigger -> sound_name`).
+
+    If `raw` is omitted (`None`), legacy direct `sounds` keys matching standard
+    `ModSoundEvent` values are mapped automatically (`event -> event`).
+    """
+    if raw is None:
+        known_events: set[str] = {ev.value for ev in ModSoundEvent}
+        return {
+            key: key for key in sounds.keys() if key in known_events
+        }
+    if not isinstance(raw, dict):
+        return {}
+
+    mappings: dict[str, str] = {}
+    for raw_event, raw_target in raw.items():
+        if not isinstance(raw_event, str) or not isinstance(raw_target, str):
+            continue
+        event_key: str = raw_event.strip().lower()
+        target_name: str = raw_target.strip().lower()
+        if event_key and target_name and target_name in sounds:
+            mappings[event_key] = target_name
+    return mappings
+
+
 def play_mod_sound_event(
     mod_dir: Path,
     bindings: dict[str, ModSoundBinding],
     event_or_path: str,
     *,
+    sound_mappings: Optional[dict[str, str]] = None,
     volume: float = 1.0,
     cooldown_ms: Optional[int] = None,
     category: AudioCategory = AudioCategory.SFX,
 ) -> bool:
     """
-    Dispatches a mapped mod sound event or direct relative `.wav` path.
+    Dispatches a mapped mod sound event, declared sound name, or relative `.wav` path.
     Performs zero disk I/O when audio is disabled or the event is unmapped.
     """
     audio: AudioManager = AudioManager.get()
@@ -143,7 +172,13 @@ def play_mod_sound_event(
         return False
 
     key: str = cleaned.lower()
-    binding: Optional[ModSoundBinding] = bindings.get(key)
+    binding: Optional[ModSoundBinding] = None
+    if sound_mappings:
+        mapped_name: Optional[str] = sound_mappings.get(key)
+        if mapped_name:
+            binding = bindings.get(mapped_name)
+    if binding is None:
+        binding = bindings.get(key)
     if binding is not None and binding.files:
         chosen: str = (
             binding.files[0]
