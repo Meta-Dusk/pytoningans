@@ -46,7 +46,6 @@ class CombatTab(BaseSettingsTab):
 
         mode_layout = QHBoxLayout()
         mode_lbl = QLabel("Display Mode:")
-        mode_lbl.setFixedWidth(140)
         mode_layout.addWidget(mode_lbl)
         self.mode_combo = QComboBox()
         self.mode_combo.addItem("Show On Damage Only (Default)", HealthBarMode.ON_DAMAGE)
@@ -58,7 +57,6 @@ class CombatTab(BaseSettingsTab):
 
         self.hide_delay_layout = QHBoxLayout()
         self.hide_delay_label = QLabel("Auto-Hide Delay:")
-        self.hide_delay_label.setFixedWidth(140)
         self.hide_delay_spin = QSpinBox()
         self.hide_delay_spin.setRange(1, 15)
         self.hide_delay_spin.setPrefix(" ")
@@ -120,7 +118,6 @@ class CombatTab(BaseSettingsTab):
 
         win_mode_layout = QHBoxLayout()
         win_mode_lbl = QLabel("Occlusion Mode:")
-        win_mode_lbl.setFixedWidth(140)
         win_mode_layout.addWidget(win_mode_lbl)
         self.window_collision_mode_combo = QComboBox()
         self.window_collision_mode_combo.addItem(
@@ -146,6 +143,68 @@ class CombatTab(BaseSettingsTab):
         )
         self.taskbar_physics_cb.toggled.connect(self._on_control_changed)
         combat_layout.addWidget(self.taskbar_physics_cb)
+
+        combat_layout.addWidget(create_separator())
+
+        # Performance and Spawn Limits
+        limits_header = QLabel("Performance and Spawn Limits:")
+        limits_header.setObjectName("SectionHeader")
+        combat_layout.addWidget(limits_header)
+
+        limits_note = QLabel(
+            "Limit how many objects of each type can exist at once. Set to 0 for unlimited."
+        )
+        limits_note.setObjectName("HelperText")
+        limits_note.setWordWrap(True)
+        combat_layout.addWidget(limits_note)
+
+        def _make_limit_spin(tooltip: str) -> QSpinBox:
+            spin = QSpinBox()
+            spin.setRange(0, 500)
+            spin.setSpecialValueText("Unlimited")
+            spin.setSuffix(" max")
+            spin.setToolTip(tooltip)
+            spin.valueChanged.connect(self._on_control_changed)
+            return spin
+
+        ent_lim_row = QHBoxLayout()
+        ent_lim_lbl = QLabel("Max Living Entities:")
+        self.max_entities_spin = _make_limit_spin(
+            "Maximum active living entities allowed at once (0 = unlimited)."
+        )
+        ent_lim_row.addWidget(ent_lim_lbl)
+        ent_lim_row.addWidget(self.max_entities_spin, stretch=1)
+        combat_layout.addLayout(ent_lim_row)
+
+        struct_lim_row = QHBoxLayout()
+        struct_lim_lbl = QLabel("Max Structures:")
+        self.max_structures_spin = _make_limit_spin(
+            "Maximum active structures allowed at once (0 = unlimited)."
+        )
+        struct_lim_row.addWidget(struct_lim_lbl)
+        struct_lim_row.addWidget(self.max_structures_spin, stretch=1)
+        combat_layout.addLayout(struct_lim_row)
+
+        item_lim_row = QHBoxLayout()
+        item_lim_lbl = QLabel("Max Items:")
+        self.max_items_spin = _make_limit_spin(
+            "Maximum active items allowed at once (0 = unlimited)."
+        )
+        item_lim_row.addWidget(item_lim_lbl)
+        item_lim_row.addWidget(self.max_items_spin, stretch=1)
+        combat_layout.addLayout(item_lim_row)
+
+        form_labels: tuple[QLabel, ...] = (
+            mode_lbl,
+            self.hide_delay_label,
+            win_mode_lbl,
+            ent_lim_lbl,
+            struct_lim_lbl,
+            item_lim_lbl,
+        )
+        max_lbl_w: int = max(lbl.sizeHint().width() for lbl in form_labels) + 12
+        for lbl in form_labels:
+            lbl.setFixedWidth(max_lbl_w)
 
         combat_layout.addStretch()
 
@@ -175,6 +234,9 @@ class CombatTab(BaseSettingsTab):
             self.window_collision_mode_combo.setCurrentIndex(win_mode_idx)
         self.window_collision_mode_combo.setEnabled(settings.enable_window_physics)
         self.taskbar_physics_cb.setChecked(settings.enable_taskbar_physics)
+        self.max_entities_spin.setValue(settings.max_entities)
+        self.max_structures_spin.setValue(settings.max_structures)
+        self.max_items_spin.setValue(settings.max_items)
         self._is_loading = False
 
     def collect_values(self) -> dict[str, Any]:
@@ -191,4 +253,7 @@ class CombatTab(BaseSettingsTab):
                 or WindowCollisionMode.ACCURATE
             ),
             "enable_taskbar_physics": self.taskbar_physics_cb.isChecked(),
+            "max_entities": self.max_entities_spin.value(),
+            "max_structures": self.max_structures_spin.value(),
+            "max_items": self.max_items_spin.value(),
         }

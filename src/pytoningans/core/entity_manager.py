@@ -10,6 +10,7 @@ from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker
 from .settings import SettingsManager
 from .discord_rpc import DiscordRPCManager
+from .logging import LogLevel, LogManager
 
 from .entity import BaseStructure, BaseItem, Entity, AnimationSystem
 from .entity.indicators import StatsOverlayWindow
@@ -63,6 +64,7 @@ class EntityManager:
         self._stats_overlay: Optional[StatsOverlayWindow] = None
         self._last_stats_pos: Optional[QPoint] = None
         self._last_rpc_count: int = -1
+        self.last_spawn_block_reason: str = ""
         
         self.clock = QElapsedTimer()
         self.timer = QTimer()
@@ -282,6 +284,35 @@ class EntityManager:
         """Returns the sorted list of currently loaded modpack IDs."""
         return sorted(ModPackRegistry.get_loaded_pack_ids())
 
+    def get_spawn_limit_status(self, entity_type: str) -> tuple[int, int]:
+        """Returns `(current_count, limit)` for the given entity type (0 = unlimited)."""
+        limit: int = SettingsManager.get().get_entity_limit(entity_type)
+        if entity_type == EntityType.STRUCTURE:
+            current = len(self.active_structures)
+        elif entity_type == EntityType.ITEM:
+            current = len(self.active_items)
+        else:
+            current = len(self.active_entities)
+        return current, limit
+
+    def is_spawn_limit_reached(self, entity_type: str) -> bool:
+        """Returns True if the configured hard cap for `entity_type` is reached."""
+        current, limit = self.get_spawn_limit_status(entity_type)
+        return limit > 0 and current >= limit
+
+    @staticmethod
+    def _format_limit_reason(entity_type: str, current: int, limit: int) -> str:
+        if entity_type == EntityType.STRUCTURE:
+            label = "Structures"
+        elif entity_type == EntityType.ITEM:
+            label = "Items"
+        else:
+            label = "Living Entities"
+        return (
+            f"{label} limit reached ({current}/{limit}). "
+            "Adjust in Settings -> Combat and Visuals."
+        )
+
     def spawn_entity(
         self,
         mod_id: ModId,
@@ -293,6 +324,7 @@ class EntityManager:
         custom_data: Optional[dict[str, Any]] = None,
     ) -> Optional[BaseEntity]:
         """Dynamically spawns a living Entity, Structure, or Item based on mod config."""
+        self.last_spawn_block_reason = ""
         mod_folder: str = str(mod_id)
         dep_snap = resolve_dependency_states(self.mod_manager.mods_dir)
         dep_error: str = dep_snap.disabled_mods_by_dep.get(mod_folder, "")
@@ -308,6 +340,14 @@ class EntityManager:
 
         mod_manager = ModManager(self.mod_manager.mods_dir)
         mod_manager.load_mod(mod_folder)
+        current, limit = self.get_spawn_limit_status(mod_manager.entity_type)
+        if limit > 0 and current >= limit:
+            reason: str = self._format_limit_reason(
+                mod_manager.entity_type, current, limit
+            )
+            self.last_spawn_block_reason = reason
+            LogManager.get().log(LogLevel.WARN, f"[SpawnLimit] {reason}")
+            return None
         if fade_in is not None:
             mod_manager.fade_in_on_spawn = fade_in
         

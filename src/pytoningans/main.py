@@ -32,8 +32,9 @@ def _close_open_windows(menu: MainMenu) -> None:
     """
     Closes all cached child dialogs, remaining top-level widgets, and the main window.
     """
-    menu.shutdown_dialogs()
-    menu.close()
+    if isValid(menu):
+        menu.shutdown_dialogs()
+        menu.close()
     for widget in list(QApplication.topLevelWidgets()):
         if not isValid(widget): continue
         widget.hide()

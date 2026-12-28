@@ -54,6 +54,31 @@ QListWidget::item:hover {{
     background-color: {p.list_hover_bg};
 }}
 
+QTreeWidget {{
+    background-color: {p.table_bg};
+    alternate-background-color: {p.table_alt_bg};
+    border: 1px solid {p.table_border};
+    border-radius: 4px;
+    selection-background-color: {p.table_sel_bg};
+    selection-color: {p.table_sel_text};
+    outline: none;
+}}
+
+QTreeWidget::item {{
+    padding: 4px 6px;
+    border: none;
+    color: {p.text_base};
+}}
+
+QTreeWidget::item:selected {{
+    background-color: {p.table_sel_bg};
+    color: {p.table_sel_text};
+}}
+
+QTreeWidget::item:hover {{
+    background-color: {p.list_hover_bg};
+}}
+
 QHeaderView::section {{
     background-color: {p.header_bg};
     color: {p.header_text};

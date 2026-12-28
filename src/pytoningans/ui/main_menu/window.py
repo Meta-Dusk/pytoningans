@@ -3,6 +3,7 @@ from __future__ import annotations
 from typing import Callable, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -21,6 +22,7 @@ from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult, UpdateCheckStatus
 from ...utils import get_main_icon, request_application_quit, track_worker
 from ..developer_console import DeveloperConsoleDialog
+from ..help_dialog import HelpDialog
 from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_browser import ModBrowserDialog
 from ..mod_editor.components import CustomSizeGrip
@@ -69,6 +71,7 @@ class MainMenu(QWidget):
         self.console_dialog: Optional[DeveloperConsoleDialog] = None
         self.notifications_dialog: Optional[NotificationsDialog] = None
         self.update_dialog: Optional[AppUpdateDialog] = None
+        self.help_dialog: Optional[HelpDialog] = None
         self._latest_update_result: Optional[UpdateCheckResult] = None
         self._update_check_worker: Optional[UpdateCheckWorker] = None
         self._setup_ui()
@@ -223,6 +226,12 @@ class MainMenu(QWidget):
         if self.isVisible():
             self.stats_timer.start(500)
         self._refresh_live_summary()
+        self._help_shortcut = QShortcut(
+            QKeySequence("F1"),
+            self,
+            self.open_help,
+            context=Qt.ShortcutContext.WindowShortcut,
+        )
 
     def _build_tools_menu(self) -> QMenu:
         menu = QMenu(self)
@@ -250,6 +259,11 @@ class MainMenu(QWidget):
             get_themed_icon(UiIcon.UPDATE, size=16), "Check for Updates"
         )
         updates_act.triggered.connect(lambda: self.open_update_dialog())
+
+        help_act = menu.addAction(
+            get_themed_icon(UiIcon.HELP, size=16), "Help and Docs"
+        )
+        help_act.triggered.connect(lambda: self.open_help())
 
         if SettingsManager.get().settings.enable_debug_mode:
             console_act = menu.addAction(
@@ -592,6 +606,31 @@ class MainMenu(QWidget):
         track_worker(worker)
         worker.start()
 
+    def open_help(self, topic_id: Optional[str] = None) -> None:
+        """Opens the cached offline-first Help and Documentation dialog."""
+        if self.help_dialog is None:
+            def _init_help(loader: StartupLoadingScreen) -> None:
+                dlg = HelpDialog(self)
+                loader.set_progress(
+                    70, "Opening Help and Docs...", "Loading documentation catalog..."
+                )
+                dlg.prepare_for_show(topic_id=topic_id)
+                loader.set_progress(100, "Opening Help and Docs...", "Ready!")
+                self.help_dialog = dlg
+
+            self._run_with_loading(
+                "Opening Help and Docs...",
+                "Preparing offline guides...",
+                _init_help,
+            )
+        else:
+            self.help_dialog.prepare_for_show(topic_id=topic_id)
+        if self.help_dialog is not None and not self.help_dialog.isVisible():
+            self.help_dialog.show()
+        elif self.help_dialog is not None:
+            self.help_dialog.raise_()
+            self.help_dialog.activateWindow()
+
     def shutdown_dialogs(self) -> None:
         """Permanently closes all cached dialogs and cleans up child resources."""
         for child in (
@@ -602,8 +641,9 @@ class MainMenu(QWidget):
             self.console_dialog,
             self.notifications_dialog,
             self.update_dialog,
+            self.help_dialog,
         ):
-            if child is not None:
+            if child is not None and isValid(child):
                 child.force_close()
                 child.deleteLater()
         self.hub_window = None
@@ -613,7 +653,9 @@ class MainMenu(QWidget):
         self.console_dialog = None
         self.notifications_dialog = None
         self.update_dialog = None
-        self.spawn_panel.cleanup()
+        self.help_dialog = None
+        if isValid(self.spawn_panel):
+            self.spawn_panel.cleanup()
 
     def request_shutdown(self) -> None:
         """Closes all cached windows and quits the application on first request."""

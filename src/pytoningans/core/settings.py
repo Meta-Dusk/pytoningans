@@ -63,6 +63,9 @@ class AppSettings:
     discord_client_id: str = ""
     check_updates_on_startup: bool = False
     skipped_update_version: str = ""
+    max_entities: int = 0
+    max_structures: int = 0
+    max_items: int = 0
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
 
@@ -128,6 +131,9 @@ class SettingsManager(QObject):
                 skipped_update_version=str(
                     data.get("skipped_update_version", "") or ""
                 ).strip(),
+                max_entities=self._clamp_entity_limit(data.get("max_entities", 0)),
+                max_structures=self._clamp_entity_limit(data.get("max_structures", 0)),
+                max_items=self._clamp_entity_limit(data.get("max_items", 0)),
                 disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
                 disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
@@ -149,6 +155,22 @@ class SettingsManager(QObject):
         except (TypeError, ValueError):
             value = 10
         return max(1, min(100, value))
+
+    @staticmethod
+    def _clamp_entity_limit(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 0
+        return max(0, min(500, value))
+
+    def get_entity_limit(self, entity_type: str) -> int:
+        """Returns the configured hard cap for an entity type (0 = unlimited)."""
+        if entity_type == "structure":
+            return self.settings.max_structures
+        if entity_type == "item":
+            return self.settings.max_items
+        return self.settings.max_entities
 
     @staticmethod
     def _normalize_screenshot_mode(raw: Any) -> str:
@@ -244,6 +266,9 @@ class SettingsManager(QObject):
         discord_client_id: Optional[str] = None,
         check_updates_on_startup: Optional[bool] = None,
         skipped_update_version: Optional[str] = None,
+        max_entities: Optional[int] = None,
+        max_structures: Optional[int] = None,
+        max_items: Optional[int] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
     ) -> None:
@@ -403,6 +428,21 @@ class SettingsManager(QObject):
             cleaned_skip: str = skipped_update_version.strip()
             if self.settings.skipped_update_version != cleaned_skip:
                 self.settings.skipped_update_version = cleaned_skip
+                changed = True
+        if max_entities is not None:
+            clamped_ent: int = self._clamp_entity_limit(max_entities)
+            if self.settings.max_entities != clamped_ent:
+                self.settings.max_entities = clamped_ent
+                changed = True
+        if max_structures is not None:
+            clamped_struct: int = self._clamp_entity_limit(max_structures)
+            if self.settings.max_structures != clamped_struct:
+                self.settings.max_structures = clamped_struct
+                changed = True
+        if max_items is not None:
+            clamped_items: int = self._clamp_entity_limit(max_items)
+            if self.settings.max_items != clamped_items:
+                self.settings.max_items = clamped_items
                 changed = True
         if disabled_mods is not None:
             norm_mods = self._normalize_id_list(disabled_mods)

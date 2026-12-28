@@ -47,6 +47,14 @@ QLabel#LiveFrameReadout {{
     min-height: 20px;
 }}
 
+QTextBrowser#HelpDocBrowser {{
+    background-color: {p.table_bg};
+    color: {p.text_base};
+    border: 1px solid {p.table_border};
+    border-radius: 6px;
+    padding: 10px;
+}}
+
 QComboBox QAbstractItemView {{
     background-color: {p.menu_bg};
     color: {p.menu_item_text};

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from .api import Pos2D
 from .constants import EntityState
+from .logging import LogLevel, LogManager
 from .mod_manager import ModManager
 
 if TYPE_CHECKING:
@@ -228,10 +229,19 @@ class SpawningSystem(QObject):
     ) -> None:
         """Activates cursor placement mode with ghost preview."""
         self.cancel_all()
+        self.manager.last_spawn_block_reason = ""
 
         self.placement_mod_folder = mod_folder
         mod_manager = ModManager(str(self.manager.mod_manager.mods_dir))
         mod_manager.load_mod(mod_folder)
+        current, limit = self.manager.get_spawn_limit_status(mod_manager.entity_type)
+        if limit > 0 and current >= limit:
+            reason: str = self.manager._format_limit_reason(
+                mod_manager.entity_type, current, limit
+            )
+            self.manager.last_spawn_block_reason = reason
+            LogManager.get().log(LogLevel.WARN, f"[SpawnLimit] {reason}")
+            return
 
         self.placement_mod_name = mod_manager.current_mod_name or mod_folder
         self.remaining_count = max(1, amount)
@@ -391,9 +401,13 @@ class SpawningSystem(QObject):
                     # Prevent placement inside desktop window
                     return True
 
-                self.manager.spawn_entity(
+                spawned: Optional[BaseEntity] = self.manager.spawn_entity(
                     self.placement_mod_folder, Pos2D(gx, gy), target_world=world
                 )
+                if spawned is None:
+                    if self.manager.last_spawn_block_reason:
+                        self.cancel_placement()
+                    return True
 
                 self.remaining_count -= 1
                 self.placement_count_changed.emit(self.remaining_count)
@@ -474,6 +488,7 @@ class SpawningSystem(QObject):
     ) -> list[BaseEntity]:
         """Spawns entities randomly within the configured area and safe window rules."""
         spawned: list[BaseEntity] = []
+        self.manager.last_spawn_block_reason = ""
         worlds: list[WorldOverlay] = self.manager.active_worlds
         if not worlds:
             return spawned
@@ -493,6 +508,8 @@ class SpawningSystem(QObject):
             )
             if entity is not None:
                 spawned.append(entity)
+            elif bool(self.manager.last_spawn_block_reason):
+                break
 
         return spawned
 

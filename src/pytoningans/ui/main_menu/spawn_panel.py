@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QPushButton, QLabel, QComboBox, QFrame,
     QSpinBox, QHBoxLayout, QCheckBox, QDialog, QMessageBox
 )
-from PySide6.QtCore import Signal, Qt
+from PySide6.QtCore import Signal, Qt, QTimer
 from PySide6.QtGui import QGuiApplication, QScreen, QPixmap
 
 from ...core.world import WorldOverlay
@@ -108,6 +108,16 @@ class SpawnPanel(QWidget):
         self._style_outdated_warning()
         self.outdated_warning_lbl.hide()
         layout.addWidget(self.outdated_warning_lbl)
+
+        self.limit_warning_lbl = QLabel("")
+        self.limit_warning_lbl.setObjectName("StatusWarning")
+        self.limit_warning_lbl.setWordWrap(True)
+        self.limit_warning_lbl.hide()
+        layout.addWidget(self.limit_warning_lbl)
+
+        self._limit_warning_timer = QTimer(self)
+        self._limit_warning_timer.setSingleShot(True)
+        self._limit_warning_timer.timeout.connect(self._hide_limit_warning)
 
         # Spawning Area Selection Row
         area_layout = QHBoxLayout()
@@ -359,14 +369,32 @@ class SpawnPanel(QWidget):
     def _on_select_region_clicked(self) -> None:
         self.manager.spawning_system.start_region_selection()
 
+    def _show_limit_warning(self, message: str) -> None:
+        self.limit_warning_lbl.setText(message)
+        self.limit_warning_lbl.show()
+        self._limit_warning_timer.start(4500)
+        self.size_change_requested.emit()
+
+    def _hide_limit_warning(self) -> None:
+        self._limit_warning_timer.stop()
+        if self.limit_warning_lbl.isVisible():
+            self.limit_warning_lbl.hide()
+            self.size_change_requested.emit()
+
     def _on_place_clicked(self) -> None:
         selected_mod: Optional[str] = self._selected_mod_id
         if not selected_mod: return
         if not self._confirm_outdated_selected():
             return
+        self._hide_limit_warning()
         amount: int = self.amount_spin.value()
         avoid_win: bool = self.avoid_windows_chk.isChecked()
         self.manager.spawning_system.start_placement(selected_mod, amount, avoid_win)
+        if (
+            not self.manager.spawning_system.is_placing
+            and self.manager.last_spawn_block_reason
+        ):
+            self._show_limit_warning(self.manager.last_spawn_block_reason)
 
     def _on_cancel_interactive_clicked(self) -> None:
         self.manager.spawning_system.cancel_all()
@@ -393,6 +421,8 @@ class SpawnPanel(QWidget):
         self.placement_banner.hide()
         self.place_btn.setEnabled(True)
         self.spawn_btn.setEnabled(True)
+        if self.manager.last_spawn_block_reason:
+            self._show_limit_warning(self.manager.last_spawn_block_reason)
         self.size_change_requested.emit()
 
     def _on_region_selection_started(self) -> None:
@@ -439,7 +469,8 @@ class SpawnPanel(QWidget):
         else:
             target_world = self.manager.active_worlds[0]
 
-        self.manager.spawning_system.spawn_random(
+        self._hide_limit_warning()
+        spawned = self.manager.spawning_system.spawn_random(
             mod_folder=selected_mod,
             amount=amount,
             target_world=target_world,
@@ -447,4 +478,10 @@ class SpawnPanel(QWidget):
             custom_rect=custom_rect,
             avoid_windows=avoid_win,
         )
+        reason: str = self.manager.last_spawn_block_reason
+        if reason:
+            if spawned:
+                self._show_limit_warning(f"Spawned {len(spawned)}/{amount}: {reason}")
+            else:
+                self._show_limit_warning(reason)
 
