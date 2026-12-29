@@ -40,6 +40,7 @@ from ..theme import (
     get_themed_pixmap,
 )
 from ..title_bar import CustomTitleBar
+from ..ui_sounds import mark_silent_click
 from ..updater import AppUpdateDialog, UpdateCheckWorker
 from .live_controls_panel import LiveControlsPanel
 from .spawn_panel import SpawnPanel
@@ -128,6 +129,7 @@ class MainMenu(QWidget):
         self.strip_mute_btn = QPushButton("", summary_frame)
         self.strip_mute_btn.setObjectName("RowBtn")
         self.strip_mute_btn.setFixedSize(26, 22)
+        mark_silent_click(self.strip_mute_btn)
         self.strip_mute_btn.clicked.connect(self._on_strip_toggle_mute)
         summary_layout.addWidget(self.strip_mute_btn)
 
@@ -331,7 +333,7 @@ class MainMenu(QWidget):
         )
         if not enabled:
             self.strip_mute_btn.setToolTip(
-                "Audio engine disabled (enable in Settings -> Developer)"
+                "Audio engine disabled (enable in Settings -> Audio)"
             )
         elif muted:
             self.strip_mute_btn.setToolTip("Unmute audio")
@@ -514,6 +516,7 @@ class MainMenu(QWidget):
                 self.settings_dialog.activateWindow()
         elif not self.settings_dialog.isVisible():
             self.settings_dialog.prepare_for_show()
+            self.settings_dialog.audio_tab.refresh_audio_cache_label()
             self.settings_dialog.developer_tab.refresh_storage_labels()
             self.settings_dialog.show()
         else:

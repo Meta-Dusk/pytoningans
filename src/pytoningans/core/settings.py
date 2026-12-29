@@ -68,6 +68,7 @@ class AppSettings:
     max_items: int = 0
     enable_audio: bool = True
     audio_muted: bool = False
+    enable_ui_sounds: bool = True
     audio_master_volume: float = 0.6
     audio_sfx_volume: float = 1.0
     audio_ui_volume: float = 1.0
@@ -142,6 +143,7 @@ class SettingsManager(QObject):
                 max_items=self._clamp_entity_limit(data.get("max_items", 0)),
                 enable_audio=bool(data.get("enable_audio", True)),
                 audio_muted=bool(data.get("audio_muted", False)),
+                enable_ui_sounds=bool(data.get("enable_ui_sounds", True)),
                 audio_master_volume=self._clamp_volume(
                     data.get("audio_master_volume", 0.6), default=0.6
                 ),
@@ -307,6 +309,7 @@ class SettingsManager(QObject):
         max_items: Optional[int] = None,
         enable_audio: Optional[bool] = None,
         audio_muted: Optional[bool] = None,
+        enable_ui_sounds: Optional[bool] = None,
         audio_master_volume: Optional[float] = None,
         audio_sfx_volume: Optional[float] = None,
         audio_ui_volume: Optional[float] = None,
@@ -491,6 +494,12 @@ class SettingsManager(QObject):
             changed = True
         if audio_muted is not None and self.settings.audio_muted != audio_muted:
             self.settings.audio_muted = audio_muted
+            changed = True
+        if (
+            enable_ui_sounds is not None
+            and self.settings.enable_ui_sounds != enable_ui_sounds
+        ):
+            self.settings.enable_ui_sounds = enable_ui_sounds
             changed = True
         if audio_master_volume is not None:
             clamped_master: float = self._clamp_volume(audio_master_volume, default=0.6)

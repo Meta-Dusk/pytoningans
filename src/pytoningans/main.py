@@ -16,6 +16,7 @@ from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.focus_nav import install_global_focus_nav_filter
+from pytoningans.ui.ui_sounds import install_global_ui_sound_filter
 from pytoningans.ui.loading_screen import StartupLoadingScreen
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.tray_menu import AppTray
@@ -54,6 +55,7 @@ def main() -> None:
     app: QApplication = QApplication(sys.argv)
     install_global_tooltip_filter(app)
     install_global_focus_nav_filter(app)
+    install_global_ui_sound_filter(app)
     
     app.installEventFilter(StrictClickWheelFilter(app))
     

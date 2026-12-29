@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from ....core.audio import ModSoundEvent
 from ....core.constants import EntityType
 from ...theme import UiIcon, apply_button_icon
+from ...ui_sounds import mark_silent_click
 from ..components import CollapsibleSection
 from .base_panel import BasePanel
 
@@ -119,6 +120,7 @@ class SoundPanel(BasePanel):
         self.preview_sound_btn.setToolTip(
             "Play selected .wav file (or random variant) at this sound's volume"
         )
+        mark_silent_click(self.preview_sound_btn)
         apply_button_icon(self.preview_sound_btn, UiIcon.PLAY, size=11)
         self.preview_sound_btn.clicked.connect(self._on_preview_selected_sound)
         selector_row.addWidget(self.preview_sound_btn)
@@ -379,6 +381,7 @@ class SoundPanel(BasePanel):
             play_btn = QPushButton("")
             play_btn.setFixedSize(26, 26)
             play_btn.setToolTip(f"Preview sound mapped to '{ev}'")
+            mark_silent_click(play_btn)
             apply_button_icon(play_btn, UiIcon.PLAY, size=10)
             play_btn.setEnabled(bool(mapped))
             play_btn.clicked.connect(
@@ -428,6 +431,7 @@ class SoundPanel(BasePanel):
 
             play_btn = QPushButton("")
             play_btn.setFixedSize(26, 26)
+            mark_silent_click(play_btn)
             apply_button_icon(play_btn, UiIcon.PLAY, size=10)
             play_btn.setEnabled(bool(mapped))
             play_btn.clicked.connect(

@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
@@ -14,13 +14,11 @@ from PySide6.QtWidgets import (
     QLabel,
     QMessageBox,
     QPushButton,
-    QSlider,
     QSpinBox,
     QVBoxLayout,
     QWidget,
 )
 
-from ....core.audio import AudioManager, SystemSound
 from ....core.logging import LogManager
 from ....core.mod_manager import get_local_api_version, sync_mods_api
 from ....core.settings import ScreenshotSaveMode, SettingsManager
@@ -76,8 +74,6 @@ class DeveloperTab(BaseSettingsTab):
         self._is_loading = True
         if self.show_fps_cb.isChecked() != cfg.show_fps:
             self.show_fps_cb.setChecked(cfg.show_fps)
-        if isValid(self.audio_muted_cb) and self.audio_muted_cb.isChecked() != cfg.audio_muted:
-            self.audio_muted_cb.setChecked(cfg.audio_muted)
         self._is_loading = False
 
     def _setup_ui(self) -> None:
@@ -216,114 +212,6 @@ class DeveloperTab(BaseSettingsTab):
 
         dev_layout.addWidget(create_separator())
 
-        # Optional Audio Engine
-        audio_header = QLabel("Audio Engine (Optional):")
-        audio_header.setObjectName("SectionHeader")
-        dev_layout.addWidget(audio_header)
-
-        audio_note = QLabel(
-            "Disable to release all audio memory and skip initializing QtMultimedia."
-        )
-        audio_note.setObjectName("HelperText")
-        audio_note.setWordWrap(True)
-        dev_layout.addWidget(audio_note)
-
-        audio_checks_row = QHBoxLayout()
-        audio_checks_row.setSpacing(12)
-        self.enable_audio_cb = QCheckBox("Enable Optional Audio Engine")
-        self.enable_audio_cb.setToolTip(
-            "Turns the lightweight WAV audio engine on or off globally."
-        )
-        self.enable_audio_cb.toggled.connect(self._on_enable_audio_toggled)
-        audio_checks_row.addWidget(self.enable_audio_cb)
-
-        self.audio_muted_cb = QCheckBox("Mute All Audio")
-        self.audio_muted_cb.setToolTip("Silences all audio without unloading the engine.")
-        self.audio_muted_cb.toggled.connect(self._notify_values_changed)
-        audio_checks_row.addWidget(self.audio_muted_cb)
-        audio_checks_row.addStretch()
-        dev_layout.addLayout(audio_checks_row)
-
-        def _make_vol_row(label_text: str) -> tuple[QLabel, QSlider, QLabel, QHBoxLayout]:
-            row = QHBoxLayout()
-            row.setSpacing(8)
-            lbl = QLabel(label_text)
-            slider = QSlider(Qt.Orientation.Horizontal)
-            slider.setRange(0, 100)
-            val_lbl = QLabel("100%")
-            val_lbl.setMinimumWidth(42)
-            val_lbl.setAlignment(
-                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter
-            )
-            slider.valueChanged.connect(lambda v, vl=val_lbl: vl.setText(f"{v}%"))
-            slider.valueChanged.connect(self._notify_values_changed)
-            row.addWidget(lbl)
-            row.addWidget(slider, stretch=1)
-            row.addWidget(val_lbl)
-            return lbl, slider, val_lbl, row
-
-        master_lbl, self.master_vol_slider, self.master_vol_val_lbl, master_row = _make_vol_row(
-            "Master Volume:"
-        )
-        ui_lbl, self.ui_vol_slider, self.ui_vol_val_lbl, ui_row = _make_vol_row(
-            "System and UI Volume:"
-        )
-        sfx_lbl, self.sfx_vol_slider, self.sfx_vol_val_lbl, sfx_row = _make_vol_row(
-            "Mod SFX Volume:"
-        )
-
-        voices_row = QHBoxLayout()
-        voices_row.setSpacing(8)
-        voices_lbl = QLabel("Max Simultaneous Voices:")
-        self.max_voices_spin = QSpinBox()
-        self.max_voices_spin.setRange(1, 32)
-        self.max_voices_spin.setSuffix(" voices")
-        self.max_voices_spin.setToolTip(
-            "Maximum overlapping sound effects allowed at once (1-32)."
-        )
-        self.max_voices_spin.valueChanged.connect(self._notify_values_changed)
-        voices_row.addWidget(voices_lbl)
-        voices_row.addWidget(self.max_voices_spin)
-        voices_row.addStretch()
-
-        audio_labels: tuple[QLabel, ...] = (master_lbl, ui_lbl, sfx_lbl, voices_lbl)
-        max_audio_lbl_w: int = max(lbl.sizeHint().width() for lbl in audio_labels) + 12
-        for lbl in audio_labels:
-            lbl.setFixedWidth(max_audio_lbl_w)
-
-        dev_layout.addLayout(master_row)
-        dev_layout.addLayout(ui_row)
-        dev_layout.addLayout(sfx_row)
-        dev_layout.addLayout(voices_row)
-
-        self.audio_cache_lbl = QLabel("Audio Cache: 0 sounds, 0 voices (0 B)")
-        self.audio_cache_lbl.setObjectName("HelperText")
-        self.audio_cache_lbl.setWordWrap(True)
-        dev_layout.addWidget(self.audio_cache_lbl)
-
-        audio_btn_row = QHBoxLayout()
-        audio_btn_row.setSpacing(8)
-        self.test_audio_btn = QPushButton("Test Chime")
-        self.test_audio_btn.setToolTip("Plays the built-in notification bell sound.")
-        self.test_audio_btn.clicked.connect(self._on_test_audio_clicked)
-        audio_btn_row.addWidget(self.test_audio_btn)
-
-        self.clear_audio_cache_btn = QPushButton("Clear Audio Cache")
-        self.clear_audio_cache_btn.setToolTip(
-            "Stops playback and releases all cached QSoundEffect voices from memory."
-        )
-        self.clear_audio_cache_btn.clicked.connect(self._on_clear_audio_cache)
-        audio_btn_row.addWidget(self.clear_audio_cache_btn)
-
-        self.open_audio_dir_btn = QPushButton("Open Audio Folder")
-        self.open_audio_dir_btn.setToolTip("Opens assets/audio in File Explorer.")
-        self.open_audio_dir_btn.clicked.connect(self._open_audio_dir)
-        audio_btn_row.addWidget(self.open_audio_dir_btn)
-        audio_btn_row.addStretch()
-        dev_layout.addLayout(audio_btn_row)
-
-        dev_layout.addWidget(create_separator())
-
         self.open_console_btn = QPushButton("Open Developer Console")
         self.open_console_btn.setToolTip(
             "Open the in-app timestamped log viewer and command console."
@@ -422,23 +310,15 @@ class DeveloperTab(BaseSettingsTab):
             settings.screenshot_save_mode
         )
         self.screenshot_mode_combo.setCurrentIndex(mode_idx if mode_idx >= 0 else 0)
-        self.enable_audio_cb.setChecked(settings.enable_audio)
-        self.audio_muted_cb.setChecked(settings.audio_muted)
-        self.master_vol_slider.setValue(round(settings.audio_master_volume * 100))
-        self.ui_vol_slider.setValue(round(settings.audio_ui_volume * 100))
-        self.sfx_vol_slider.setValue(round(settings.audio_sfx_volume * 100))
-        self.max_voices_spin.setValue(settings.audio_max_voices)
-        self._sync_audio_controls_enabled(settings.enable_audio)
         self._is_loading = False
         QTimer.singleShot(0, self._deferred_refresh)
 
     def refresh_storage_labels(self) -> None:
-        """Immediately refreshes log, app cache, audio cache, and local API labels."""
+        """Immediately refreshes log, app cache, and local API labels."""
         if not self._alive or not isValid(self):
             return
         self._refresh_logs_storage_label()
         self._refresh_cache_storage_label()
-        self._refresh_audio_cache_label()
         self._refresh_api_version_label()
 
     def _deferred_refresh(self) -> None:
@@ -455,61 +335,7 @@ class DeveloperTab(BaseSettingsTab):
                 self.screenshot_mode_combo.currentData()
                 or ScreenshotSaveMode.SAVE_FILE.value
             ),
-            "enable_audio": self.enable_audio_cb.isChecked(),
-            "audio_muted": self.audio_muted_cb.isChecked(),
-            "audio_master_volume": round(self.master_vol_slider.value() / 100.0, 2),
-            "audio_ui_volume": round(self.ui_vol_slider.value() / 100.0, 2),
-            "audio_sfx_volume": round(self.sfx_vol_slider.value() / 100.0, 2),
-            "audio_max_voices": self.max_voices_spin.value(),
         }
-
-    def _sync_audio_controls_enabled(self, enabled: bool) -> None:
-        for widget in (
-            self.audio_muted_cb,
-            self.master_vol_slider,
-            self.ui_vol_slider,
-            self.sfx_vol_slider,
-            self.max_voices_spin,
-            self.test_audio_btn,
-        ):
-            widget.setEnabled(enabled)
-
-    def _on_enable_audio_toggled(self, checked: bool) -> None:
-        self._sync_audio_controls_enabled(checked)
-        self._notify_values_changed()
-        self._refresh_audio_cache_label()
-
-    def _refresh_audio_cache_label(self) -> None:
-        stats = AudioManager.get().get_cache_stats()
-        state: str = "Enabled" if stats.enabled else "Disabled"
-        snd_word: str = "sound" if stats.cached_sounds == 1 else "sounds"
-        voice_word: str = "voice" if stats.pooled_voices == 1 else "voices"
-        self.audio_cache_lbl.setText(
-            f"Audio Cache ({state}): {stats.cached_sounds} {snd_word}, "
-            f"{stats.pooled_voices} {voice_word} "
-            f"({formatted_size(stats.estimated_bytes)})"
-        )
-        self.clear_audio_cache_btn.setEnabled(stats.cached_sounds > 0)
-
-    def _on_test_audio_clicked(self) -> None:
-        AudioManager.get().sync_with_settings()
-        AudioManager.get().play_system(SystemSound.NOTIFICATION_BELL, cooldown_ms=0)
-        self._refresh_audio_cache_label()
-
-    def _on_clear_audio_cache(self) -> None:
-        cleared, freed = AudioManager.get().clear_cache()
-        self._refresh_audio_cache_label()
-        snd_word: str = "sound" if cleared == 1 else "sounds"
-        QMessageBox.information(
-            self,
-            "Audio Cache Cleared",
-            f"Released {cleared} cached {snd_word} ({formatted_size(freed)} freed).",
-        )
-
-    def _open_audio_dir(self) -> None:
-        audio_dir: Path = get_base_path() / "assets" / "audio"
-        audio_dir.mkdir(parents=True, exist_ok=True)
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(audio_dir)))
 
     def _on_window_screenshots_toggled(self, checked: bool) -> None:
         self.screenshot_mode_combo.setEnabled(checked)

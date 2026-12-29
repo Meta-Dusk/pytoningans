@@ -38,6 +38,7 @@ class AudioManager:
     def __init__(self) -> None:
         self._enabled: bool = True
         self._muted: bool = False
+        self._ui_sounds_enabled: bool = True
         self._master_volume: float = 0.6
         self._sfx_volume: float = 1.0
         self._ui_volume: float = 1.0
@@ -67,6 +68,11 @@ class AudioManager:
         """True when the optional audio engine is enabled in Settings."""
         return self._enabled
 
+    @property
+    def is_ui_sounds_enabled(self) -> bool:
+        """True when UI click sounds can play right now."""
+        return self._enabled and not self._muted and self._ui_sounds_enabled
+
     def sync_with_settings(self, settings: Optional[AppSettings] = None) -> None:
         """Synchronizes runtime flags and mixer volumes from AppSettings."""
         cfg: AppSettings = (
@@ -75,6 +81,7 @@ class AudioManager:
         was_enabled: bool = self._enabled
         self._enabled = bool(cfg.enable_audio)
         self._muted = bool(cfg.audio_muted)
+        self._ui_sounds_enabled = bool(cfg.enable_ui_sounds)
         self._master_volume = max(0.0, min(1.0, float(cfg.audio_master_volume)))
         self._sfx_volume = max(0.0, min(1.0, float(cfg.audio_sfx_volume)))
         self._ui_volume = max(0.0, min(1.0, float(cfg.audio_ui_volume)))
@@ -388,6 +395,23 @@ class AudioManager:
         return self.play_file(
             wav_path,
             category=AudioCategory.SYSTEM,
+            volume=volume,
+            cooldown_ms=cooldown_ms,
+        )
+
+    def play_ui_click(
+        self,
+        *,
+        volume: float = 0.75,
+        cooldown_ms: int = 55,
+    ) -> bool:
+        """Plays the subtle built-in UI click cue if UI sounds are enabled."""
+        if not self.is_ui_sounds_enabled:
+            return False
+        wav_path: Path = get_asset_path(f"assets/audio/{SystemSound.UI_CLICK.value}.wav")
+        return self.play_file(
+            wav_path,
+            category=AudioCategory.UI,
             volume=volume,
             cooldown_ms=cooldown_ms,
         )

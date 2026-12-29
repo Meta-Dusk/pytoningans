@@ -29,6 +29,7 @@ from ..title_bar import CustomTitleBar
 from ...utils import get_discord_icon
 from .helpers import wrap_tab_in_scroll
 from .tabs import (
+    AudioTab,
     BaseSettingsTab,
     CombatTab,
     DeveloperTab,
@@ -47,9 +48,10 @@ if TYPE_CHECKING:
 class SettingsTab(IntEnum):
     CreatorProfile = 0
     CombatAndVisuals = 1
-    DeveloperAndDebugging = 2
-    Discord = 3
-    Updates = 4
+    Audio = 2
+    DeveloperAndDebugging = 3
+    Discord = 4
+    Updates = 5
 
 
 class SettingsDialog(QDialog):
@@ -57,6 +59,7 @@ class SettingsDialog(QDialog):
     Central settings dialog allowing users to customize:
     - Creator profile and cloud/OAuth accounts
     - Real-time combat visual feedback and indicators
+    - Optional audio engine, UI click sounds, mixer, and system chimes
     - Developer / debug mode and offline catalog fixtures
     - Optional Discord Rich Presence
     - Offline-first GitHub Releases update checks
@@ -87,6 +90,7 @@ class SettingsDialog(QDialog):
     def finish_initial_load(self) -> None:
         """Completes deferred value loading, storage refreshes, sizing, and centering."""
         self._load_current_values()
+        self.audio_tab.refresh_audio_cache_label()
         self.developer_tab.refresh_storage_labels()
         self._apply_initial_size()
         self._center_window()
@@ -114,6 +118,7 @@ class SettingsDialog(QDialog):
 
         self.profile_tab = ProfileTab(self)
         self.combat_tab = CombatTab(self)
+        self.audio_tab = AudioTab(self)
         self.developer_tab = DeveloperTab(self)
         self.developer_tab.open_console_requested.connect(
             self.open_console_requested.emit
@@ -127,6 +132,7 @@ class SettingsDialog(QDialog):
         self._tab_widgets = [
             self.profile_tab,
             self.combat_tab,
+            self.audio_tab,
             self.developer_tab,
             self.discord_tab,
             self.updates_tab,
@@ -134,6 +140,7 @@ class SettingsDialog(QDialog):
 
         self.tabs.addTab(wrap_tab_in_scroll(self.profile_tab), "Profile")
         self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat and Visuals")
+        self.tabs.addTab(wrap_tab_in_scroll(self.audio_tab), "Audio")
         self.tabs.addTab(wrap_tab_in_scroll(self.developer_tab), "Developer")
         self.tabs.addTab(wrap_tab_in_scroll(self.discord_tab), get_discord_icon(), "Discord")
         self.tabs.addTab(wrap_tab_in_scroll(self.updates_tab), "Updates")
@@ -218,6 +225,7 @@ class SettingsDialog(QDialog):
     def prepare_for_show(self) -> None:
         """Reloads settings state before re-showing the cached dialog."""
         self._load_current_values()
+        self.audio_tab.refresh_audio_cache_label()
 
     def force_close(self) -> None:
         """Performs permanent shutdown and signal cleanup."""

@@ -19,6 +19,7 @@ class SystemSound(StrEnum):
     """Built-in lightweight WAV cues bundled in `assets/audio/`."""
 
     STARTUP_CHIME = "startup_chime"
+    SHUTDOWN_CHIME = "shutdown_chime"
     NOTIFICATION_BELL = "notification_bell"
     WARNING_CHIME = "warning_chime"
     UI_CLICK = "ui_click"
