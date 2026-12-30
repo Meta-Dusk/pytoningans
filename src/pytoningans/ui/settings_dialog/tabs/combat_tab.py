@@ -206,6 +206,17 @@ class CombatTab(BaseSettingsTab):
         for lbl in form_labels:
             lbl.setFixedWidth(max_lbl_w)
 
+        self.preload_menus_cb = QCheckBox(
+            "Maximize Menu Performance (Preload heavy menus on startup)"
+        )
+        self.preload_menus_cb.setToolTip(
+            "Preloads Settings, Mod Settings, Mod Manager Hub, Mod Browser, and the "
+            "Mod Selector during startup so menus open instantly. Uses slightly more "
+            "startup time and memory."
+        )
+        self.preload_menus_cb.toggled.connect(self._on_control_changed)
+        combat_layout.addWidget(self.preload_menus_cb)
+
         combat_layout.addStretch()
 
     def _on_control_changed(self, *_: Any) -> None:
@@ -237,6 +248,7 @@ class CombatTab(BaseSettingsTab):
         self.max_entities_spin.setValue(settings.max_entities)
         self.max_structures_spin.setValue(settings.max_structures)
         self.max_items_spin.setValue(settings.max_items)
+        self.preload_menus_cb.setChecked(settings.preload_menus_on_startup)
         self._is_loading = False
 
     def collect_values(self) -> dict[str, Any]:
@@ -249,11 +261,12 @@ class CombatTab(BaseSettingsTab):
             "auto_hide_delay_ms": self.hide_delay_spin.value() * 1000,
             "enable_window_physics": self.window_physics_cb.isChecked(),
             "window_collision_mode": (
-                self.window_collision_mode_combo.currentData()
-                or WindowCollisionMode.ACCURATE
+                self.window_collision_mode_combo.currentData() or
+                WindowCollisionMode.ACCURATE
             ),
             "enable_taskbar_physics": self.taskbar_physics_cb.isChecked(),
             "max_entities": self.max_entities_spin.value(),
             "max_structures": self.max_structures_spin.value(),
             "max_items": self.max_items_spin.value(),
+            "preload_menus_on_startup": self.preload_menus_cb.isChecked(),
         }

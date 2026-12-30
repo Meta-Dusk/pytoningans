@@ -325,6 +325,20 @@ class SpawnPanel(QWidget):
             return True
         return False
 
+    def preload_picker(self) -> None:
+        """Initializes and populates the cached ModPickerPopup without showing it."""
+        if self._picker_popup is not None:
+            return
+        popup = ModPickerPopup(
+            self.manager.mod_manager,
+            current_mod_id=self._selected_mod_id,
+            parent=self,
+            defer_initial_populate=True,
+        )
+        popup.finish_initial_populate()
+        self._picker_popup = popup
+        self._picker_dirty = False
+
     def _on_browse_mods_clicked(self) -> None:
         """Opens the cached searchable, sortable mod picker popup."""
         if self._picker_popup is None:

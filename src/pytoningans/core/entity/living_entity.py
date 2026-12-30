@@ -139,9 +139,9 @@ class Entity(
 
     def on_moved(self) -> None:
         super().on_moved()
-        if self.health_bar is not None:
+        if self.health_bar is not None and self.health_bar.isVisible():
             self.health_bar.update_position()
-        if self.bubble is not None:
+        if self.bubble is not None and self.bubble.isVisible():
             self.bubble.update_position()
         if self.held_item is not None:
             self.held_item._update_held_position()

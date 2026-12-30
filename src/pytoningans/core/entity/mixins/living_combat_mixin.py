@@ -32,13 +32,13 @@ class LivingCombatMixin(BaseEntityMixin):
                 ent.locks.physics = ent.is_physics_enabled
                 ent._clamp_to_ground()
 
-        if ent.damage_tint_time_left > 0 and ent.tint_effect is not None:
+        if ent.damage_tint_time_left > 0:
             ent.damage_tint_time_left -= dt
             if ent.damage_tint_time_left <= 0:
-                ent.tint_effect.setEnabled(False)
+                ent._clear_damage_tint()
             else:
                 fade_strength: float = 0.7 * (ent.damage_tint_time_left / 300.0)
-                ent.tint_effect.setStrength(fade_strength)
+                ent._apply_damage_tint(fade_strength)
 
         if ent.is_dead or ent.regen_rate <= 0.0:
             return
@@ -61,9 +61,7 @@ class LivingCombatMixin(BaseEntityMixin):
         actual_damage: int = old_hp - ent.current_health
 
         ent.damage_tint_time_left = 300
-        if ent.tint_effect is not None:
-            ent.tint_effect.setEnabled(True)
-            ent.tint_effect.setStrength(0.85)
+        ent._apply_damage_tint(0.85)
 
         if ent.health_bar is not None:
             ent.health_bar.on_damage_taken(actual_damage, ent.current_health, old_hp)

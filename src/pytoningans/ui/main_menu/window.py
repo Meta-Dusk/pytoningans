@@ -405,6 +405,67 @@ class MainMenu(QWidget):
         if self.hub_window is not None:
             self.hub_window.mark_dirty()
 
+    def preload_heavy_menus(
+        self,
+        on_progress: Optional[Callable[[int, int, str], None]] = None,
+    ) -> None:
+        """Preloads heavy child dialogs hidden during startup for instant menu opens."""
+
+        def _preload_settings() -> None:
+            if self.settings_dialog is not None:
+                return
+            dlg = SettingsDialog(self, defer_initial_load=True)
+            dlg.open_console_requested.connect(self.open_console)
+            dlg.check_updates_requested.connect(lambda: self.open_update_dialog())
+            dlg.finish_initial_load()
+            self.settings_dialog = dlg
+
+        def _preload_mod_settings() -> None:
+            if self.mod_settings_dialog is not None:
+                return
+            dlg = ModSettingsDialog(self.manager, self, defer_initial_refresh=True)
+            dlg.refresh_panels()
+            self.mod_settings_dialog = dlg
+
+        def _preload_hub() -> None:
+            if self.hub_window is not None:
+                return
+            hub = ModManagerHub(self, defer_initial_refresh=True)
+            hub.mods_updated.connect(
+                lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
+            )
+            hub._refresh_list()
+            self.hub_window = hub
+
+        def _preload_browser() -> None:
+            if self.browser_dialog is not None:
+                return
+            dlg = ModBrowserDialog(
+                self.manager.mod_manager, main_menu=self, defer_initial_load=True
+            )
+            dlg.mods_updated.connect(self._on_external_mods_updated)
+            dlg._on_initial_load()
+            self.browser_dialog = dlg
+
+        steps: tuple[tuple[str, Callable[[], None]], ...] = (
+            ("Application Settings", _preload_settings),
+            ("Mod Settings", _preload_mod_settings),
+            ("Mod Manager Hub", _preload_hub),
+            ("Mod Browser", _preload_browser),
+            ("Mod Selector", self.spawn_panel.preload_picker),
+        )
+        total: int = len(steps)
+        for idx, (label, fn) in enumerate(steps, start=1):
+            if on_progress is not None:
+                on_progress(idx, total, label)
+            try:
+                fn()
+            except Exception as e:
+                LogManager.get().log(
+                    LogLevel.WARN,
+                    f"[Preload] Failed to preload {label}: {e}",
+                )
+
     def _run_with_loading(
         self,
         title: str,

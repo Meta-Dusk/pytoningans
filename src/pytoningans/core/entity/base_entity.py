@@ -244,12 +244,26 @@ class BaseEntity(
 
     def _setup_ui(self, x: float, y: float) -> None:
         self.setPos(x, y)
-        self.tint_effect = QGraphicsColorizeEffect()
-        self.tint_effect.setColor(QColor(255, 0, 0))
-        self.tint_effect.setEnabled(False)
-        self.setGraphicsEffect(self.tint_effect)
+        self.tint_effect: Optional[QGraphicsColorizeEffect] = None
         if self.fade_in_on_spawn:
             self.fade_in()
+
+    def _apply_damage_tint(self, strength: float) -> None:
+        """Lazily attaches `QGraphicsColorizeEffect` only while flashing damage."""
+        if self.tint_effect is None:
+            self.tint_effect = QGraphicsColorizeEffect()
+            self.tint_effect.setColor(QColor(255, 0, 0))
+            self.setGraphicsEffect(self.tint_effect)
+        self.tint_effect.setEnabled(True)
+        self.tint_effect.setStrength(strength)
+
+    def _clear_damage_tint(self) -> None:
+        """
+        Detaches `QGraphicsColorizeEffect` so normal painting has zero effect overhead.
+        """
+        if self.tint_effect is not None:
+            self.setGraphicsEffect(cast(Any, None))
+            self.tint_effect = None
 
     def boundingRect(self) -> QRectF:
         rect: QRectF = super().boundingRect()
@@ -325,9 +339,9 @@ class BaseEntity(
         self._clear_target_pos()
 
         if (
-            self.anim_sys is not None
-            and self.mod_manager is not None
-            and self.mod_manager.entity_type == EntityType.ENTITY
+            self.anim_sys is not None and
+            self.mod_manager is not None and
+            self.mod_manager.entity_type == EntityType.ENTITY
         ):
             self.anim_sys.set_state(
                 EntityState.JUMPING if up_speed > 0.0 else EntityState.FALLING

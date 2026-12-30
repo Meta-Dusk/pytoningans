@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QAppli
 from .api.types import Pos2D, Rect2D
 from .constants import EntityState, RenderLayer
 from .entity.indicators import DamageNumberItem, FloatingTextItem
-from .entity.physics.helpers import get_body_hitboxes_local
+from .entity.physics.helpers import get_body_hitboxes_local, get_compound_body_bounds
 from .settings import SettingsManager
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .entity import BaseEntity, BaseStructure, BaseItem, Entity
     from .window_tracker import TrackedWindow
     from .spawning import SpawningSystem
+    from .mod_manager import ModManager
 
 
 _ABM_GETSTATE = 0x00000004
@@ -72,6 +73,13 @@ class WorldView(QGraphicsView):
         self.setStyleSheet("background: transparent; border: none;")
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setOptimizationFlag(
+            QGraphicsView.OptimizationFlag.DontSavePainterState, True
+        )
+        self.setOptimizationFlag(
+            QGraphicsView.OptimizationFlag.DontAdjustForAntialiasing, True
+        )
+        self.setViewportUpdateMode(QGraphicsView.ViewportUpdateMode.SmartViewportUpdate)
         self.setMouseTracking(True)
         self.viewport().setMouseTracking(True)
         self.viewport().installEventFilter(self)
@@ -127,6 +135,12 @@ class WorldOverlay(QMainWindow):
         self.active_taskbar_rects: list[QRect] = []
         self._prev_taskbar_top: Optional[int] = None
         self._last_scene_height: int = 0
+        self._frame_all_objects: Optional[list[BaseEntity]] = None
+        self._frame_solid_colliders: Optional[list[tuple[BaseEntity, QRect]]] = None
+        self._frame_centers: Optional[dict[BaseEntity, tuple[float, float]]] = None
+        self._frame_aabbs: Optional[
+            dict[BaseEntity, tuple[float, float, float, float]]
+        ] = None
         
         flags: Qt.WindowType = (
             Qt.WindowType.FramelessWindowHint | 
@@ -137,6 +151,7 @@ class WorldOverlay(QMainWindow):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         
         self.scene = QGraphicsScene(self)
+        self.scene.setItemIndexMethod(QGraphicsScene.ItemIndexMethod.NoIndex)
 
         #? Invisible alpha=1 backing to enable
         #? Windows DWM hit testing when placement mode is active
@@ -470,25 +485,83 @@ class WorldOverlay(QMainWindow):
             return True
         return False
 
+    def _build_frame_snapshot(
+        self,
+    ) -> dict[BaseEntity, QPointF]:
+        """Builds reusable per-tick spatial lists, float centers, AABBs, and solid colliders."""
+        all_objs: list[BaseEntity] = [
+            *self.active_entities,
+            *self.active_items,
+            *self.active_structures,
+        ]
+        frame_centers: dict[BaseEntity, tuple[float, float]] = {}
+        frame_aabbs: dict[BaseEntity, tuple[float, float, float, float]] = {}
+        frame_solids: list[tuple[BaseEntity, QRect]] = []
+        centers_qpt: dict[BaseEntity, QPointF] = {}
+
+        for obj in all_objs:
+            ox: float = obj.x()
+            oy: float = obj.y()
+            hb: QRect = get_compound_body_bounds(obj)
+            cx: float = ox + hb.x() + hb.width() * 0.5
+            cy: float = oy + hb.y() + hb.height() * 0.5
+            frame_centers[obj] = (cx, cy)
+            centers_qpt[obj] = QPointF(cx, cy)
+            frame_aabbs[obj] = obj._compute_union_aabb_world()
+
+            mm: Optional[ModManager] = obj.mod_manager
+            if (
+                mm is not None and
+                mm.solid_collision and
+                not obj.is_dragged and
+                not getattr(obj, "is_dead", False) and
+                not getattr(obj, "is_held", False)
+            ):
+                for lhb in get_body_hitboxes_local(obj):
+                    if lhb.width() <= 0 or lhb.height() <= 0: continue
+                    frame_solids.append((
+                        obj,
+                        QRect(
+                            int(round(ox + lhb.x())),
+                            int(round(oy + lhb.y())),
+                            lhb.width(),
+                            lhb.height(),
+                        ),
+                    ))
+
+        self._frame_all_objects = all_objs
+        self._frame_centers = frame_centers
+        self._frame_aabbs = frame_aabbs
+        self._frame_solid_colliders = frame_solids
+        return centers_qpt
+
     def update_systems(self, dt: int) -> None:
-        # Tick static/interactive structures first
-        if self.active_structures:
-            for struct in list(self.active_structures):
-                struct.update_systems(dt)
+        has_objs: bool = bool(
+            self.active_structures or self.active_entities or self.active_items
+        )
+        centers: Optional[dict[BaseEntity, QPointF]] = (
+            self._build_frame_snapshot() if has_objs else None
+        )
+        try:
+            # Tick static/interactive structures first
+            if self.active_structures:
+                for struct in list(self.active_structures):
+                    struct.update_systems(dt, centers)
 
-        # Tick mobile entities
-        if self.active_entities:
-            centers: dict[BaseEntity, QPointF] = {
-                entity: entity.sceneBoundingRect().center()
-                for entity in self.active_entities
-            }
-            for entity in list(self.active_entities):
-                entity.update_systems(dt, centers)
+            # Tick mobile entities
+            if self.active_entities:
+                for entity in list(self.active_entities):
+                    entity.update_systems(dt, centers)
 
-        # Tick items
-        if self.active_items:
-            for item in list(self.active_items):
-                item.update_systems(dt)
+            # Tick items
+            if self.active_items:
+                for item in list(self.active_items):
+                    item.update_systems(dt, centers)
+        finally:
+            self._frame_all_objects = None
+            self._frame_solid_colliders = None
+            self._frame_centers = None
+            self._frame_aabbs = None
 
         # Tick particles, emitters, and projectile collisions
         if (

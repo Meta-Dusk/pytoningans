@@ -24,6 +24,28 @@ class HealthBarItem(QGraphicsItem):
     - Centered numeric HP values (current / max).
     - Auto-hide on damage timer or persistent visibility based on settings.
     """
+
+    _NAME_FONT: Optional[QFont] = None
+    _NAME_FM: Optional[QFontMetrics] = None
+    _HP_FONT: Optional[QFont] = None
+
+    @classmethod
+    def _get_name_font_and_metrics(cls) -> tuple[QFont, QFontMetrics]:
+        if cls._NAME_FONT is None or cls._NAME_FM is None:
+            font = QFont("Pixel Code", 8)
+            font.setBold(True)
+            cls._NAME_FONT = font
+            cls._NAME_FM = QFontMetrics(font)
+        return cls._NAME_FONT, cls._NAME_FM
+
+    @classmethod
+    def _get_hp_font(cls) -> QFont:
+        if cls._HP_FONT is None:
+            font = QFont("Pixel Code", 7)
+            font.setBold(True)
+            cls._HP_FONT = font
+        return cls._HP_FONT
+
     def __init__(self, parent_entity: Entity) -> None:
         super().__init__(None)
         self.entity: Optional[Entity] = parent_entity
@@ -36,6 +58,8 @@ class HealthBarItem(QGraphicsItem):
         self.card_h: float = 27.0
         self.bar_w: float = 64.0
         self.bar_h: float = 27.0
+        self._cached_name_key: tuple[str, float] = ("", -1.0)
+        self._cached_card_w: float = 64.0
 
         init_hp: float = float(parent_entity.current_health)
         self.current_hp: float = init_hp
@@ -70,13 +94,17 @@ class HealthBarItem(QGraphicsItem):
             return
         if hovered:
             if not self.entity.is_dead:
+                self.update_position()
                 self.show()
                 self.setOpacity(1.0)
                 self.fade_time_left = 0
                 self.update()
         else:
             settings = SettingsManager.get().settings
-            if settings.health_bar_mode == HealthBarMode.ALWAYS and not self.entity.is_dead:
+            if (
+                settings.health_bar_mode == HealthBarMode.ALWAYS and
+                not self.entity.is_dead
+            ):
                 pass
             elif self.visibility_timer > 0:
                 pass
@@ -106,6 +134,7 @@ class HealthBarItem(QGraphicsItem):
         match mode:
             case HealthBarMode.ALWAYS:
                 if not self.entity.is_dead:
+                    self.update_position()
                     self.show()
                     self.setOpacity(1.0)
                 else:
@@ -139,6 +168,7 @@ class HealthBarItem(QGraphicsItem):
             self.visibility_timer = settings.auto_hide_delay_ms
             self.fade_time_left = 0
             self.setOpacity(1.0)
+            self.update_position()
             self.show()
 
         self.update()
@@ -153,6 +183,7 @@ class HealthBarItem(QGraphicsItem):
             self.visibility_timer = settings.auto_hide_delay_ms
             self.fade_time_left = 0
             self.setOpacity(1.0)
+            self.update_position()
             self.show()
 
         self.update()
@@ -175,8 +206,6 @@ class HealthBarItem(QGraphicsItem):
         if self.entity is None: return
         settings = SettingsManager.get().settings
         needs_redraw: bool = False
-
-        self.update_position()
 
         # Flash timer
         if self.flash_time_left > 0:
@@ -201,16 +230,20 @@ class HealthBarItem(QGraphicsItem):
         # Visibility handling
         if self.is_hovered and not self.entity.is_dead:
             if not self.isVisible():
+                self.update_position()
                 self.show()
-            self.setOpacity(1.0)
+                needs_redraw = True
+            if self.opacity() < 1.0:
+                self.setOpacity(1.0)
+                needs_redraw = True
             self.fade_time_left = 0
-            needs_redraw = True
         elif settings.health_bar_mode == HealthBarMode.ALWAYS:
             if self.entity.is_dead:
                 if self.isVisible():
                     self.hide()
             else:
                 if not self.isVisible():
+                    self.update_position()
                     self.show()
                     self.setOpacity(1.0)
                     needs_redraw = True
@@ -222,7 +255,7 @@ class HealthBarItem(QGraphicsItem):
                     self.fade_time_left = 400
             elif self.fade_time_left > 0:
                 self.fade_time_left -= dt
-                opacity = max(0.0, self.fade_time_left / 400.0)
+                opacity: float = max(0.0, self.fade_time_left / 400.0)
                 self.setOpacity(opacity)
                 if self.fade_time_left <= 0:
                     self.hide()
@@ -231,6 +264,8 @@ class HealthBarItem(QGraphicsItem):
                 if self.isVisible():
                     self.hide()
 
+        if self.isVisible():
+            self.update_position()
         if needs_redraw:
             self.update()
 
@@ -249,22 +284,28 @@ class HealthBarItem(QGraphicsItem):
         if self.entity is None: return
         self._sync_scene()
         entity_w: float = self.entity.boundingRect().width()
-        name_text: str = self.entity.instance_name or self.entity.display_name or "Entity"
+        name_text: str = (
+            self.entity.instance_name or self.entity.display_name or "Entity"
+        )
+        cache_key: tuple[str, float] = (name_text, entity_w)
+        if cache_key != self._cached_name_key:
+            _, font_met = self._get_name_font_and_metrics()
+            name_text_w: float = float(font_met.horizontalAdvance(name_text))
+            self._cached_card_w = max(
+                64.0, min(entity_w * 0.9, 130.0), min(name_text_w + 14.0, 150.0)
+            )
+            self._cached_name_key = cache_key
 
-        font = QFont("Pixel Code", 8)
-        font.setBold(True)
-        font_met = QFontMetrics(font)
-        name_text_w: float = float(font_met.horizontalAdvance(name_text))
-
-        card_w: float = max(64.0, min(entity_w * 0.9, 130.0), min(name_text_w + 14.0, 150.0))
+        card_w: float = self._cached_card_w
         self.card_w = card_w
         self.card_h = 27.0
         self.bar_w = card_w
         self.bar_h = 27.0
 
-        x: float = (entity_w - card_w) / 2.0
-        y: float = -self.card_h - 4.0
-        self.setPos(self.entity.x() + x, self.entity.y() + y)
+        target_x: float = self.entity.x() + (entity_w - card_w) / 2.0
+        target_y: float = self.entity.y() - self.card_h - 4.0
+        if abs(self.x() - target_x) > 0.01 or abs(self.y() - target_y) > 0.01:
+            self.setPos(target_x, target_y)
 
     def boundingRect(self) -> QRectF:
         pad: float = 14.0
@@ -302,17 +343,22 @@ class HealthBarItem(QGraphicsItem):
         painter.drawRoundedRect(card_rect, radius, radius)
 
         #? Instance Name Text (Top row)
-        name_text: str = self.entity.instance_name or self.entity.display_name or "Entity"
-        name_font = QFont("Pixel Code", 8)
-        name_font.setBold(True)
+        name_text: str = (
+            self.entity.instance_name or self.entity.display_name or "Entity"
+        )
+        name_font, name_fm = self._get_name_font_and_metrics()
         painter.setFont(name_font)
-        name_fm = QFontMetrics(name_font)
-        elided_name = name_fm.elidedText(name_text, Qt.TextElideMode.ElideRight, int(w - 6))
+        elided_name: str = name_fm.elidedText(
+            name_text, Qt.TextElideMode.ElideRight, int(w - 6)
+        )
         name_rect = QRectF(0, 2.0, w, 12.0)
 
         # Drop shadow + crisp white text
         painter.setPen(QPen(QColor(0, 0, 0, 220)))
-        painter.drawText(name_rect.translated(0.8, 0.8), Qt.AlignmentFlag.AlignCenter, elided_name)
+        painter.drawText(
+            name_rect.translated(0.8, 0.8),
+            Qt.AlignmentFlag.AlignCenter, elided_name
+        )
         painter.setPen(QPen(QColor(245, 245, 245, 255)))
         painter.drawText(name_rect, Qt.AlignmentFlag.AlignCenter, elided_name)
 
@@ -364,14 +410,14 @@ class HealthBarItem(QGraphicsItem):
         # Numerical Health Text (current / max)
         if settings.show_health_numbers:
             text: str = f"{int(self.current_hp)}/{max_hp}"
-            font = QFont("Pixel Code", 7)
-            font.setBold(True)
-            painter.setFont(font)
+            painter.setFont(self._get_hp_font())
 
             text_rect = bar_rect
             # Drop shadow
             painter.setPen(QPen(QColor(0, 0, 0, 220)))
-            painter.drawText(text_rect.translated(0.8, 0.8), Qt.AlignmentFlag.AlignCenter, text)
+            painter.drawText(
+                text_rect.translated(0.8, 0.8), Qt.AlignmentFlag.AlignCenter, text
+            )
             painter.setPen(QPen(QColor(255, 255, 255, 255)))
             painter.drawText(text_rect, Qt.AlignmentFlag.AlignCenter, text)
 

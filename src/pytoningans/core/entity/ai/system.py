@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import random
 from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QPointF, QRect
 
@@ -35,6 +36,8 @@ class AISystem:
 
         self.decision_accumulator: int = 0
         self.decision_interval_ms: int = 2500
+        self._proximity_interval_ms: int = 90
+        self._proximity_accumulator: int = random.randint(0, 89)
         self.override_default_ai: bool = False
 
         self.interact_time_left: int = 0
@@ -91,10 +94,12 @@ class AISystem:
                 return
             self._ai_decision_tick()
 
-        self.check_combat()
-
-        if not self.override_default_ai and self.entity.state != EntityState.ATTACK:
-            self.check_interactions()
+        self._proximity_accumulator += dt
+        if self._proximity_accumulator >= self._proximity_interval_ms:
+            self._proximity_accumulator = 0
+            self.check_combat()
+            if not self.override_default_ai and self.entity.state != EntityState.ATTACK:
+                self.check_interactions()
 
     def _ensure_ground_snap(self):
         """Ensures snapping for the ground/platform after the attack finishes."""

@@ -624,9 +624,11 @@ class AnimationSystem(QObject):
                 while len(self._shared_transform_cache) > self._MAX_TRANSFORM_CACHE_SIZE:
                     self._shared_transform_cache.popitem(last=False)
 
-        # Apply Position and Pixmap to the Item
-        self.entity.setPos(new_x, new_y)
-        self.entity.setPixmap(frame)
+        # Apply Position and Pixmap to the Item only when changed
+        if abs(new_x - self.entity.x()) > 1e-4 or abs(new_y - self.entity.y()) > 1e-4:
+            self.entity.setPos(new_x, new_y)
+        if frame.cacheKey() != self.entity.pixmap().cacheKey():
+            self.entity.setPixmap(frame)
 
         held_item: Optional[BaseItem] = getattr(self.entity, "held_item", None)
         if held_item is not None:

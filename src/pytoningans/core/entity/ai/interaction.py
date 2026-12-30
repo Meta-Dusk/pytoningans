@@ -7,7 +7,6 @@ from PySide6.QtCore import QPointF
 from ...api import BaseEntityBehavior, InteractionType
 from ...constants import BehaviorType, EntityState
 from ..physics.helpers import get_compound_body_bounds
-from .combat import get_distance
 
 if TYPE_CHECKING:
     from ...api import BaseBehavior, IEntity
@@ -65,12 +64,21 @@ def check_interactions(
     if not ai.entity.is_interactable:
         return
 
-    my_bounds = get_compound_body_bounds(ai.entity)
-    fallback_center: QPointF = QPointF(
-        ai.entity.x() + my_bounds.x() + my_bounds.width() / 2.0,
-        ai.entity.y() + my_bounds.y() + my_bounds.height() / 2.0,
+    range_sq: float = float(interact_range) * float(interact_range)
+    frame_centers = (
+        ai.entity.world._frame_centers
+        if centers is None and ai.entity.world is not None
+        else None
     )
-    my_center: Optional[QPointF] = centers.get(ai.entity) if centers else fallback_center
+    if frame_centers is not None and ai.entity in frame_centers:
+        my_cx, my_cy = frame_centers[ai.entity]
+    elif centers is not None and ai.entity in centers:
+        mc: QPointF = centers[ai.entity]
+        my_cx, my_cy = mc.x(), mc.y()
+    else:
+        my_bounds = get_compound_body_bounds(ai.entity)
+        my_cx = ai.entity.x() + my_bounds.x() + my_bounds.width() * 0.5
+        my_cy = ai.entity.y() + my_bounds.y() + my_bounds.height() * 0.5
 
     for other_entity in ai.entity.entity_manager.active_entities:
         if (
@@ -86,19 +94,19 @@ def check_interactions(
         ):
             continue
 
-        other_bounds = get_compound_body_bounds(other_entity)
-        other_fallback: QPointF = QPointF(
-            other_entity.x() + other_bounds.x() + other_bounds.width() / 2.0,
-            other_entity.y() + other_bounds.y() + other_bounds.height() / 2.0,
-        )
-        other_center: Optional[QPointF] = (
-            centers.get(other_entity) if centers else other_fallback
-        )
-        if other_center is None or my_center is None:
-            continue
-        dist: float = get_distance(my_center, other_center)
+        if frame_centers is not None and other_entity in frame_centers:
+            other_cx, other_cy = frame_centers[other_entity]
+        elif centers is not None and other_entity in centers:
+            oc: QPointF = centers[other_entity]
+            other_cx, other_cy = oc.x(), oc.y()
+        else:
+            other_bounds = get_compound_body_bounds(other_entity)
+            other_cx = other_entity.x() + other_bounds.x() + other_bounds.width() * 0.5
+            other_cy = other_entity.y() + other_bounds.y() + other_bounds.height() * 0.5
 
-        if dist > interact_range:
+        dx: float = my_cx - other_cx
+        dy: float = my_cy - other_cy
+        if dx * dx + dy * dy > range_sq:
             continue
 
         cancel_self: bool = invoke_on_interact(
@@ -112,8 +120,8 @@ def check_interactions(
                 ai.interaction_cooldown = 1000
             break
 
-        ai.entity.facing_left = other_center.x() < my_center.x()
-        other_entity.facing_left = my_center.x() < other_center.x()
+        ai.entity.facing_left = other_cx < my_cx
+        other_entity.facing_left = my_cx < other_cx
         start_interaction(ai)
         other_entity.ai_sys.start_interaction()
         break

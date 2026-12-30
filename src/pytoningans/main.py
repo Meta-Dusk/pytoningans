@@ -149,6 +149,16 @@ def main() -> None:
         entity_manager: EntityManager = EntityManager(mod_manager)
         menu: MainMenu = MainMenu(entity_manager)
         tray: AppTray = AppTray(menu)
+        if settings_manager.settings.preload_menus_on_startup:
+            def _on_preload_progress(idx: int, total: int, label: str) -> None:
+                pct: int = 90 + int((idx / max(1, total)) * 9)
+                loading.set_progress(
+                    pct,
+                    "Preloading menus for max performance...",
+                    f"{label} ({idx}/{total})",
+                )
+
+            menu.preload_heavy_menus(on_progress=_on_preload_progress)
         loading.set_progress(100, "Ready!")
     finally:
         loading.finish()

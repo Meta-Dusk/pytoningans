@@ -66,6 +66,7 @@ class AppSettings:
     max_entities: int = 0
     max_structures: int = 0
     max_items: int = 0
+    preload_menus_on_startup: bool = False
     enable_audio: bool = True
     audio_muted: bool = False
     enable_ui_sounds: bool = True
@@ -141,6 +142,9 @@ class SettingsManager(QObject):
                 max_entities=self._clamp_entity_limit(data.get("max_entities", 0)),
                 max_structures=self._clamp_entity_limit(data.get("max_structures", 0)),
                 max_items=self._clamp_entity_limit(data.get("max_items", 0)),
+                preload_menus_on_startup=bool(
+                    data.get("preload_menus_on_startup", False)
+                ),
                 enable_audio=bool(data.get("enable_audio", True)),
                 audio_muted=bool(data.get("audio_muted", False)),
                 enable_ui_sounds=bool(data.get("enable_ui_sounds", True)),
@@ -307,6 +311,7 @@ class SettingsManager(QObject):
         max_entities: Optional[int] = None,
         max_structures: Optional[int] = None,
         max_items: Optional[int] = None,
+        preload_menus_on_startup: Optional[bool] = None,
         enable_audio: Optional[bool] = None,
         audio_muted: Optional[bool] = None,
         enable_ui_sounds: Optional[bool] = None,
@@ -489,6 +494,12 @@ class SettingsManager(QObject):
             if self.settings.max_items != clamped_items:
                 self.settings.max_items = clamped_items
                 changed = True
+        if (
+            preload_menus_on_startup is not None and
+            self.settings.preload_menus_on_startup != preload_menus_on_startup
+        ):
+            self.settings.preload_menus_on_startup = preload_menus_on_startup
+            changed = True
         if enable_audio is not None and self.settings.enable_audio != enable_audio:
             self.settings.enable_audio = enable_audio
             changed = True
