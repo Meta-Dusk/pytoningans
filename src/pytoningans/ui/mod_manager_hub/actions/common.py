@@ -36,16 +36,16 @@ def close_editor_if_matching(
     mod_id: Optional[str] = None,
     pack_id: Optional[str] = None,
 ) -> None:
-    """Closes the open Mod Editor if it is currently editing a deleted mod or pack."""
+    """Clears and hides the Mod Editor if it is currently holding a deleted mod or pack."""
     editor: Optional[ModEditorWindow] = hub.editor_window
-    if editor is None or not editor.isVisible():
+    if editor is None:
         return
     cur_ed_mod: Optional[str] = editor._current_loaded_mod
     if mod_id is not None and cur_ed_mod == mod_id:
-        editor.close()
+        editor.clear_loaded_mod(hide_window=True)
         return
     if pack_id and cur_ed_mod and cur_ed_mod.startswith(f"{pack_id}:"):
-        editor.close()
+        editor.clear_loaded_mod(hide_window=True)
 
 
 def reload_editor_if_upgraded(
@@ -54,15 +54,18 @@ def reload_editor_if_upgraded(
     upgraded_ids: set[str],
     pack_id: Optional[str] = None,
 ) -> None:
-    """Reloads the open Mod Editor if its currently loaded mod was force-upgraded."""
+    """Reloads the Mod Editor (or clears if hidden) if its loaded mod was force-upgraded."""
     editor: Optional[ModEditorWindow] = hub.editor_window
-    if editor is None or not editor.isVisible():
+    if editor is None:
         return
     cur_mod: Optional[str] = editor._current_loaded_mod
     if not cur_mod:
         return
     if cur_mod in upgraded_ids or (pack_id and cur_mod.startswith(f"{pack_id}:")):
-        editor.load_mod(cur_mod)
+        if editor.isVisible():
+            editor.load_mod(cur_mod, force_reload=True)
+        else:
+            editor.clear_loaded_mod()
 
 
 def has_active_instances(

@@ -492,10 +492,15 @@ class MainMenu(QWidget):
             dlg._on_initial_load()
             self.browser_dialog = dlg
 
+        def _preload_editor() -> None:
+            if self.hub_window is not None:
+                self.hub_window.preload_editor()
+
         steps: tuple[_PreloadStep, ...] = (
             ("Application Settings", _preload_settings),
             ("Mod Settings", _preload_mod_settings),
             ("Mod Manager Hub", _preload_hub),
+            ("Mod Editor", _preload_editor),
             ("Mod Browser", _preload_browser),
             ("Mod Selector", self.spawn_panel.preload_picker),
         )

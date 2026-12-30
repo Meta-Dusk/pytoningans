@@ -14,7 +14,7 @@ bump-version = "tools.bump_version:main"
 export-cloud-config = "tools.export_cloud_config:main"
 
 [dependency-groups]
-dev = ["nuitka>=4.3.1", "pip>=26.2.2"]
+dev = ["nuitka>=4.3.1", "pip>=26.2.2", "pytest>=9.2.0"]
 docs = [
     "mkdocs-material>=9.5.0",
     "mkdocstrings[python]>=0.25.0",
@@ -30,3 +30,8 @@ module-name = ["pytoningans", "tools"]
 [build-system]
 requires = ["uv_build>=0.12.19,<0.13.0"]
 build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+addopts = "-q"

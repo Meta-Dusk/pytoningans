@@ -21,7 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P4] Make some unit tests if possible.
 - [P4] Implement some sort of "benchmark" feature, for optionally testing the user's system for maximizing performance.
 - [P4] Make sure to bundle a modpack as sample content when installing offline. This could just easily be done by simply including specified GitHub repos to be downloaded (mods specifically) in the installer.
 - [P4] Make a website just for hosting the downloads (this will be the alternative for downloading the app, but its download link will just use GitHub as the download mirror). This website will contain a much more stylized approach on showcasing the app (for people who don't want to use GitHub).

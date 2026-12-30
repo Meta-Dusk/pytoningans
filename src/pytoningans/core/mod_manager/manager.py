@@ -51,7 +51,7 @@ if TYPE_CHECKING:
     from .cache import CacheKey
     from ..api import BaseBehavior
 
-
+# TODO: Refactor ModManager to be more modular or have mixins
 class ModManager:
     """Core mod management system responsible for mod configuration, behaviors, and sprites."""
 
@@ -434,39 +434,28 @@ class ModManager:
             behavior_script=self.behavior_script,
         )
 
-    def save_mod_config(
+    def build_config(
         self,
-        mod_folder_name: str,
-        name: str,
+        name: Optional[str] = None,
         *,
-        sync_pack: bool = True,
-        invalidate_cache: bool = True,
-    ) -> None:
-        """Saves current settings into config.json in the mod's directory."""
-        mod_path: Path
-        if self._resolved_mod_path is not None:
-            mod_path = self._resolved_mod_path
-        else:
-            resolved: Optional[Path] = resolve_mod_path(self.mods_dir, mod_folder_name).mod_dir
-            mod_path = resolved if resolved is not None else (self.mods_dir / mod_folder_name)
-        config_path: Path = mod_path / "config.json"
-
-        if self.is_static:
-            sync_static_physics(self.animations)
-        self._static_physics_cache = None
-        self._static_hitbox_shape_cache = None
-
-        current_app_ver: str = get_app_version()
-        self.app_version = current_app_ver
-        config = ModConfig(
-            name=name,
+        app_version: Optional[str] = None,
+    ) -> ModConfig:
+        """
+        Constructs a ModConfig snapshot from current state without mutating or writing.
+        """
+        target_name: str = name if name is not None else self.current_mod_name
+        target_app_ver: str = (
+            app_version if app_version is not None else self.app_version
+        )
+        return ModConfig(
+            name=target_name,
             entity_type=self.entity_type,
             is_static=self.is_static,
-            tags=self.tags,
+            tags=list(self.tags),
             dependencies=list(self.dependencies),
             optional_dependencies=list(self.optional_dependencies),
             version=CURRENT_CONFIG_VERSION,
-            app_version=current_app_ver,
+            app_version=target_app_ver,
             columns=self.global_columns,
             rows=self.global_rows,
             scale=self.scale,
@@ -502,18 +491,48 @@ class ModManager:
                 death_animation=self.death_animation,
                 auto_close_on_death=self.auto_close_on_death,
                 fade_in_on_spawn=self.fade_in_on_spawn,
-                instance_names=self.instance_names,
+                instance_names=list(self.instance_names),
             ),
-            animations={str(name): meta for name, meta in self.animations.items()},
-            state_animations={str(k): str(v) for k, v in self.state_animations.items() if v},
+            animations={str(anim): meta for anim, meta in self.animations.items()},
+            state_animations={
+                str(k): str(v) for k, v in self.state_animations.items() if v
+            },
             dialogue=DialogueConfig(
-                plain_dialogue=self.plain_dialogue,
-                death_dialogue=self.death_dialogue,
-                window_triggers=self.window_triggers,
+                plain_dialogue=list(self.plain_dialogue),
+                death_dialogue=list(self.death_dialogue),
+                window_triggers=list(self.window_triggers),
             ),
             sounds=serialize_mod_sounds(self.sounds),
             sound_mappings=dict(self.sound_mappings),
         )
+
+    def save_mod_config(
+        self,
+        mod_folder_name: str,
+        name: str,
+        *,
+        sync_pack: bool = True,
+        invalidate_cache: bool = True,
+    ) -> None:
+        """Saves current settings into config.json in the mod's directory."""
+        mod_path: Path
+        if self._resolved_mod_path is not None:
+            mod_path = self._resolved_mod_path
+        else:
+            resolved: Optional[Path] = resolve_mod_path(self.mods_dir, mod_folder_name).mod_dir
+            mod_path = (
+                resolved if resolved is not None else (self.mods_dir / mod_folder_name)
+            )
+        config_path: Path = mod_path / "config.json"
+
+        if self.is_static:
+            sync_static_physics(self.animations)
+        self._static_physics_cache = None
+        self._static_hitbox_shape_cache = None
+
+        current_app_ver: str = get_app_version()
+        self.app_version = current_app_ver
+        config = self.build_config(name, app_version=current_app_ver)
 
         self.config = config
         save_config_file(config_path, config)
@@ -540,7 +559,10 @@ class ModManager:
         *,
         anim_override: Optional[str] = None,
     ) -> str:
-        """Resolves the active animation name for an entity state or explicit animation override."""
+        """
+        Resolves the active animation name for an entity state or explicit
+        animation override.
+        """
         return resolve_animation_name(
             self.animations,
             self.state_animations,

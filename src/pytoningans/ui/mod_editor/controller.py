@@ -47,6 +47,32 @@ class ModEditorController:
         self.manager: ModManager = mod_manager
         self._pack_dependencies: list[str] = []
         self._pack_optional_dependencies: list[str] = []
+        self._saved_snapshot: Optional[str] = None
+
+    def compute_state_snapshot(self) -> str:
+        """Returns a canonical JSON snapshot of editable mod and pack dependency state."""
+        payload: dict[str, Any] = {
+            "config": self.manager.build_config(
+                self.manager.current_mod_name, app_version=""
+            ).to_dict(),
+            "pack_dependencies": list(self._pack_dependencies),
+            "pack_optional_dependencies": list(self._pack_optional_dependencies),
+        }
+        return json.dumps(payload, sort_keys=True, default=str)
+
+    def mark_clean(self) -> None:
+        """Records the current state as saved/clean for unsaved-changes tracking."""
+        self._saved_snapshot = self.compute_state_snapshot()
+
+    def clear_snapshot(self) -> None:
+        """Clears the saved baseline snapshot when no mod is loaded."""
+        self._saved_snapshot = None
+
+    def has_unsaved_changes(self) -> bool:
+        """Returns True if current editable state differs from the last saved snapshot."""
+        if self._saved_snapshot is None:
+            return False
+        return self.compute_state_snapshot() != self._saved_snapshot
 
     def get_mod_list(self) -> dict[str, tuple[str, str]]:
         """
@@ -106,6 +132,7 @@ class ModEditorController:
                 except Exception as e:
                     print(f"[ModEditorController] Failed to save pack dependencies: {e}")
         self.manager.invalidate_mod_list_cache()
+        self.mark_clean()
 
     def get_global_grid(self) -> tuple[int, int]:
         return self.manager.global_columns, self.manager.global_rows

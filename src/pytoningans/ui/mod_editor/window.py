@@ -30,6 +30,7 @@ from ...ui.mod_editor.panels import (
 )
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QAbstractButton
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QScreen, QCloseEvent, QResizeEvent
     from ...core.mod_manager import ModPack
@@ -55,12 +56,20 @@ class ModEditorWindow(QWidget):
         self._initial_mod: Optional[str] = initial_mod
         self._on_request_switch_mod: Optional[Callable[[], None]] = on_request_switch_mod
         self._pending_load_warning: Optional[tuple[str, str]] = None
+        self._force_close: bool = False
+        self._has_unsaved_changes: bool = False
+        self._dirty_check_timer: QTimer = QTimer(self)
+        self._dirty_check_timer.setInterval(250)
+        self._dirty_check_timer.timeout.connect(self._refresh_unsaved_indicator)
         
         self._setup_ui()
         self._connect_signals()
         
         # Load the requested mod (or first available mod) once the window is initialized.
-        if not defer_initial_load:
+        if defer_initial_load:
+            if self.anim_sys._preview_timer:
+                self.anim_sys._preview_timer.stop()
+        else:
             QTimer.singleShot(0, self._check_initial_load)
             
         self._center_window()
@@ -78,9 +87,114 @@ class ModEditorWindow(QWidget):
         if mods:
             self.load_mod(next(iter(mods.keys())))
 
-    def load_mod(self, mod_folder: str, *, defer_warnings: bool = False) -> None:
+    def load_mod(
+        self,
+        mod_folder: str,
+        *,
+        defer_warnings: bool = False,
+        force_reload: bool = False,
+    ) -> bool:
         """Switches the editor to load the specified mod folder or pack sub-mod ID."""
-        self._on_mod_changed(mod_folder, defer_warnings=defer_warnings)
+        if (
+            self._current_loaded_mod is not None and
+            self._current_loaded_mod != mod_folder and
+            not force_reload and
+            not self.confirm_unsaved_changes(action_label="switching mods")
+        ):
+            return False
+        if force_reload or self._current_loaded_mod != mod_folder:
+            self.sound_panel.preview_bar.stop()
+            if force_reload:
+                self._current_loaded_mod = None
+            return self._on_mod_changed(mod_folder, defer_warnings=defer_warnings)
+        return True
+
+    def _refresh_unsaved_indicator(self) -> bool:
+        dirty: bool = bool(
+            self._current_loaded_mod is not None and
+            self.controller.has_unsaved_changes()
+        )
+        if dirty != self._has_unsaved_changes:
+            self._has_unsaved_changes = dirty
+            self._update_header_display()
+        return dirty
+
+    def has_unsaved_changes(self) -> bool:
+        """Returns True if the loaded mod has unsaved edits compared to its saved snapshot."""
+        return self._refresh_unsaved_indicator()
+
+    def _reload_current_mod_from_disk(self) -> None:
+        mod_folder: Optional[str] = self._current_loaded_mod
+        if mod_folder is None:
+            return
+        self._current_loaded_mod = None
+        self._on_mod_changed(mod_folder, defer_warnings=True)
+        self.anim_sys.crop_check.setChecked(False)
+
+    def confirm_unsaved_changes(self, *, action_label: str = "closing") -> bool:
+        """Prompts Save/Discard/Cancel when unsaved edits exist. Returns False to cancel."""
+        if self._current_loaded_mod is None or not self.has_unsaved_changes():
+            return True
+        mod_name: str = self.controller.get_mod_name() or self._current_loaded_mod
+        msg_box = QMessageBox(self)
+        msg_box.setIcon(QMessageBox.Icon.Warning)
+        msg_box.setWindowTitle("Unsaved Changes")
+        msg_box.setText(f"'{mod_name}' has unsaved changes.")
+        msg_box.setInformativeText(
+            f"Do you want to save your changes before {action_label}?"
+        )
+        save_btn = msg_box.addButton("Save", QMessageBox.ButtonRole.AcceptRole)
+        discard_btn = msg_box.addButton("Discard", QMessageBox.ButtonRole.DestructiveRole)
+        cancel_btn = msg_box.addButton("Cancel", QMessageBox.ButtonRole.RejectRole)
+        msg_box.setDefaultButton(save_btn)
+        msg_box.exec()
+        clicked: QAbstractButton = msg_box.clickedButton()
+        if clicked == save_btn:
+            self._save_changes(show_confirmation=False)
+            return True
+        if clicked == discard_btn:
+            self.sound_panel.preview_bar.stop()
+            self._reload_current_mod_from_disk()
+            return True
+        if clicked == cancel_btn:
+            return False
+        return False
+
+    def clear_loaded_mod(self, *, hide_window: bool = False) -> None:
+        """Clears the active mod state and stops timers/audio previews."""
+        self.sound_panel.preview_bar.stop()
+        self._dirty_check_timer.stop()
+        if self.anim_sys is not None and self.anim_sys._preview_timer:
+            self.anim_sys._preview_timer.stop()
+        self.anim_sys.crop_check.setChecked(False)
+        self._current_loaded_mod = None
+        self.controller.clear_snapshot()
+        self._has_unsaved_changes = False
+        self.unsaved_badge.hide()
+        if hide_window and self.isVisible():
+            DiscordRPCManager.get().pop_context("mod_editor")
+            self.hide()
+
+    def prepare_for_show(self) -> None:
+        """Restarts active timers and refreshes indicators before showing the cached editor."""
+        if (
+            self._current_loaded_mod is not None and
+            not self._dirty_check_timer.isActive()
+        ):
+            self._dirty_check_timer.start()
+        if (
+            self.anim_sys is not None and
+            self.anim_sys._preview_timer and
+            not self.anim_sys.manual_mode_btn.isChecked()
+        ):
+            self.anim_sys._preview_timer.start()
+        self._refresh_unsaved_indicator()
+        self._update_discord_presence()
+
+    def force_close(self) -> None:
+        """Permanently closes the cached Mod Editor window during app shutdown."""
+        self._force_close = True
+        self.close()
 
     def show_pending_load_warning(self) -> None:
         """Displays any deferred warning queued while a loading overlay was active."""
@@ -108,13 +222,14 @@ class ModEditorWindow(QWidget):
         repolish(self.mod_context_label)
         self.target_mod_label.setText(mod_name)
         self.target_mod_label.setToolTip(f"Mod ID: {self._current_loaded_mod or ''}")
-        window_title: str = f"Mod Editor — {mod_name}"
+        suffix: str = " *" if self._has_unsaved_changes else ""
+        window_title: str = f"Mod Editor — {mod_name}{suffix}"
         self.setWindowTitle(window_title)
         self.title_bar.title_label.setText(window_title)
+        self.unsaved_badge.setVisible(self._has_unsaved_changes)
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint)
-        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.resize(1150, 680)
         
         main_layout = QVBoxLayout(self)
@@ -208,6 +323,12 @@ class ModEditorWindow(QWidget):
         self.version_label = QLabel("v?")
         self._set_version_pill_style(is_legacy=False)
         pill_row.addWidget(self.version_label)
+
+        self.unsaved_badge = QLabel("Unsaved")
+        self.unsaved_badge.setObjectName("PillUnsaved")
+        self.unsaved_badge.setToolTip("You have unsaved changes for this mod")
+        self.unsaved_badge.hide()
+        pill_row.addWidget(self.unsaved_badge)
         pill_row.addStretch()
         mod_header_layout.addLayout(pill_row)
 
@@ -321,7 +442,7 @@ class ModEditorWindow(QWidget):
     def _connect_signals(self) -> None:
         self.switch_mod_btn.clicked.connect(self._on_switch_mod_clicked)
         self.name_input.textChanged.connect(self._on_name_changed)
-        self.save_btn.clicked.connect(self._save_changes)
+        self.save_btn.clicked.connect(lambda: self._save_changes(show_confirmation=True))
         self.publish_btn.clicked.connect(self._on_publish_clicked)
         self.reload_btn.clicked.connect(self._on_reload_clicked)
         self.open_folder_btn.clicked.connect(self._on_open_folder_clicked)
@@ -385,11 +506,13 @@ class ModEditorWindow(QWidget):
 
     def _on_mod_changed(
         self, mod_folder: Optional[str], *, defer_warnings: bool = False
-    ) -> None:
-        if mod_folder is None: return
+    ) -> bool:
+        if mod_folder is None:
+            return False
         
         # Block duplicate load events caused by UI initialization triggers
-        if self._current_loaded_mod == mod_folder: return
+        if self._current_loaded_mod == mod_folder:
+            return True
         self._pending_load_warning = None
         self._current_loaded_mod = mod_folder
             
@@ -412,7 +535,6 @@ class ModEditorWindow(QWidget):
             self.name_input.blockSignals(True)
             self.name_input.setText(self.controller.get_mod_name())
             self.name_input.blockSignals(False)
-            self._update_header_display()
             
             is_static: bool = self.controller.manager.is_static
             entity_type: str = self.controller.manager.entity_type
@@ -451,20 +573,30 @@ class ModEditorWindow(QWidget):
                 
             for panel in self.panels:
                 panel.load_data()
-            self._update_discord_presence()
+            self.controller.mark_clean()
+            self._has_unsaved_changes = False
+            self._update_header_display()
+            if self.isVisible():
+                self._update_discord_presence()
+            return True
         else:
             self._current_loaded_mod = None
+            self.controller.clear_snapshot()
+            self._has_unsaved_changes = False
+            self.unsaved_badge.hide()
             err_msg = f"Could not load {mod_folder}."
             if defer_warnings:
                 self._pending_load_warning = ("Load Error", err_msg)
             else:
                 QMessageBox.warning(self, "Load Error", err_msg)
+            return False
 
-    def _save_changes(self) -> None:
+    def _save_changes(self, *, show_confirmation: bool = True) -> None:
         mod_folder: Optional[str] = self._current_loaded_mod
         if mod_folder is None: return
         
         self.controller.save_mod(mod_folder)
+        self._has_unsaved_changes = False
         
         # Update the editor's header, badge, and version label
         is_static: bool = self.controller.manager.is_static
@@ -479,7 +611,8 @@ class ModEditorWindow(QWidget):
         
         self.mods_updated.emit()
         self._update_discord_presence()
-        QMessageBox.information(self, "Success", f"Saved configuration for {mod_folder}!")
+        if show_confirmation:
+            QMessageBox.information(self, "Success", f"Saved configuration for {mod_folder}!")
             
     def _center_window(self) -> None:
         screen: QScreen = QGuiApplication.primaryScreen()
@@ -541,9 +674,24 @@ class ModEditorWindow(QWidget):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        if not self._force_close:
+            if not self.confirm_unsaved_changes(action_label="closing"):
+                event.ignore()
+                return
+            self.sound_panel.preview_bar.stop()
+            self._dirty_check_timer.stop()
+            if self.anim_sys is not None and self.anim_sys._preview_timer:
+                self.anim_sys._preview_timer.stop()
+            self.anim_sys.crop_check.setChecked(False)
+            DiscordRPCManager.get().pop_context("mod_editor")
+            self.hide()
+            event.ignore()
+            return
         DiscordRPCManager.get().pop_context("mod_editor")
+        self._dirty_check_timer.stop()
         if self.anim_sys is not None and self.anim_sys._preview_timer:
             self.anim_sys._preview_timer.stop()
+        self.sound_panel.preview_bar.cleanup()
         super().closeEvent(event)
     
     def _on_publish_clicked(self) -> None:
@@ -571,6 +719,7 @@ class ModEditorWindow(QWidget):
     def _on_name_changed(self, text: str) -> None:
         if not text.strip(): return
         self.controller.update_mod_name(text.strip())
+        self._refresh_unsaved_indicator()
     
     def _on_change_sheet_clicked(self) -> None:
         mod_folder: Optional[str] = self._current_loaded_mod

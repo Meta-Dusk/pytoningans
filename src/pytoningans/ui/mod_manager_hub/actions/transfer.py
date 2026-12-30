@@ -122,13 +122,11 @@ def _reload_after_mod_transfer(
 ) -> None:
     refresh_hub_after_change(hub, select_mod_id=new_mod_id)
     editor: Optional[ModEditorWindow] = hub.editor_window
-    if (
-        new_mod_id is not None and
-        editor is not None and
-        editor.isVisible() and
-        editor._current_loaded_mod == old_mod_id
-    ):
-        editor.load_mod(new_mod_id)
+    if editor is not None and editor._current_loaded_mod == old_mod_id:
+        if new_mod_id is not None and editor.isVisible():
+            editor.load_mod(new_mod_id, force_reload=True)
+        else:
+            editor.clear_loaded_mod()
 
 
 def add_to_pack(hub: ModManagerHub) -> None:

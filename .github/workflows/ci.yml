@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - experimental
+      - stable
+  pull_request:
+    branches:
+      - experimental
+      - stable
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: windows-latest
+    env:
+      QT_QPA_PLATFORM: offscreen
+      PYTHONUTF8: "1"
+      PYTHONIOENCODING: "utf-8"
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up uv
+        uses: astral-sh/setup-uv@v7
+        with:
+          enable-cache: true
+
+      - name: Sync dependencies
+        shell: pwsh
+        run: uv sync --locked
+
+      - name: Lint (ruff)
+        shell: pwsh
+        run: uv run ruff check --select F,E9 src tests
+
+      - name: Type check (uv check)
+        shell: pwsh
+        run: uv check
+
+      - name: Run unit tests (pytest)
+        shell: pwsh
+        run: uv run pytest

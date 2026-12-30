@@ -35,7 +35,7 @@ def main() -> None:
 
     if not url or not key:
         Log.warn("SUPABASE_URL or SUPABASE_PUB_KEY not found in .env or environment variables.")
-        Log.info(f"To configure:")
+        Log.info("To configure:")
         print("        1. Copy .env.example to .env")
         print("        2. Fill in your project URL and public anon key")
         print("        3. Re-run this script before compiling the installer.")

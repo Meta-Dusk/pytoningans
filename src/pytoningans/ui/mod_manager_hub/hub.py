@@ -7,6 +7,7 @@ from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFrame, QHBoxLayout, QLabel, QPushButton, QScrollArea, QStyle, QVBoxLayout, QWidget,
 )
+from shiboken6 import isValid
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
@@ -384,6 +385,18 @@ class ModManagerHub(QWidget):
         search_input: QLineEdit = self.catalog_table.search_input
         search_input.setFocus()
 
+    def preload_editor(self) -> None:
+        """Builds the hidden ModEditorWindow shell once for instant opening."""
+        if self.editor_window is not None:
+            return
+        editor = ModEditorWindow(
+            self.mod_manager,
+            on_request_switch_mod=self._focus_hub_for_mod_switch,
+            defer_initial_load=True,
+        )
+        editor.mods_updated.connect(self._on_editor_saved)
+        self.editor_window = editor
+
     def _open_editor(self, mod_folder: str) -> None:
         self.switch_hint_label.hide()
         selected_entry: Optional[ModEntryInfo] = self.catalog_table.get_selected_entry()
@@ -392,7 +405,7 @@ class ModManagerHub(QWidget):
             if selected_entry is not None and selected_entry.mod_id == mod_folder
             else mod_folder
         )
-        if self.editor_window is None or not self.editor_window.isVisible():
+        if self.editor_window is None:
             def _init_editor(loader: StartupLoadingScreen) -> None:
                 editor = ModEditorWindow(
                     self.mod_manager,
@@ -400,8 +413,6 @@ class ModManagerHub(QWidget):
                     on_request_switch_mod=self._focus_hub_for_mod_switch,
                     defer_initial_load=True,
                 )
-                editor.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-                editor.destroyed.connect(self._on_editor_destroyed)
                 editor.mods_updated.connect(self._on_editor_saved)
                 loader.set_progress(
                     55, "Opening Mod Editor...", f"Loading {display_name}..."
@@ -416,6 +427,7 @@ class ModManagerHub(QWidget):
                 _init_editor,
             )
             if self.editor_window is not None:
+                self.editor_window.prepare_for_show()
                 self.editor_window.show()
                 self.editor_window.raise_()
                 self.editor_window.activateWindow()
@@ -423,19 +435,10 @@ class ModManagerHub(QWidget):
             return
 
         editor = self.editor_window
-        if editor._current_loaded_mod != mod_folder:
-            def _switch_mod(loader: StartupLoadingScreen) -> None:
-                loader.set_progress(
-                    50, "Opening Mod Editor...", f"Loading {display_name}..."
-                )
-                editor.load_mod(mod_folder, defer_warnings=True)
-                loader.set_progress(100, "Opening Mod Editor...", "Ready!")
-
-            run_with_loading(
-                "Opening Mod Editor...",
-                f"Loading {display_name}...",
-                _switch_mod,
-            )
+        if not editor.load_mod(mod_folder, defer_warnings=True):
+            return
+        editor.prepare_for_show()
+        editor.show()
         if editor.isMinimized():
             editor.showNormal()
         editor.raise_()
@@ -544,8 +547,10 @@ class ModManagerHub(QWidget):
     def force_close(self) -> None:
         """Performs permanent shutdown of the cached hub window."""
         self._force_close = True
-        if self.editor_window is not None:
-            self.editor_window.close()
+        if self.editor_window is not None and isValid(self.editor_window):
+            self.editor_window.force_close()
+            self.editor_window.deleteLater()
+            self.editor_window = None
         self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -554,7 +559,8 @@ class ModManagerHub(QWidget):
             self.hide()
             event.ignore()
             return
-        if self.editor_window is not None:
-            self.editor_window.close()
+        if self.editor_window is not None and isValid(self.editor_window):
+            self.editor_window.force_close()
+            self.editor_window.deleteLater()
             self.editor_window = None
         super().closeEvent(event)

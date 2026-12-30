@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING
 from PySide6.QtWidgets import QHBoxLayout, QPushButton, QComboBox
 
 from ..helpers import create_info_row, create_separator
@@ -8,31 +8,46 @@ from ..helpers import create_info_row, create_separator
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QVBoxLayout
     from ..window import EntityContextMenu
-    from pytoningans.core.entity.living_entity import Entity
-    from pytoningans.core.entity.base_item import BaseItem
-    from pytoningans.core.api.modpack import PackMenuAction
+    from ....core.entity.living_entity import Entity
+    from ....core.entity.base_item import BaseItem
+    from ....core.api.modpack import PackMenuAction
+    from ....core.mod_manager.modpack import ModPack
 
 
-def build_living_actions(menu: EntityContextMenu, layout: QVBoxLayout, entity: Entity) -> None:
+def build_living_actions(
+    menu: EntityContextMenu, layout: QVBoxLayout, entity: Entity
+) -> None:
     """Builds interactive control buttons and target pickers for a living entity."""
     _build_living_based_actions(menu, layout, entity)
 
     # Debug Visualization Toggles (Hitbox and Range)
     row_debug = QHBoxLayout(); row_debug.setSpacing(6)
 
-    hitbox_btn = QPushButton("Hide Hitbox" if entity.is_debug_hitbox_visible else "Show Hitbox")
-    hitbox_btn.setToolTip("Toggle on-screen visualization of physics collision and attack hitboxes.")
+    hitbox_btn = QPushButton(
+        "Hide Hitbox" if entity.is_debug_hitbox_visible else "Show Hitbox"
+    )
+    hitbox_btn.setToolTip(
+        "Toggle on-screen visualization of physics collision and attack hitboxes."
+    )
     def toggle_hitbox() -> None:
         entity.toggle_debug_hitboxes()
-        hitbox_btn.setText("Hide Hitbox" if entity.is_debug_hitbox_visible else "Show Hitbox")
+        hitbox_btn.setText(
+            "Hide Hitbox" if entity.is_debug_hitbox_visible else "Show Hitbox"
+        )
     hitbox_btn.clicked.connect(lambda: menu.execute_action(toggle_hitbox))
     row_debug.addWidget(hitbox_btn)
 
-    range_btn = QPushButton("Hide Range" if entity.is_debug_attack_range_visible else "Show Range")
-    range_btn.setToolTip("Toggle on-screen visualization of entity attack / aggro range circle.")
+    range_btn = QPushButton(
+        "Hide Range" if entity.is_debug_attack_range_visible else "Show Range"
+    )
+    range_btn.setToolTip(
+        "Toggle on-screen visualization of entity attack / aggro range circle."
+    )
     def toggle_range() -> None:
         entity.toggle_debug_attack_range()
-        range_btn.setText("Hide Range" if entity.is_debug_attack_range_visible else "Show Range")
+        range_btn.setText(
+            "Hide Range" if entity.is_debug_attack_range_visible else "Show Range"
+        )
     range_btn.clicked.connect(lambda: menu.execute_action(toggle_range))
     row_debug.addWidget(range_btn)
 
@@ -64,11 +79,11 @@ def _mod_pack_actions(
     menu: EntityContextMenu, layout: QVBoxLayout, entity: Entity
 ) -> None:
     if entity.mod_manager is None or entity.mod_manager.pack is None: return
-    
-    pack_actions: list[PackMenuAction] = entity.mod_manager.pack.get_context_menu_actions(entity)
+    pack: ModPack = entity.mod_manager.pack
+    pack_actions: list[PackMenuAction] = pack.get_context_menu_actions(entity)
     if not pack_actions: return
     
-    layout.addWidget(create_info_row(f"{entity.mod_manager.pack.name}:", "Pack Actions"))
+    layout.addWidget(create_info_row(f"{pack.name}:", "Pack Actions"))
     for action in pack_actions:
         action_btn = QPushButton(action.label)
         if action.tooltip:
@@ -76,7 +91,9 @@ def _mod_pack_actions(
         action_btn.clicked.connect(lambda _, cb=action.callback: menu.execute_action(cb))
         layout.addWidget(action_btn)
 
-def _build_living_based_actions(menu: EntityContextMenu, layout: QVBoxLayout, entity: Entity):
+def _build_living_based_actions(
+    menu: EntityContextMenu, layout: QVBoxLayout, entity: Entity
+):
     if not entity.is_dead:
         # Action Row 1: Talk and Jump
         row_1 = QHBoxLayout(); row_1.setSpacing(6)
@@ -138,7 +155,9 @@ def _held_item_actions(
         row_item.addWidget(use_btn)
 
         drop_btn = QPushButton("Drop Item")
-        drop_btn.setToolTip(f"Drop '{item_name}' from the entity's hands onto the ground.")
+        drop_btn.setToolTip(
+            f"Drop '{item_name}' from the entity's hands onto the ground."
+        )
         drop_btn.clicked.connect(lambda: menu.execute_action(entity.drop_item))
         row_item.addWidget(drop_btn)
 
@@ -148,7 +167,8 @@ def _held_item_actions(
         # ComboBox Target Action: Pick Up Ground Item
         layout.addWidget(
             create_info_row(
-                "Pick Up Item:", "Select an available ground item for this entity to pick up."
+                "Pick Up Item:",
+                "Select an available ground item for this entity to pick up."
             )
         )
 
@@ -171,7 +191,9 @@ def _held_item_actions(
                 item_combo.addItem(f"{it.display_name} ({coords})", userData=it)
             pickup_btn.setToolTip("Command the entity to take this item.")
             pickup_btn.clicked.connect(
-                lambda: menu.execute_action(lambda: entity.pick_up(item_combo.currentData()))
+                lambda: menu.execute_action(
+                    lambda: entity.pick_up(item_combo.currentData())
+                )
             )
         else:
             item_combo.addItem("No ground items nearby")

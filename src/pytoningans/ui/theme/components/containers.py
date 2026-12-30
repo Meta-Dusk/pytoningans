@@ -381,6 +381,16 @@ QLabel#PillVersionLegacy {{
     font-weight: bold;
 }}
 
+QLabel#PillUnsaved {{
+    color: {p.badge_warning_text};
+    background-color: {p.badge_warning_bg};
+    border: 1px solid {p.badge_warning_border};
+    border-radius: 10px;
+    padding: 2px 8px;
+    font-size: 11px;
+    font-weight: bold;
+}}
+
 QCheckBox#CropCheck {{
     font-weight: bold;
     color: #ff4444;

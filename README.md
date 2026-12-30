@@ -15,11 +15,14 @@
 <p align="center">
     <img src="https://img.shields.io/badge/Python-3.14%2B-3776AB?logo=python&logoColor=white" alt="Python 3.14+" />
     <img src="https://img.shields.io/badge/uv-Package_Manager-DE5FE9?logo=uv&logoColor=white" alt="uv" />
+    <img src="https://img.shields.io/badge/Tested_with-pytest-0A9EDC?logo=pytest&logoColor=white" alt="Tested with pytest" />
     <img src="https://img.shields.io/badge/Platform-Windows_10/11-blue" alt="Windows 10/11" />
 </p>
 <p align="center">
     <a href="https://github.com/Meta-Dusk/pytoningans/deployments/github-pages" alt="GitHub Pages Deployment for Documentation">
         <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/docs.yml/badge.svg" alt="Deploy Documentation" /></a>
+    <a href="https://github.com/Meta-Dusk/pytoningans/actions/workflows/ci.yml" alt="GitHub Actions Workflow for Automated Tests and Checks">
+        <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
     <a href="https://github.com/Meta-Dusk/pytoningans/actions/workflows/release.yml" alt="GitHub Actions Workflow for Building Stable Releases">
         <img src="https://github.com/Meta-Dusk/pytoningans/actions/workflows/release.yml/badge.svg" alt="Build and Release Stable" /></a>
     <a href="https://github.com/Meta-Dusk/pytoningans-api" alt="PyToNingans API Source">
