@@ -353,7 +353,7 @@ class ModCreationDialog(QDialog):
             )
             desc: str = (
                 self.desc_input.toPlainText().strip() or
-                f"Content pack containing multiple mods."
+                "Content pack containing multiple mods."
             )
 
             manifest: dict[str, Any] = ModPackConfig(

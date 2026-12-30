@@ -37,6 +37,8 @@ class UiIcon(StrEnum):
     CHEVRON_RIGHT = "chevron_right"
     PLAY = "play"
     PAUSE = "pause"
+    STOP = "stop"
+    LOOP = "loop"
     EXTERNAL_LINK = "external_link"
     DOT = "dot"
     WIN_MINIMIZE = "win_minimize"
@@ -57,6 +59,10 @@ class UiIcon(StrEnum):
     PLUS = "plus"
     SUN = "sun"
     MOON = "moon"
+    CAMERA = "camera"
+    HELP = "help"
+    VOLUME_ON = "volume_on"
+    VOLUME_OFF = "volume_off"
 
 
 _GlyphDrawer = Callable[[QPainter, QColor], None]
@@ -489,6 +495,93 @@ def _draw_moon(p: QPainter, c: QColor) -> None:
     p.drawPath(crescent)
 
 
+def _draw_camera(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.4))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QRectF(2.0, 5.0, 12.0, 8.0), 1.6, 1.6)
+    hump = QPainterPath()
+    hump.moveTo(5.2, 5.0)
+    hump.lineTo(6.3, 3.1)
+    hump.lineTo(9.7, 3.1)
+    hump.lineTo(10.8, 5.0)
+    p.drawPath(hump)
+    p.drawEllipse(QPointF(8.0, 9.0), 2.3, 2.3)
+
+
+def _draw_help(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(2.0, 2.0, 12.0, 12.0))
+    path = QPainterPath()
+    path.moveTo(6.1, 6.2)
+    path.cubicTo(6.1, 4.7, 9.9, 4.6, 9.9, 6.4)
+    path.cubicTo(9.9, 7.6, 8.0, 7.9, 8.0, 9.1)
+    p.drawPath(path)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawEllipse(QPointF(8.0, 11.4), 0.9, 0.9)
+
+
+def _draw_volume_on(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    speaker = QPolygonF([
+        QPointF(2.2, 6.0),
+        QPointF(5.0, 6.0),
+        QPointF(8.2, 3.2),
+        QPointF(8.2, 12.8),
+        QPointF(5.0, 10.0),
+        QPointF(2.2, 10.0),
+    ])
+    p.drawPolygon(speaker)
+    p.drawArc(QRectF(8.2, 5.2, 3.4, 5.6), -60 * 16, 120 * 16)
+    p.drawArc(QRectF(8.4, 3.2, 5.6, 9.6), -60 * 16, 120 * 16)
+
+
+def _draw_volume_off(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    speaker = QPolygonF([
+        QPointF(2.2, 6.0),
+        QPointF(5.0, 6.0),
+        QPointF(8.2, 3.2),
+        QPointF(8.2, 12.8),
+        QPointF(5.0, 10.0),
+        QPointF(2.2, 10.0),
+    ])
+    p.drawPolygon(speaker)
+    p.drawLine(QPointF(10.5, 6.0), QPointF(14.0, 10.0))
+    p.drawLine(QPointF(14.0, 6.0), QPointF(10.5, 10.0))
+
+
+def _draw_stop(p: QPainter, c: QColor) -> None:
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawRoundedRect(QRectF(3.5, 3.5, 9.0, 9.0), 1.5, 1.5)
+
+
+def _draw_loop(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.5))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    top = QPainterPath()
+    top.moveTo(3.0, 7.0)
+    top.lineTo(3.0, 5.2)
+    top.quadTo(3.0, 3.8, 4.4, 3.8)
+    top.lineTo(12.2, 3.8)
+    p.drawPath(top)
+    p.drawLine(QPointF(10.3, 2.1), QPointF(12.4, 3.8))
+    p.drawLine(QPointF(10.3, 5.5), QPointF(12.4, 3.8))
+
+    bot = QPainterPath()
+    bot.moveTo(13.0, 9.0)
+    bot.lineTo(13.0, 10.8)
+    bot.quadTo(13.0, 12.2, 11.6, 12.2)
+    bot.lineTo(3.8, 12.2)
+    p.drawPath(bot)
+    p.drawLine(QPointF(5.7, 10.5), QPointF(3.6, 12.2))
+    p.drawLine(QPointF(5.7, 13.9), QPointF(3.6, 12.2))
+
+
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
@@ -514,6 +607,8 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.CHEVRON_RIGHT: _draw_chevron_right,
     UiIcon.PLAY: _draw_play,
     UiIcon.PAUSE: _draw_pause,
+    UiIcon.STOP: _draw_stop,
+    UiIcon.LOOP: _draw_loop,
     UiIcon.EXTERNAL_LINK: _draw_external_link,
     UiIcon.DOT: _draw_dot,
     UiIcon.WIN_MINIMIZE: _draw_win_minimize,
@@ -534,6 +629,10 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.PLUS: _draw_plus,
     UiIcon.SUN: _draw_sun,
     UiIcon.MOON: _draw_moon,
+    UiIcon.CAMERA: _draw_camera,
+    UiIcon.HELP: _draw_help,
+    UiIcon.VOLUME_ON: _draw_volume_on,
+    UiIcon.VOLUME_OFF: _draw_volume_off,
 }
 
 

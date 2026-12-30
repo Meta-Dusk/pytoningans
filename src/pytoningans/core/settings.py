@@ -24,6 +24,14 @@ class WindowCollisionMode(StrEnum):
     UNOCCLUDED_ONLY = "unoccluded_only"
 
 
+@unique
+class ScreenshotSaveMode(StrEnum):
+    SAVE_FILE = "save_file"
+    SAVE_AND_COPY = "save_and_copy"
+    COPY_ONLY = "copy_only"
+    ASK_SAVE_AS = "ask_save_as"
+
+
 @dataclass(slots=True, kw_only=True)
 class AppSettings:
     """Global user preferences and application configuration settings."""
@@ -42,6 +50,8 @@ class AppSettings:
     enable_file_logging: bool = True
     max_log_files: int = 10
     show_fps: bool = False
+    enable_window_screenshots: bool = False
+    screenshot_save_mode: str = ScreenshotSaveMode.SAVE_FILE
     mod_catalog_sort_by: str = "name"
     mod_catalog_sort_ascending: bool = True
     mod_catalog_view_mode: str = "flat"
@@ -53,6 +63,21 @@ class AppSettings:
     discord_client_id: str = ""
     check_updates_on_startup: bool = False
     skipped_update_version: str = ""
+    max_entities: int = 0
+    max_structures: int = 0
+    max_items: int = 0
+    preload_menus_on_startup: bool = False
+    enable_startup_animation: bool = True
+    enable_shutdown_animation: bool = True
+    enable_ui_animations: bool = True
+    enable_audio: bool = True
+    audio_muted: bool = False
+    enable_ui_sounds: bool = True
+    audio_master_volume: float = 0.6
+    audio_sfx_volume: float = 1.0
+    audio_ui_volume: float = 1.0
+    audio_music_volume: float = 0.8
+    audio_max_voices: int = 8
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
 
@@ -97,6 +122,12 @@ class SettingsManager(QObject):
                 enable_file_logging=data.get("enable_file_logging", True),
                 max_log_files=self._clamp_max_log_files(data.get("max_log_files", 10)),
                 show_fps=data.get("show_fps", False),
+                enable_window_screenshots=bool(
+                    data.get("enable_window_screenshots", False)
+                ),
+                screenshot_save_mode=self._normalize_screenshot_mode(
+                    data.get("screenshot_save_mode", ScreenshotSaveMode.SAVE_FILE)
+                ),
                 mod_catalog_sort_by=data.get("mod_catalog_sort_by", "name"),
                 mod_catalog_sort_ascending=data.get("mod_catalog_sort_ascending", True),
                 mod_catalog_view_mode=data.get("mod_catalog_view_mode", "flat"),
@@ -112,6 +143,39 @@ class SettingsManager(QObject):
                 skipped_update_version=str(
                     data.get("skipped_update_version", "") or ""
                 ).strip(),
+                max_entities=self._clamp_entity_limit(data.get("max_entities", 0)),
+                max_structures=self._clamp_entity_limit(data.get("max_structures", 0)),
+                max_items=self._clamp_entity_limit(data.get("max_items", 0)),
+                preload_menus_on_startup=bool(
+                    data.get("preload_menus_on_startup", False)
+                ),
+                enable_startup_animation=bool(
+                    data.get("enable_startup_animation", True)
+                ),
+                enable_shutdown_animation=bool(
+                    data.get("enable_shutdown_animation", True)
+                ),
+                enable_ui_animations=bool(
+                    data.get("enable_ui_animations", True)
+                ),
+                enable_audio=bool(data.get("enable_audio", True)),
+                audio_muted=bool(data.get("audio_muted", False)),
+                enable_ui_sounds=bool(data.get("enable_ui_sounds", True)),
+                audio_master_volume=self._clamp_volume(
+                    data.get("audio_master_volume", 0.6), default=0.6
+                ),
+                audio_sfx_volume=self._clamp_volume(
+                    data.get("audio_sfx_volume", 1.0), default=1.0
+                ),
+                audio_ui_volume=self._clamp_volume(
+                    data.get("audio_ui_volume", 1.0), default=1.0
+                ),
+                audio_music_volume=self._clamp_volume(
+                    data.get("audio_music_volume", 0.8), default=0.8
+                ),
+                audio_max_voices=self._clamp_audio_voices(
+                    data.get("audio_max_voices", 8)
+                ),
                 disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
                 disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
@@ -133,6 +197,44 @@ class SettingsManager(QObject):
         except (TypeError, ValueError):
             value = 10
         return max(1, min(100, value))
+
+    @staticmethod
+    def _clamp_entity_limit(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 0
+        return max(0, min(500, value))
+
+    @staticmethod
+    def _clamp_volume(raw: Any, default: float = 1.0) -> float:
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            value = default
+        return max(0.0, min(1.0, round(value, 3)))
+
+    @staticmethod
+    def _clamp_audio_voices(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 8
+        return max(1, min(32, value))
+
+    def get_entity_limit(self, entity_type: str) -> int:
+        """Returns the configured hard cap for an entity type (0 = unlimited)."""
+        if entity_type == "structure":
+            return self.settings.max_structures
+        if entity_type == "item":
+            return self.settings.max_items
+        return self.settings.max_entities
+
+    @staticmethod
+    def _normalize_screenshot_mode(raw: Any) -> str:
+        valid: set[str] = {m.value for m in ScreenshotSaveMode}
+        val: str = str(raw or "").strip()
+        return val if val in valid else ScreenshotSaveMode.SAVE_FILE
 
     @staticmethod
     def _normalize_id_list(raw: Any) -> list[str]:
@@ -209,6 +311,8 @@ class SettingsManager(QObject):
         enable_file_logging: Optional[bool] = None,
         max_log_files: Optional[int] = None,
         show_fps: Optional[bool] = None,
+        enable_window_screenshots: Optional[bool] = None,
+        screenshot_save_mode: Optional[str] = None,
         mod_catalog_sort_by: Optional[str] = None,
         mod_catalog_sort_ascending: Optional[bool] = None,
         mod_catalog_view_mode: Optional[str] = None,
@@ -220,6 +324,21 @@ class SettingsManager(QObject):
         discord_client_id: Optional[str] = None,
         check_updates_on_startup: Optional[bool] = None,
         skipped_update_version: Optional[str] = None,
+        max_entities: Optional[int] = None,
+        max_structures: Optional[int] = None,
+        max_items: Optional[int] = None,
+        preload_menus_on_startup: Optional[bool] = None,
+        enable_startup_animation: Optional[bool] = None,
+        enable_shutdown_animation: Optional[bool] = None,
+        enable_ui_animations: Optional[bool] = None,
+        enable_audio: Optional[bool] = None,
+        audio_muted: Optional[bool] = None,
+        enable_ui_sounds: Optional[bool] = None,
+        audio_master_volume: Optional[float] = None,
+        audio_sfx_volume: Optional[float] = None,
+        audio_ui_volume: Optional[float] = None,
+        audio_music_volume: Optional[float] = None,
+        audio_max_voices: Optional[int] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
     ) -> None:
@@ -311,6 +430,17 @@ class SettingsManager(QObject):
             self.settings.show_fps = show_fps
             changed = True
         if (
+            enable_window_screenshots is not None
+            and self.settings.enable_window_screenshots != enable_window_screenshots
+        ):
+            self.settings.enable_window_screenshots = enable_window_screenshots
+            changed = True
+        if screenshot_save_mode is not None:
+            norm_mode: str = self._normalize_screenshot_mode(screenshot_save_mode)
+            if self.settings.screenshot_save_mode != norm_mode:
+                self.settings.screenshot_save_mode = norm_mode
+                changed = True
+        if (
             mod_catalog_sort_by is not None and
             self.settings.mod_catalog_sort_by != mod_catalog_sort_by
         ):
@@ -368,6 +498,82 @@ class SettingsManager(QObject):
             cleaned_skip: str = skipped_update_version.strip()
             if self.settings.skipped_update_version != cleaned_skip:
                 self.settings.skipped_update_version = cleaned_skip
+                changed = True
+        if max_entities is not None:
+            clamped_ent: int = self._clamp_entity_limit(max_entities)
+            if self.settings.max_entities != clamped_ent:
+                self.settings.max_entities = clamped_ent
+                changed = True
+        if max_structures is not None:
+            clamped_struct: int = self._clamp_entity_limit(max_structures)
+            if self.settings.max_structures != clamped_struct:
+                self.settings.max_structures = clamped_struct
+                changed = True
+        if max_items is not None:
+            clamped_items: int = self._clamp_entity_limit(max_items)
+            if self.settings.max_items != clamped_items:
+                self.settings.max_items = clamped_items
+                changed = True
+        if (
+            preload_menus_on_startup is not None and
+            self.settings.preload_menus_on_startup != preload_menus_on_startup
+        ):
+            self.settings.preload_menus_on_startup = preload_menus_on_startup
+            changed = True
+        if (
+            enable_startup_animation is not None and
+            self.settings.enable_startup_animation != enable_startup_animation
+        ):
+            self.settings.enable_startup_animation = enable_startup_animation
+            changed = True
+        if (
+            enable_shutdown_animation is not None and
+            self.settings.enable_shutdown_animation != enable_shutdown_animation
+        ):
+            self.settings.enable_shutdown_animation = enable_shutdown_animation
+            changed = True
+        if (
+            enable_ui_animations is not None and
+            self.settings.enable_ui_animations != enable_ui_animations
+        ):
+            self.settings.enable_ui_animations = enable_ui_animations
+            changed = True
+        if enable_audio is not None and self.settings.enable_audio != enable_audio:
+            self.settings.enable_audio = enable_audio
+            changed = True
+        if audio_muted is not None and self.settings.audio_muted != audio_muted:
+            self.settings.audio_muted = audio_muted
+            changed = True
+        if (
+            enable_ui_sounds is not None and
+            self.settings.enable_ui_sounds != enable_ui_sounds
+        ):
+            self.settings.enable_ui_sounds = enable_ui_sounds
+            changed = True
+        if audio_master_volume is not None:
+            clamped_master: float = self._clamp_volume(audio_master_volume, default=0.6)
+            if self.settings.audio_master_volume != clamped_master:
+                self.settings.audio_master_volume = clamped_master
+                changed = True
+        if audio_sfx_volume is not None:
+            clamped_sfx: float = self._clamp_volume(audio_sfx_volume, default=1.0)
+            if self.settings.audio_sfx_volume != clamped_sfx:
+                self.settings.audio_sfx_volume = clamped_sfx
+                changed = True
+        if audio_ui_volume is not None:
+            clamped_ui: float = self._clamp_volume(audio_ui_volume, default=1.0)
+            if self.settings.audio_ui_volume != clamped_ui:
+                self.settings.audio_ui_volume = clamped_ui
+                changed = True
+        if audio_music_volume is not None:
+            clamped_music: float = self._clamp_volume(audio_music_volume, default=0.8)
+            if self.settings.audio_music_volume != clamped_music:
+                self.settings.audio_music_volume = clamped_music
+                changed = True
+        if audio_max_voices is not None:
+            clamped_voices: int = self._clamp_audio_voices(audio_max_voices)
+            if self.settings.audio_max_voices != clamped_voices:
+                self.settings.audio_max_voices = clamped_voices
                 changed = True
         if disabled_mods is not None:
             norm_mods = self._normalize_id_list(disabled_mods)

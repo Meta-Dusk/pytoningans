@@ -29,8 +29,8 @@ class LogRecord:
     source: str = ""
 
     def format_plain(self) -> str:
-        prefix = f"[{self.timestamp}] [{self.level}]"
-        if self.source:
+        prefix: str = f"[{self.timestamp}] [{self.level}]"
+        if self.source and self.source.strip().lower() != self.level.value.lower():
             return f"{prefix} [{self.source}] {self.message}"
         return f"{prefix} {self.message}"
 

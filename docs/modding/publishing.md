@@ -104,10 +104,7 @@ flowchart LR
 * **Color-Coded Package Sizes**: Each card displays its archive size: standard muted text below 25 MB, amber warning from 25 MB to 100 MB, and red warning at 100 MB or larger (maximum allowed archive size: 250 MB compressed / 500 MB extracted).
 * **Clickable Creator Profiles**: Click any creator's avatar or name in the Mod Browser, Changelog dialog, or Mod Collections to open their public Creator Profile viewer with their bio, badges, GitHub profile link, stats, and published creations.
 * **Dependency Badges & Multi-Mod Downloads**: Mods declaring `dependencies` or `optional_dependencies` show color-coded clickable pills on their cards (green when satisfied, red/orange/amber when missing, mismatched, or disabled). Clicking **Install** opens a dependency popup with options to download **all related (optional + required)**, **required only**, **optional only**, or **without any dependencies**.
-* **Database Migrations**:
-  * `supabase/migrations/002_mod_dependencies.sql` adds `dependencies` and `optional_dependencies` (`text[]`) on `public.mods` and `public.mod_releases`.
-  * `supabase/migrations/004_author_avatars.sql` adds `author_avatar_url` (`text`) on `public.mods` and `public.mod_collections` so creator profile pictures display in both the Mod Browser and Community Mod Collections.
-  * `supabase/migrations/005_creator_profiles_and_security.sql` adds `public.profiles` for public creator bios, locks RLS writes to authenticated owners/admins, adds download counter RPCs, and enforces length/size `CHECK` constraints.
+* **Database Schema**: All tables (`mods`, `mod_releases`, `mod_ratings`, `profiles`, `creator_roles`, `admins`, `mod_collections`), dependencies, avatar URLs, download counter RPCs, strict owner/admin RLS policies, and length/size `CHECK` constraints are consolidated in `supabase/schema.sql`.
 * **Rating System**: Community scores range from 1.0 to 10.0, averaged in real time.
 
 ## Publishing Mod Collections

@@ -88,7 +88,30 @@ def get_updates_cache_directory() -> Path:
     updates_dir.mkdir(parents=True, exist_ok=True)
     return updates_dir
 
-_DEFAULT_APP_VERSION: str = "0.14.0"
+
+def get_screenshots_directory() -> Path:
+    """Safely resolves and creates Documents/PyToNingans/screenshots."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    )
+    screenshots_dir: Path = docs_path / APP_CONFIG.name / "screenshots"
+    screenshots_dir.mkdir(parents=True, exist_ok=True)
+    return screenshots_dir
+
+
+def get_offline_docs_directory(*, create: bool = False) -> Path:
+    """Resolves Documents/PyToNingans/docs (creating `docs` only when `create=True`)."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+    )
+    app_dir: Path = docs_path / APP_CONFIG.name
+    app_dir.mkdir(parents=True, exist_ok=True)
+    offline_docs_dir: Path = app_dir / "docs"
+    if create:
+        offline_docs_dir.mkdir(parents=True, exist_ok=True)
+    return offline_docs_dir
+
+_DEFAULT_APP_VERSION: str = "0.15.0"
 _CACHED_APP_VERSION: Optional[str] = None
 
 def get_app_version() -> str:

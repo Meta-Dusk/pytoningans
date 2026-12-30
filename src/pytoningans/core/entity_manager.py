@@ -1,15 +1,17 @@
 from __future__ import annotations
 
-import gc, itertools, random
+import gc, itertools, random, time
 from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import QTimer, QElapsedTimer, QThreadPool
 from PySide6.QtGui import QPixmapCache, QGuiApplication
 
 from .vision_worker import VisionWorker
-from .window_tracker import WindowTracker
+from .window_tracker import WindowTracker, WindowTrackWorker
 from .settings import SettingsManager
+from .audio import AudioManager, ModSoundEvent
 from .discord_rpc import DiscordRPCManager
+from .logging import LogLevel, LogManager
 
 from .entity import BaseStructure, BaseItem, Entity, AnimationSystem
 from .entity.indicators import StatsOverlayWindow
@@ -50,10 +52,17 @@ class EntityManager:
         self.window_tracker: WindowTracker = WindowTracker()
         self.window_track_accumulator: int = 150
         self.taskbar_track_accumulator: int = 100
+        self._window_track_in_progress: bool = False
+        self._window_track_worker: Optional[WindowTrackWorker] = None
+        self._pending_taskbar_dt: int = 0
+        self._is_shutdown: bool = False
+        self._dep_snap_cache: Optional[Any] = None
+        self._dep_snap_ts: float = -10.0
         self._had_active_world_objects: bool = False
         
         self.spawning_system: SpawningSystem = SpawningSystem(self)
         self.ui_manager: CustomUIManager = CustomUIManager()
+        self.audio: AudioManager = AudioManager.get()
         ModPackRegistry.set_entity_manager(self)
 
         self.time_scale: float = 1.0
@@ -63,6 +72,7 @@ class EntityManager:
         self._stats_overlay: Optional[StatsOverlayWindow] = None
         self._last_stats_pos: Optional[QPoint] = None
         self._last_rpc_count: int = -1
+        self.last_spawn_block_reason: str = ""
         
         self.clock = QElapsedTimer()
         self.timer = QTimer()
@@ -100,6 +110,52 @@ class EntityManager:
                 worker.signals.finished.disconnect(self._on_vision_ready)
             except (RuntimeError, TypeError):
                 pass
+
+    def _on_window_track_ready(
+        self,
+        raw_windows: list[Any],
+        taskbar_rects: list[Any],
+        collision_mode: str,
+        did_windows: bool,
+        did_taskbars: bool,
+    ) -> None:
+        worker: Optional[WindowTrackWorker] = self._window_track_worker
+        self._window_track_worker = None
+        self._window_track_in_progress = False
+        if worker is not None:
+            try:
+                worker.signals.finished.disconnect(self._on_window_track_ready)
+            except (RuntimeError, TypeError):
+                pass
+        if self._is_shutdown:
+            return
+        settings = SettingsManager.get().settings
+        if did_windows and settings.enable_window_physics:
+            self.window_tracker.apply_raw_windows(raw_windows, collision_mode)
+            for world in self.active_worlds:
+                screen_geom: QRect = world.geometry()
+                world.active_windows = (
+                    self.window_tracker.get_local_windows_for_screen(screen_geom)
+                )
+                world.active_window_rects = [lr for _, lr in world.active_windows]
+        if did_taskbars and settings.enable_taskbar_physics:
+            taskbar_dt: int = max(16, self._pending_taskbar_dt)
+            self._pending_taskbar_dt = 0
+            self.window_tracker.apply_taskbar_rects(taskbar_rects)
+            for world in self.active_worlds:
+                local_bars: list[QRect] = (
+                    self.window_tracker.get_local_taskbar_rects_for_screen(
+                        world.geometry()
+                    )
+                )
+                world.update_taskbar_rects(local_bars, taskbar_dt)
+
+    def _get_cached_dependency_states(self) -> Any:
+        now: float = time.monotonic()
+        if self._dep_snap_cache is None or (now - self._dep_snap_ts) >= 1.5:
+            self._dep_snap_cache = resolve_dependency_states(self.mod_manager.mods_dir)
+            self._dep_snap_ts = now
+        return self._dep_snap_cache
 
     def set_time_scale(self, scale: float) -> None:
         """Sets simulation speed multiplier clamped to [0.1, 3.0]."""
@@ -166,43 +222,44 @@ class EntityManager:
                     self._vision_worker.signals.finished.connect(self._on_vision_ready)
                     QThreadPool.globalInstance().start(self._vision_worker)
 
-            # Track visible interactive desktop windows for physics collisions (~6.7 Hz)
-            self.window_track_accumulator += dt
-            if self.window_track_accumulator >= 150:
-                self.window_track_accumulator = 0
-                if settings.enable_window_physics:
-                    self.window_tracker.update()
-                    for world in self.active_worlds:
-                        screen_geom: QRect = world.geometry()
-                        world.active_windows = (
-                            self.window_tracker.get_local_windows_for_screen(screen_geom)
-                        )
-                        world.active_window_rects = [lr for _, lr in world.active_windows]
-                else:
-                    for world in self.active_worlds:
-                        if world.active_window_rects:
-                            world.active_window_rects.clear()
-                        if world.active_windows:
-                            world.active_windows.clear()
+            # Track visible desktop windows (~6.7 Hz) and taskbars (10 Hz) asynchronously
+            poll_windows: bool = False
+            poll_taskbars: bool = False
+            if settings.enable_window_physics:
+                self.window_track_accumulator += dt
+                if self.window_track_accumulator >= 150:
+                    poll_windows = True
+            else:
+                for world in self.active_worlds:
+                    if world.active_window_rects:
+                        world.active_window_rects.clear()
+                    if world.active_windows:
+                        world.active_windows.clear()
 
-            # Throttle taskbar Win32 polling to 10 Hz instead of every 16 ms tick
             if settings.enable_taskbar_physics:
                 self.taskbar_track_accumulator += dt
                 if self.taskbar_track_accumulator >= 100:
-                    taskbar_dt: int = self.taskbar_track_accumulator
-                    self.taskbar_track_accumulator = 0
-                    self.window_tracker.update_taskbars()
-                    for world in self.active_worlds:
-                        local_bars: list[QRect] = (
-                            self.window_tracker.get_local_taskbar_rects_for_screen(
-                                world.geometry()
-                            )
-                        )
-                        world.update_taskbar_rects(local_bars, taskbar_dt)
+                    poll_taskbars = True
             else:
                 for world in self.active_worlds:
                     if world.active_taskbar_rects or world._prev_taskbar_top is not None:
                         world.update_taskbar_rects([], dt)
+
+            if (poll_windows or poll_taskbars) and not self._window_track_in_progress:
+                if poll_windows:
+                    self.window_track_accumulator = 0
+                if poll_taskbars:
+                    self._pending_taskbar_dt = self.taskbar_track_accumulator
+                    self.taskbar_track_accumulator = 0
+                self._window_track_in_progress = True
+                worker = WindowTrackWorker(
+                    collision_mode=settings.window_collision_mode,
+                    poll_windows=poll_windows,
+                    poll_taskbars=poll_taskbars,
+                )
+                self._window_track_worker = worker
+                worker.signals.finished.connect(self._on_window_track_ready)
+                QThreadPool.globalInstance().start(worker)
 
             if not self.is_paused:
                 if abs(self.time_scale - 1.0) < 1e-3:
@@ -282,6 +339,35 @@ class EntityManager:
         """Returns the sorted list of currently loaded modpack IDs."""
         return sorted(ModPackRegistry.get_loaded_pack_ids())
 
+    def get_spawn_limit_status(self, entity_type: str) -> tuple[int, int]:
+        """Returns `(current_count, limit)` for the given entity type (0 = unlimited)."""
+        limit: int = SettingsManager.get().get_entity_limit(entity_type)
+        if entity_type == EntityType.STRUCTURE:
+            current = len(self.active_structures)
+        elif entity_type == EntityType.ITEM:
+            current = len(self.active_items)
+        else:
+            current = len(self.active_entities)
+        return current, limit
+
+    def is_spawn_limit_reached(self, entity_type: str) -> bool:
+        """Returns True if the configured hard cap for `entity_type` is reached."""
+        current, limit = self.get_spawn_limit_status(entity_type)
+        return limit > 0 and current >= limit
+
+    @staticmethod
+    def _format_limit_reason(entity_type: str, current: int, limit: int) -> str:
+        if entity_type == EntityType.STRUCTURE:
+            label = "Structures"
+        elif entity_type == EntityType.ITEM:
+            label = "Items"
+        else:
+            label = "Living Entities"
+        return (
+            f"{label} limit reached ({current}/{limit}). "
+            "Adjust in Settings -> Combat and Visuals."
+        )
+
     def spawn_entity(
         self,
         mod_id: ModId,
@@ -293,8 +379,9 @@ class EntityManager:
         custom_data: Optional[dict[str, Any]] = None,
     ) -> Optional[BaseEntity]:
         """Dynamically spawns a living Entity, Structure, or Item based on mod config."""
+        self.last_spawn_block_reason = ""
         mod_folder: str = str(mod_id)
-        dep_snap = resolve_dependency_states(self.mod_manager.mods_dir)
+        dep_snap = self._get_cached_dependency_states()
         dep_error: str = dep_snap.disabled_mods_by_dep.get(mod_folder, "")
         if not dep_error and ":" in mod_folder:
             pack_key: str = mod_folder.split(":", 1)[0]
@@ -308,6 +395,14 @@ class EntityManager:
 
         mod_manager = ModManager(self.mod_manager.mods_dir)
         mod_manager.load_mod(mod_folder)
+        current, limit = self.get_spawn_limit_status(mod_manager.entity_type)
+        if limit > 0 and current >= limit:
+            reason: str = self._format_limit_reason(
+                mod_manager.entity_type, current, limit
+            )
+            self.last_spawn_block_reason = reason
+            LogManager.get().log(LogLevel.WARN, f"[SpawnLimit] {reason}")
+            return None
         if fade_in is not None:
             mod_manager.fade_in_on_spawn = fade_in
         
@@ -384,6 +479,7 @@ class EntityManager:
         if custom_data:
             entity.custom_data.update(custom_data)
 
+        entity._play_sound_event(ModSoundEvent.SPAWN)
         self._on_spawn(entity)
         return entity
 
@@ -508,6 +604,7 @@ class EntityManager:
 
     def shutdown(self) -> None:
         """Stops timers, closes overlays/windows, and waits for workers."""
+        self._is_shutdown = True
         if self.timer.isActive():
             self.timer.stop()
         if self._stats_overlay is not None:
@@ -520,3 +617,5 @@ class EntityManager:
         QThreadPool.globalInstance().waitForDone(2000)
         self._vision_worker = None
         self._vision_in_progress = False
+        self._window_track_worker = None
+        self._window_track_in_progress = False

@@ -15,6 +15,9 @@ if TYPE_CHECKING:
 
 RESTART_EXIT_CODE: int = 75
 _RESTART_CHILD_ENV: str = "_PYTONINGANS_RESTART_CHILD"
+_SHUTDOWN_CHIME_DELAY_MS: int = 850
+_quit_requested: bool = False
+_shutdown_splash: Optional[object] = None
 
 _PYTHON_NAMES: frozenset[str] = frozenset(
     {"python", "python3", "python.exe", "pythonw.exe", "python3.exe"}
@@ -53,15 +56,46 @@ def _close_all_top_level_widgets(app: QApplication) -> None:
 
 def request_application_quit() -> bool:
     """
-    Closes all cached/modal top-level windows (bypassing hide-on-close handlers)
-    and exits the Qt event loop on the first request.
+    Closes all cached/modal top-level windows (bypassing hide-on-close handlers),
+    plays the optional shutdown chime, and exits the Qt event loop cleanly.
     """
+    global _quit_requested
     app: Optional[QCoreApplication] = QApplication.instance()
     if app is None:
         return False
+    if _quit_requested:
+        return True
+    _quit_requested = True
+
     if isinstance(app, QApplication):
         _close_all_top_level_widgets(app)
-    QTimer.singleShot(0, app.quit)
+
+    from ..core.audio import AudioManager, SystemSound
+    from ..core.settings import SettingsManager
+
+    played: bool = AudioManager.get().play_system(
+        SystemSound.SHUTDOWN_CHIME, cooldown_ms=0
+    )
+
+    def _finish_quit() -> None:
+        global _quit_requested, _shutdown_splash
+        _shutdown_splash = None
+        _quit_requested = False
+        app.quit()
+
+    show_outro: bool = (
+        SettingsManager.get().settings.enable_shutdown_animation and
+        os.environ.get("QT_QPA_PLATFORM", "").strip().lower() != "offscreen"
+    )
+    if show_outro:
+        global _shutdown_splash
+        from ..ui.loading_screen import StartupLoadingScreen
+
+        splash = StartupLoadingScreen()
+        _shutdown_splash = splash
+        splash.play_outro(duration_ms=_SHUTDOWN_CHIME_DELAY_MS, on_finished=_finish_quit)
+    else:
+        QTimer.singleShot(_SHUTDOWN_CHIME_DELAY_MS if played else 0, _finish_quit)
     return True
 
 

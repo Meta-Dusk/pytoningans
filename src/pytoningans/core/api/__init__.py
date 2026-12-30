@@ -15,9 +15,10 @@ Modular Package Structure:
 """
 from __future__ import annotations
 
-__version__: str = "0.14.0"
+__version__: str = "0.15.0"
 
 from .protocol.core import (
+    IAudioManager,
     IEntityManager,
     IModInfo
 )
@@ -69,6 +70,7 @@ from .types import (
     HitboxShapeKind,
     AttackType,
     DeathAnimation,
+    ModSoundEvent,
     ModId,
     OptionalOnHitWindowCallback,
     OptionalOnHitEntityCallback,
@@ -151,6 +153,7 @@ __all__ = [
     "HitboxShapeKind",
     "AttackType",
     "DeathAnimation",
+    "ModSoundEvent",
     "ModId",
     
     # Callback Types
@@ -166,6 +169,7 @@ __all__ = [
     "ITeleportationComponent",
     
     # Engine, and World
+    "IAudioManager",
     "IModInfo",
     "IEntityManager",
     "IWorld",

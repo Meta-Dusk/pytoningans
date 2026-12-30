@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Optional, Protocol, runtime_checkable
 if TYPE_CHECKING:
     from ...types import ModId, Pos2D
     from ..entity import IBaseEntity, IEntity, IItem, IStructure
+    from .audio import IAudioManager
     from .world import IWorld
 
 
@@ -15,6 +16,7 @@ class IEntityManager(Protocol):
     active_entities: list[IEntity]
     active_structures: list[IStructure]
     active_items: list[IItem]
+    audio: IAudioManager
 
     def spawn_entity(
         self,

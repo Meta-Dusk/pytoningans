@@ -2,42 +2,29 @@ from __future__ import annotations
 
 from typing import Optional, TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QMenu,
     QPushButton,
     QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
 )
-from shiboken6 import isValid
 
-from ...core.logging import LogLevel, LogManager
 from ...core.settings import SettingsManager
-from ...core.updater import UpdateCheckResult, UpdateCheckStatus
-from ...utils import get_main_icon, request_application_quit, track_worker
-from ..developer_console import DeveloperConsoleDialog
-from ..mod_browser import ModBrowserDialog
+from ...core.updater import UpdateCheckResult
+from ...utils import get_main_icon
 from ..mod_editor.components import CustomSizeGrip
-from ..mod_manager_hub import ModManagerHub
-from ..mod_settings_dialog import ModSettingsDialog
-from ..notifications import NotificationIndicatorWidget, NotificationsDialog
-from ..settings_dialog import SettingsDialog
-from ..theme import (
-    UiIcon,
-    apply_button_icon,
-    apply_theme,
-    get_active_palette,
-    get_active_theme_name,
-    get_themed_icon,
-    get_themed_pixmap,
-)
+from ..notifications import NotificationIndicatorWidget
+from ..theme import UiIcon, apply_button_icon, get_themed_pixmap
 from ..title_bar import CustomTitleBar
-from ..updater import AppUpdateDialog, UpdateCheckWorker
+from ..ui_sounds import mark_silent_click
+from .controls_mixin import _MainMenuControlsMixin
+from .dialogs_mixin import PreloadProgressCallback, _MainMenuDialogsMixin
 from .live_controls_panel import LiveControlsPanel
 from .spawn_panel import SpawnPanel
 
@@ -51,9 +38,19 @@ if TYPE_CHECKING:
         QShowEvent,
     )
     from ...core.entity_manager import EntityManager
+    from ..developer_console import DeveloperConsoleDialog
+    from ..help_dialog import HelpDialog
+    from ..mod_browser import ModBrowserDialog
+    from ..mod_manager_hub import ModManagerHub
+    from ..mod_settings_dialog import ModSettingsDialog
+    from ..notifications import NotificationsDialog
+    from ..settings_dialog import SettingsDialog
+    from ..updater import AppUpdateDialog, UpdateCheckWorker
+
+__all__ = ["MainMenu", "PreloadProgressCallback"]
 
 
-class MainMenu(QWidget):
+class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
     """Compact Control Panel with Spawn view, Live summary strip, and Menu dropdown."""
 
     def __init__(self, manager: EntityManager) -> None:
@@ -68,6 +65,7 @@ class MainMenu(QWidget):
         self.console_dialog: Optional[DeveloperConsoleDialog] = None
         self.notifications_dialog: Optional[NotificationsDialog] = None
         self.update_dialog: Optional[AppUpdateDialog] = None
+        self.help_dialog: Optional[HelpDialog] = None
         self._latest_update_result: Optional[UpdateCheckResult] = None
         self._update_check_worker: Optional[UpdateCheckWorker] = None
         self._setup_ui()
@@ -120,6 +118,17 @@ class MainMenu(QWidget):
         summary_layout.addWidget(self.strip_struct_lbl)
         summary_layout.addWidget(self.strip_item_lbl)
         summary_layout.addStretch()
+
+        self.strip_mute_btn = QPushButton("", summary_frame)
+        self.strip_mute_btn.setObjectName("RowBtn")
+        self.strip_mute_btn.setFixedSize(26, 22)
+        self.strip_mute_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.strip_mute_btn.customContextMenuRequested.connect(
+            self._show_mute_context_menu
+        )
+        mark_silent_click(self.strip_mute_btn)
+        self.strip_mute_btn.clicked.connect(self._on_strip_toggle_mute)
+        summary_layout.addWidget(self.strip_mute_btn)
 
         self.strip_pause_btn = QPushButton("", summary_frame)
         self.strip_pause_btn.setObjectName("RowBtn")
@@ -221,99 +230,17 @@ class MainMenu(QWidget):
         self.stats_timer.timeout.connect(self._refresh_live_summary)
         if self.isVisible():
             self.stats_timer.start(500)
+        self._mute_settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_mute_button)
+        )
+        self._sync_mute_button()
         self._refresh_live_summary()
-
-    def _build_tools_menu(self) -> QMenu:
-        menu = QMenu(self)
-        browser_act = menu.addAction(
-            get_themed_icon(UiIcon.CLOUD, size=16), "Mod Browser"
+        self._help_shortcut = QShortcut(
+            QKeySequence("F1"),
+            self,
+            self.open_help,
+            context=Qt.ShortcutContext.WindowShortcut,
         )
-        browser_act.triggered.connect(self.open_browser)
-
-        hub_act = menu.addAction(
-            get_themed_icon(UiIcon.PACK, size=16), "Manage Mods"
-        )
-        hub_act.triggered.connect(self._open_hub)
-
-        mod_settings_act = menu.addAction(
-            get_themed_icon(UiIcon.STAR, size=16), "Mod Settings"
-        )
-        mod_settings_act.triggered.connect(self.open_mod_settings)
-
-        settings_act = menu.addAction(
-            get_themed_icon(UiIcon.SETTINGS, size=16), "Settings"
-        )
-        settings_act.triggered.connect(self.open_settings)
-
-        updates_act = menu.addAction(
-            get_themed_icon(UiIcon.UPDATE, size=16), "Check for Updates"
-        )
-        updates_act.triggered.connect(lambda: self.open_update_dialog())
-
-        if SettingsManager.get().settings.enable_debug_mode:
-            console_act = menu.addAction(
-                get_themed_icon(UiIcon.FILE_CODE, size=16), "Developer Console"
-            )
-            console_act.triggered.connect(self.open_console)
-
-        menu.addSeparator()
-        is_dark = get_active_theme_name().lower() != "light"
-        theme_label = "Switch to Light Mode" if is_dark else "Switch to Dark Mode"
-        theme_icon = UiIcon.SUN if is_dark else UiIcon.MOON
-        theme_act = menu.addAction(
-            get_themed_icon(theme_icon, size=16), theme_label
-        )
-        theme_act.triggered.connect(self._toggle_theme)
-
-        menu.addSeparator()
-        quit_act = menu.addAction(
-            get_themed_icon(
-                UiIcon.POWER,
-                size=16,
-                color=get_active_palette().danger_icon,
-            ),
-            "Shutdown",
-        )
-        quit_act.triggered.connect(self.request_shutdown)
-        return menu
-
-    def _show_tools_menu(self) -> None:
-        menu = self._build_tools_menu()
-        menu.exec(self.menu_btn.mapToGlobal(self.menu_btn.rect().bottomLeft()))
-
-    def _toggle_theme(self) -> None:
-        next_theme = "light" if get_active_theme_name().lower() != "light" else "dark"
-        apply_theme(next_theme)
-
-    def _on_strip_toggle_pause(self) -> None:
-        self.manager.toggle_pause()
-        self._refresh_live_summary()
-
-    def _refresh_live_summary(self) -> None:
-        self.live_controls_panel.update_stats()
-        total_entities: int = len(self.manager.active_entities)
-        dead: int = sum(1 for e in self.manager.active_entities if e.is_dead)
-        alive: int = total_entities - dead
-        structs: int = len(self.manager.active_structures)
-        items: int = len(self.manager.active_items)
-        total: int = total_entities + structs + items
-
-        self.strip_alive_lbl.setText(f"Alive: {alive}")
-        self.strip_dead_lbl.setText(f"Dead: {dead}")
-        self.strip_struct_lbl.setText(f"Structs: {structs}")
-        self.strip_item_lbl.setText(f"Items: {items}")
-
-        is_paused: bool = self.manager.is_paused
-        apply_button_icon(
-            self.strip_pause_btn,
-            UiIcon.PLAY if is_paused else UiIcon.PAUSE,
-            size=11,
-        )
-        self.strip_pause_btn.setToolTip(
-            "Resume simulation" if is_paused else "Pause simulation"
-        )
-        tab_title = f"Live Controls ({total})" if total > 0 else "Live Controls"
-        self.tabs.setTabText(self._live_tab_idx, tab_title)
 
     def _adjust_size_if_needed(self) -> None:
         """Expands the window when dynamic banners (like Outdated warnings) appear."""
@@ -348,206 +275,10 @@ class MainMenu(QWidget):
             self.height() - self.grip.height(),
         )
 
-    def _on_external_mods_updated(self) -> None:
-        self.spawn_panel.refresh_spawn_list(force_refresh=False)
-        if self.hub_window is not None:
-            self.hub_window.mark_dirty()
-
-    def _open_hub(self) -> None:
-        if self.hub_window is None:
-            self.hub_window = ModManagerHub(self)
-            self.hub_window.mods_updated.connect(
-                lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
-            )
-            self.hub_window.show()
-        elif not self.hub_window.isVisible():
-            self.hub_window.prepare_for_show(refresh_if_dirty=True)
-            self.hub_window.show()
-        else:
-            self.hub_window.raise_()
-            self.hub_window.activateWindow()
-
-    def _on_hub_destroyed(self) -> None:
-        self.hub_window = None
-
-    def open_mod_settings(self) -> None:
-        if self.mod_settings_dialog is None:
-            self.mod_settings_dialog = ModSettingsDialog(self.manager, self)
-            self.mod_settings_dialog.show()
-        elif not self.mod_settings_dialog.isVisible():
-            self.mod_settings_dialog.refresh_panels(rescan=False)
-            self.mod_settings_dialog.show()
-        else:
-            self.mod_settings_dialog.refresh_panels(rescan=False)
-            self.mod_settings_dialog.raise_()
-            self.mod_settings_dialog.activateWindow()
-
-    def _on_mod_settings_destroyed(self) -> None:
-        self.mod_settings_dialog = None
-
-    def open_settings(self) -> None:
-        if self.settings_dialog is None:
-            self.settings_dialog = SettingsDialog(self)
-            self.settings_dialog.open_console_requested.connect(self.open_console)
-            self.settings_dialog.check_updates_requested.connect(
-                lambda: self.open_update_dialog()
-            )
-            self.settings_dialog.show()
-        elif not self.settings_dialog.isVisible():
-            self.settings_dialog.prepare_for_show()
-            self.settings_dialog.show()
-        else:
-            self.settings_dialog.raise_()
-            self.settings_dialog.activateWindow()
-
-    def _on_settings_destroyed(self) -> None:
-        self.settings_dialog = None
-
-    def open_browser(self) -> None:
-        if self.browser_dialog is None:
-            self.browser_dialog = ModBrowserDialog(
-                self.manager.mod_manager, main_menu=self
-            )
-            self.browser_dialog.mods_updated.connect(self._on_external_mods_updated)
-            self.browser_dialog.show()
-        elif not self.browser_dialog.isVisible():
-            self.browser_dialog.prepare_for_show()
-            self.browser_dialog.show()
-        else:
-            self.browser_dialog.raise_()
-            self.browser_dialog.activateWindow()
-
-    def _on_browser_destroyed(self) -> None:
-        self.browser_dialog = None
-
-    def open_console(self) -> None:
-        if self.console_dialog is None:
-            self.console_dialog = DeveloperConsoleDialog(self.manager, self)
-            self.console_dialog.show()
-        elif not self.console_dialog.isVisible():
-            self.console_dialog.show()
-        else:
-            self.console_dialog.raise_()
-            self.console_dialog.activateWindow()
-
-    def open_notifications(self) -> None:
-        self.notification_indicator.mark_all_read()
-        if self.notifications_dialog is None:
-            self.notifications_dialog = NotificationsDialog(
-                self,
-                on_mark_read=self.notification_indicator.mark_all_read,
-            )
-            self.notifications_dialog.show()
-        elif not self.notifications_dialog.isVisible():
-            self.notifications_dialog.prepare_for_show()
-            self.notifications_dialog.show()
-        else:
-            self.notifications_dialog.raise_()
-            self.notifications_dialog.activateWindow()
-
-    def _on_notifications_destroyed(self) -> None:
-        self.notifications_dialog = None
-
-    def open_update_dialog(
-        self,
-        result: Optional[UpdateCheckResult] = None,
-        *,
-        auto_check: bool = True,
-    ) -> None:
-        """Opens the cached App Updates dialog and optionally checks GitHub."""
-        if self.update_dialog is None:
-            self.update_dialog = AppUpdateDialog(self)
-            self.update_dialog.version_skipped.connect(self._on_update_version_skipped)
-        self.update_dialog.prepare_for_show(result=result, auto_check=auto_check)
-        if not self.update_dialog.isVisible():
-            self.update_dialog.show()
-        else:
-            self.update_dialog.raise_()
-            self.update_dialog.activateWindow()
-
-    def _hide_update_banner(self) -> None:
-        self.update_banner.setVisible(False)
-
-    def _on_update_version_skipped(self, skipped_ver: str) -> None:
-        if (
-            self._latest_update_result is not None and
-            self._latest_update_result.latest_version == skipped_ver
-        ):
-            self._hide_update_banner()
-
-    def maybe_check_updates_on_startup(self) -> None:
-        """Runs a silent background check only if the user opted in via Settings."""
-        if not SettingsManager.get().settings.check_updates_on_startup:
-            return
-        self.check_for_updates_background(respect_skipped=True)
-
-    def check_for_updates_background(self, *, respect_skipped: bool = True) -> None:
-        """Checks GitHub Releases on a detached worker and shows a banner if newer."""
-        if self._update_check_worker is not None:
-            return
-        worker = UpdateCheckWorker()
-        self._update_check_worker = worker
-
-        def _on_done(result: object) -> None:
-            if not isValid(self) or not isinstance(result, UpdateCheckResult):
-                return
-            self._latest_update_result = result
-            if result.status != UpdateCheckStatus.UPDATE_AVAILABLE:
-                return
-            skipped: str = SettingsManager.get().settings.skipped_update_version
-            if respect_skipped and skipped and skipped == result.latest_version:
-                return
-            LogManager.get().log(
-                LogLevel.INFO,
-                f"[Updater] Update available: v{result.latest_version} "
-                f"(current: v{result.current_version}).",
-            )
-            self.update_banner_lbl.setText(
-                f"Update available: v{result.latest_version}"
-            )
-            self.update_banner.setVisible(True)
-            self._adjust_size_if_needed()
-
-        def _on_finished() -> None:
-            self._update_check_worker = None
-
-        worker.check_completed.connect(_on_done)
-        worker.finished.connect(_on_finished)
-        track_worker(worker)
-        worker.start()
-
-    def shutdown_dialogs(self) -> None:
-        """Permanently closes all cached dialogs and cleans up child resources."""
-        for child in (
-            self.hub_window,
-            self.browser_dialog,
-            self.mod_settings_dialog,
-            self.settings_dialog,
-            self.console_dialog,
-            self.notifications_dialog,
-            self.update_dialog,
-        ):
-            if child is not None:
-                child.force_close()
-                child.deleteLater()
-        self.hub_window = None
-        self.browser_dialog = None
-        self.mod_settings_dialog = None
-        self.settings_dialog = None
-        self.console_dialog = None
-        self.notifications_dialog = None
-        self.update_dialog = None
-        self.spawn_panel.cleanup()
-
-    def request_shutdown(self) -> None:
-        """Closes all cached windows and quits the application on first request."""
-        self.shutdown_dialogs()
-        self.hide()
-        request_application_quit()
-
     def closeEvent(self, event: QCloseEvent) -> None:
+        conn = self._mute_settings_conn
+        if conn is not None:
+            self._mute_settings_conn = None
+            QObject.disconnect(conn)
         self.notification_indicator.cleanup()
         super().closeEvent(event)
-
-    def _on_console_destroyed(self) -> None:
-        self.console_dialog = None

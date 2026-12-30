@@ -4,7 +4,7 @@ from __future__ import annotations
 import html
 from typing import TYPE_CHECKING, Callable, Optional
 
-from PySide6.QtCore import QUrl, Qt
+from PySide6.QtCore import QMetaObject, QObject, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -86,7 +86,9 @@ class NotificationsDialog(QWidget):
         self._reload_feed()
         self._refresh_log_files()
 
-        LogManager.get().record_emitted.connect(self._on_record_emitted)
+        self._log_conn: Optional[QMetaObject.Connection] = (
+            LogManager.get().record_emitted.connect(self._on_record_emitted)
+        )
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
@@ -387,8 +389,8 @@ class NotificationsDialog(QWidget):
             event.ignore()
             return
         self._alive = False
-        try:
-            LogManager.get().record_emitted.disconnect(self._on_record_emitted)
-        except (RuntimeError, TypeError):
-            pass
+        conn = self._log_conn
+        if conn is not None:
+            self._log_conn = None
+            QObject.disconnect(conn)
         super().closeEvent(event)

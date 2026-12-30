@@ -36,7 +36,11 @@ class ModSettingsDialog(QWidget):
     """Frameless window displaying custom settings/actions from mods and modpacks."""
 
     def __init__(
-        self, entity_manager: EntityManager, parent: Optional[QWidget] = None
+        self,
+        entity_manager: EntityManager,
+        parent: Optional[QWidget] = None,
+        *,
+        defer_initial_refresh: bool = False,
     ) -> None:
         super().__init__(
             parent,
@@ -47,7 +51,8 @@ class ModSettingsDialog(QWidget):
         self._entries: list[tuple[str, str, Callable[[IUIContainer], object]]] = []
         self._force_close: bool = False
         self._setup_ui()
-        QTimer.singleShot(0, self.refresh_panels)
+        if not defer_initial_refresh:
+            QTimer.singleShot(0, self.refresh_panels)
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)

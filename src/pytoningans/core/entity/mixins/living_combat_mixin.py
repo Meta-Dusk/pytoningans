@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QEasingCurve, QPointF, QVariantAnimation
 
+from ...audio import ModSoundEvent
 from ...constants import AnimationMeta, BehaviorType, DeathAnimation, EntityState
 from ...settings import SettingsManager
 from .base_mixin import BaseEntityMixin
@@ -31,13 +32,13 @@ class LivingCombatMixin(BaseEntityMixin):
                 ent.locks.physics = ent.is_physics_enabled
                 ent._clamp_to_ground()
 
-        if ent.damage_tint_time_left > 0 and ent.tint_effect is not None:
+        if ent.damage_tint_time_left > 0:
             ent.damage_tint_time_left -= dt
             if ent.damage_tint_time_left <= 0:
-                ent.tint_effect.setEnabled(False)
+                ent._clear_damage_tint()
             else:
                 fade_strength: float = 0.7 * (ent.damage_tint_time_left / 300.0)
-                ent.tint_effect.setStrength(fade_strength)
+                ent._apply_damage_tint(fade_strength)
 
         if ent.is_dead or ent.regen_rate <= 0.0:
             return
@@ -60,9 +61,7 @@ class LivingCombatMixin(BaseEntityMixin):
         actual_damage: int = old_hp - ent.current_health
 
         ent.damage_tint_time_left = 300
-        if ent.tint_effect is not None:
-            ent.tint_effect.setEnabled(True)
-            ent.tint_effect.setStrength(0.85)
+        ent._apply_damage_tint(0.85)
 
         if ent.health_bar is not None:
             ent.health_bar.on_damage_taken(actual_damage, ent.current_health, old_hp)
@@ -77,6 +76,9 @@ class LivingCombatMixin(BaseEntityMixin):
             ent.world.spawn_damage_number(actual_damage, head_pos, is_heal=False)
 
         ent._on_damage(amount)
+
+        if actual_damage > 0 and ent.current_health > 0:
+            ent._play_sound_event(ModSoundEvent.HURT)
 
         if ent.current_health <= 0:
             self.die()
@@ -121,6 +123,7 @@ class LivingCombatMixin(BaseEntityMixin):
         ent.current_health = 0
         ent._regen_accumulator = 0.0
         ent.is_dead = True
+        ent._play_sound_event(ModSoundEvent.DEATH)
         if ent.ai_sys is not None:
             ent.ai_sys.retaliate_target = None
             ent.ai_sys.retaliate_time_left = 0
@@ -190,6 +193,7 @@ class LivingCombatMixin(BaseEntityMixin):
         ent.current_health = ent.mod_manager.max_health
         ent._regen_accumulator = 0.0
         ent.is_dead = False
+        ent._play_sound_event(ModSoundEvent.REVIVE)
         ent.velocity_y = 0.0
         if ent.ai_sys is not None:
             ent.ai_sys.retaliate_target = None

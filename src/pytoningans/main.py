@@ -8,6 +8,7 @@ from PySide6.QtGui import QFontDatabase, QFont
 from PySide6.QtCore import QEvent, Qt, QTimer
 from shiboken6 import isValid
 
+from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.constants import APP_CONFIG, EntityType
 from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.logging import LogLevel, LogManager, install_logging
@@ -15,6 +16,8 @@ from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.focus_nav import install_global_focus_nav_filter
+from pytoningans.ui.ui_animations import install_global_ui_motion_filter
+from pytoningans.ui.ui_sounds import install_global_ui_sound_filter
 from pytoningans.ui.loading_screen import StartupLoadingScreen
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.tray_menu import AppTray
@@ -32,8 +35,9 @@ def _close_open_windows(menu: MainMenu) -> None:
     """
     Closes all cached child dialogs, remaining top-level widgets, and the main window.
     """
-    menu.shutdown_dialogs()
-    menu.close()
+    if isValid(menu):
+        menu.shutdown_dialogs()
+        menu.close()
     for widget in list(QApplication.topLevelWidgets()):
         if not isValid(widget): continue
         widget.hide()
@@ -52,6 +56,8 @@ def main() -> None:
     app: QApplication = QApplication(sys.argv)
     install_global_tooltip_filter(app)
     install_global_focus_nav_filter(app)
+    install_global_ui_sound_filter(app)
+    install_global_ui_motion_filter(app)
     
     app.installEventFilter(StrictClickWheelFilter(app))
     
@@ -72,6 +78,10 @@ def main() -> None:
 
     settings_manager.settings_changed.connect(_sync_log_settings)
     app.aboutToQuit.connect(log_manager.shutdown)
+    audio_manager: AudioManager = AudioManager.get()
+    audio_manager.sync_with_settings(settings_manager.settings)
+    settings_manager.settings_changed.connect(audio_manager.sync_with_settings)
+    app.aboutToQuit.connect(audio_manager.shutdown)
     log_manager.log(
         LogLevel.SYSTEM,
         f"Starting {APP_CONFIG.name}...",
@@ -98,7 +108,10 @@ def main() -> None:
         app.setFont(default_font)
     
     loading: StartupLoadingScreen = StartupLoadingScreen()
-    loading.show()
+    if settings_manager.settings.enable_startup_animation:
+        loading.play_intro()
+    else:
+        loading.show()
     try:
         # Initialize Mod Manager
         mods_dir: Path = get_mods_directory()
@@ -141,12 +154,23 @@ def main() -> None:
         entity_manager: EntityManager = EntityManager(mod_manager)
         menu: MainMenu = MainMenu(entity_manager)
         tray: AppTray = AppTray(menu)
+        if settings_manager.settings.preload_menus_on_startup:
+            def _on_preload_progress(idx: int, total: int, label: str) -> None:
+                pct: int = 90 + int((idx / max(1, total)) * 9)
+                loading.set_progress(
+                    pct,
+                    "Preloading menus for max performance...",
+                    f"{label} ({idx}/{total})",
+                )
+
+            menu.preload_heavy_menus(on_progress=_on_preload_progress)
         loading.set_progress(100, "Ready!")
     finally:
         loading.finish()
 
     menu.show()
     tray.show()
+    QTimer.singleShot(120, lambda: audio_manager.play_system(SystemSound.STARTUP_CHIME))
     QTimer.singleShot(1500, menu.maybe_check_updates_on_startup)
 
     exit_code: int = app.exec()
@@ -154,6 +178,7 @@ def main() -> None:
     tray.deleteLater()
     _close_open_windows(menu)
     entity_manager.shutdown()
+    audio_manager.shutdown()
     discord_rpc.shutdown()
     log_manager.shutdown()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)

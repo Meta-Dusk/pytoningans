@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Optional, cast
 
 from PySide6.QtCore import QPointF, QRectF, QRect
 from ...api import BaseEntityBehavior, InteractionType, Pos2D
+from ...audio import ModSoundEvent
 from ...constants import AttackType, BehaviorType, EntityState
 from ..physics.helpers import get_compound_body_bounds, get_effective_hitbox
 from ..physics.hitbox_geometry import (
@@ -48,11 +49,17 @@ def check_combat(ai: AISystem) -> None:
     if ai.attack_cooldown > 0 or not ai.entity.is_interactable:
         return
 
-    my_bounds: QRect = get_compound_body_bounds(ai.entity)
-    my_center: QPointF = QPointF(
-        ai.entity.x() + my_bounds.x() + my_bounds.width() / 2.0,
-        ai.entity.y() + my_bounds.y() + my_bounds.height() / 2.0,
+    attack_range: float = float(ai.entity.mod_manager.attack_range)
+    range_sq: float = attack_range * attack_range
+    frame_centers = (
+        ai.entity.world._frame_centers if ai.entity.world is not None else None
     )
+    if frame_centers is not None and ai.entity in frame_centers:
+        my_cx, my_cy = frame_centers[ai.entity]
+    else:
+        my_bounds: QRect = get_compound_body_bounds(ai.entity)
+        my_cx: float = ai.entity.x() + my_bounds.x() + my_bounds.width() * 0.5
+        my_cy: float = ai.entity.y() + my_bounds.y() + my_bounds.height() * 0.5
 
     for other_entity in ai.entity.entity_manager.active_entities:
         if (
@@ -70,14 +77,20 @@ def check_combat(ai: AISystem) -> None:
         ):
             continue
         
-        other_bounds: QRect = get_compound_body_bounds(other_entity)
-        other_center: QPointF = QPointF(
-            other_entity.x() + other_bounds.x() + other_bounds.width() / 2.0,
-            other_entity.y() + other_bounds.y() + other_bounds.height() / 2.0,
-        )
-        dist: float = get_distance(my_center, other_center)
+        if frame_centers is not None and other_entity in frame_centers:
+            other_cx, other_cy = frame_centers[other_entity]
+        else:
+            other_bounds: QRect = get_compound_body_bounds(other_entity)
+            other_cx: float = (
+                other_entity.x() + other_bounds.x() + other_bounds.width() * 0.5
+            )
+            other_cy: float = (
+                other_entity.y() + other_bounds.y() + other_bounds.height() * 0.5
+            )
 
-        if dist > ai.entity.mod_manager.attack_range:
+        dx: float = my_cx - other_cx
+        dy: float = my_cy - other_cy
+        if dx * dx + dy * dy > range_sq:
             continue
 
         if on_interact_check(ai, other_entity, InteractionType.ATTACKING):
@@ -87,7 +100,9 @@ def check_combat(ai: AISystem) -> None:
         override_default: bool = on_combat_check(ai, other_entity)
 
         if not override_default:
-            default_combat_logic(ai, my_center, other_center)
+            default_combat_logic(
+                ai, QPointF(my_cx, my_cy), QPointF(other_cx, other_cy)
+            )
                 
         break
 
@@ -229,9 +244,13 @@ def process_combat(ai: AISystem) -> None:
                     base_hitbox.x() + base_hitbox.width(),
                     base_hitbox.y(), range_px, base_hitbox.height()
                 )
-            attack_shapes = [(QRectF(atk_hitbox).translated(ai.entity.pos()), None, None)]
+            attack_shapes = [
+                (QRectF(atk_hitbox).translated(ai.entity.pos()), None, None)
+            ]
         else:
             return
+
+    ai.entity._play_sound_event(ModSoundEvent.ATTACK)
 
     # Check desktop window hits if entity is configured to move windows
     if (

@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from .base_mixin import BaseEntityMixin
 from ..physics.helpers import get_compound_body_bounds
 from ...api import Pos2D
+from ...audio import ModSoundEvent
 from ...constants import EntityState, EntityType
 
 if TYPE_CHECKING:
@@ -73,6 +74,7 @@ class EntityDragMixin(BaseEntityMixin):
                     not getattr(entity, "is_dead", False)
                 ):
                     entity.state = EntityState.CLICKED
+                entity._play_sound_event(ModSoundEvent.CLICK)
                 event.accept()
                 return
             
@@ -80,6 +82,7 @@ class EntityDragMixin(BaseEntityMixin):
                 living_entity: Entity = cast("Entity", entity)
                 living_entity.release_cursor()
             self.is_dragged = True
+            entity._play_sound_event(ModSoundEvent.DRAG)
             entity.bring_to_front()
             hb: QRect = get_compound_body_bounds(entity)
             if hb.isNull() or hb.height() <= 0:

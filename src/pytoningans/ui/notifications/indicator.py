@@ -3,10 +3,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QMetaObject, QObject, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QWidget
 from shiboken6 import isValid
 
+from ...core.audio import AudioManager, SystemSound
 from ...core.logging import LogLevel, LogManager, LogRecord
 from ..theme import UiIcon, get_active_palette, get_themed_pixmap
 
@@ -59,15 +60,16 @@ class NotificationIndicatorWidget(QWidget):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._alive: bool = True
-        self._connected: bool = False
+        self._log_conn: Optional[QMetaObject.Connection] = None
         self._unread_errors: int = 0
         self._unread_warnings: int = 0
         self._latest_alert: str = ""
         self._setup_ui()
         self._seed_from_buffer()
 
-        LogManager.get().record_emitted.connect(self._on_record_emitted)
-        self._connected = True
+        self._log_conn = LogManager.get().record_emitted.connect(
+            self._on_record_emitted
+        )
         self.destroyed.connect(self.cleanup)
 
     @property
@@ -161,8 +163,14 @@ class NotificationIndicatorWidget(QWidget):
             return
         if record.level == LogLevel.ERROR:
             self._unread_errors += 1
+            AudioManager.get().play_system(
+                SystemSound.WARNING_CHIME, cooldown_ms=400
+            )
         elif record.level == LogLevel.WARN:
             self._unread_warnings += 1
+            AudioManager.get().play_system(
+                SystemSound.NOTIFICATION_BELL, cooldown_ms=400
+            )
         else:
             return
         first_line: str = record.message.splitlines()[0] if record.message else ""
@@ -216,10 +224,7 @@ class NotificationIndicatorWidget(QWidget):
     def cleanup(self) -> None:
         """Disconnects LogManager signal cleanly to prevent teardown errors."""
         self._alive = False
-        if not self._connected:
-            return
-        self._connected = False
-        try:
-            LogManager.get().record_emitted.disconnect(self._on_record_emitted)
-        except (RuntimeError, TypeError):
-            pass
+        conn = self._log_conn
+        if conn is not None:
+            self._log_conn = None
+            QObject.disconnect(conn)

@@ -27,7 +27,7 @@ The settings window :smile:
 
 ---
 
-### Combat and Visuals Tab
+### Combat Tab
 
 * **Health Bar Display Mode**: Select between *Show On Damage Only*, *Always Visible*, or *Hidden*.
 * **Auto-Hide Delay**: Set the timeout (1 to 15 seconds) before health bars fade after taking damage.
@@ -35,11 +35,37 @@ The settings window :smile:
 * **Damage Impact Shake**: Toggle health bar shaking on impacts.
 * **Show HP Values**: Toggle numeric `HP / Max HP` text within the bar.
 * **Desktop Window Physics**: Toggle solid collision on desktop window title bars.
-* **Window Collision Mode**: Choose between *Accurate* (clipped hitboxes reflecting occlusion) or *Unoccluded Only*.
-* **Enable Taskbar Physics**: Let entities interact with and get pushed upward by the desktop taskbar.
-* **Particles in Front of UI**: Control whether particles render above UI elements or behind them.
+* **Occlusion Mode**: Choose between *Accurate (Adjust for Partial Occlusion)* or *Unoccluded Windows Only*.
+* **Entities React to Raising Taskbar**: Let entities interact with and get pushed upward by the desktop taskbar.
 
 > Spawning placement options (**Avoid Desktop Windows** and **Spawn Boundary Area**) are configured directly in **Control Panel → Spawn**.
+
+---
+
+### Graphics Tab
+
+* **Visual and UI Effects**:
+  * **Render Particles in Front of UI Elements**: Control whether particles render above speech bubbles, health bars, and damage numbers, or behind them.
+  * **Enable Startup Logo Animation**: Toggle the brief animated logo intro before the loading screen on launch (click anywhere to skip).
+  * **Enable Shutdown Logo Animation**: Toggle the brief farewell logo splash while the shutdown chime finishes before exiting (click anywhere to skip).
+  * **Enable UI Micro-Animations**: Toggle subtle press/release button squish feedback and dialog fade-in transitions.
+* **Performance and Spawn Limits**:
+  * **Max Living Entities / Max Structures / Max Items**: Per-type hard caps (`0` = Unlimited). When a cap is reached, spawning stops cleanly with a warning banner in the Control Panel.
+  * **Maximize Menu Performance**: Preloads **Settings**, **Mod Settings**, **Mod Manager Hub**, **Mod Editor**, **Mod Browser**, and the **Mod Selector** during startup so menus open instantly.
+* **System Benchmark**:
+  * **Run System Benchmark...**: Opens an isolated off-screen simulation test across 5–50 synthetic entities (without affecting active desktop entities), classifies your system tier (`Ultra`, `High`, `Balanced`, or `Lite`), and offers one-click **Apply Recommended Settings**.
+
+---
+
+### Audio Tab
+
+* **Audio Engine (Optional)**:
+  * **Enable Optional Audio Engine**: Turn the lightweight audio engine on or off globally. Disabling releases all audio memory and skips initializing QtMultimedia.
+  * **Mute All Audio**: Silence all audio immediately without unloading the engine.
+  * **Enable UI Click Sounds**: Play subtle click feedback on buttons, checkboxes, tabs, dropdowns, and menu actions.
+* **Volume Mixer**: Independent sliders for **Master Volume**, **System and UI Volume**, **Mod SFX Volume**, and **Music Volume**, plus **Max Simultaneous Voices** (`1`–`32`).
+* **System Sound Previews**: Test buttons for **Startup**, **Shutdown**, **UI Click**, **Notification**, **Warning**, **Create**, **Edit / Save**, and **Delete** cues.
+* **Audio Cache and Assets**: Live counter showing cached sounds, pooled voices, and estimated memory usage, with **Stop All Sounds**, **Clear Audio Cache**, and **Open Audio Folder** (`assets/audio`).
 
 ---
 
@@ -52,6 +78,8 @@ Checking **Enable Developer Mode** unlocks diagnostic testing capabilities:
 * **Save Console Logs to File**: Saves timestamped session logs to `Documents/PyToNingans/logs/`.
 * **Max Kept Session Logs**: Sets how many archived session log files (`1`–`100`) are retained on disk.
 * **Logs Storage & Clearing**: Shows live counts and disk sizes for session and crash logs, with separate **Clear Session Logs** and **Clear Crash Logs** buttons.
+* **App Cache Storage & Clearing**: Displays disk usage across cached media/thumbnails, update installers, and catalog metadata, with a **Clear App Cache** button that preserves settings, mods, collections, logs, and your custom avatar.
+* **Window Screenshot Tool**: Enable **Show Window Screenshot Button in Title Bar** to add a camera button to window title bars (auto-hides during capture; right-click for delayed capture, *Save As*, or *Copy*). Choose the default **Screenshot Action** (*Save PNG to Screenshots folder*, *Save PNG and copy to clipboard*, *Copy to clipboard only*, or *Always ask where to save*) and jump straight to `Documents/PyToNingans/screenshots` with **Open Folder**.
 * **Open Developer Console**: Opens the in-app timestamped log viewer and interactive command console.
 * **Load Demo / Seed Catalog**: Injects built-in sample demo mods into your local catalog cache for offline testing.
 * **Clear Catalog Cache**: Wipes local catalog items to test empty state handling.
@@ -119,3 +147,12 @@ When file logging is enabled, logs are written under `Documents/PyToNingans/logs
 ### Title-Bar Notification Indicator
 
 The **Notification Bell** in the Control Panel title bar tracks warnings and errors in real time with separate severity counts. Click it to open the Notification Viewer dialog and review recent messages without leaving the app.
+
+---
+
+## Built-In Help & Offline Documentation
+
+Open the **Help and Docs** viewer anytime from **Control Panel → Menu → Help and Docs** or by pressing `F1`:
+
+* **Always-Available Quick Help**: Curated guides covering quickstart steps, shortcuts, physics, mod management, the Mod Editor, security audits, and troubleshooting are bundled directly inside the app and require no internet connection.
+* **Optional Offline Documentation Bundle**: The full Markdown documentation (`Documents/PyToNingans/docs`) can be included during installation, downloaded or updated inside the Help viewer when online, or deleted anytime to free disk space.

@@ -12,6 +12,7 @@ from ..api import (
     BaseStructureBehavior,
     Pos2D,
 )
+from ..audio import AudioManager, ModSoundEvent, play_mod_sound_event
 from ..constants import EntityState, EntityType, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
 from ..entity.mixins import (
@@ -243,12 +244,26 @@ class BaseEntity(
 
     def _setup_ui(self, x: float, y: float) -> None:
         self.setPos(x, y)
-        self.tint_effect = QGraphicsColorizeEffect()
-        self.tint_effect.setColor(QColor(255, 0, 0))
-        self.tint_effect.setEnabled(False)
-        self.setGraphicsEffect(self.tint_effect)
+        self.tint_effect: Optional[QGraphicsColorizeEffect] = None
         if self.fade_in_on_spawn:
             self.fade_in()
+
+    def _apply_damage_tint(self, strength: float) -> None:
+        """Lazily attaches `QGraphicsColorizeEffect` only while flashing damage."""
+        if self.tint_effect is None:
+            self.tint_effect = QGraphicsColorizeEffect()
+            self.tint_effect.setColor(QColor(255, 0, 0))
+            self.setGraphicsEffect(self.tint_effect)
+        self.tint_effect.setEnabled(True)
+        self.tint_effect.setStrength(strength)
+
+    def _clear_damage_tint(self) -> None:
+        """
+        Detaches `QGraphicsColorizeEffect` so normal painting has zero effect overhead.
+        """
+        if self.tint_effect is not None:
+            self.setGraphicsEffect(cast(Any, None))
+            self.tint_effect = None
 
     def boundingRect(self) -> QRectF:
         rect: QRectF = super().boundingRect()
@@ -324,15 +339,56 @@ class BaseEntity(
         self._clear_target_pos()
 
         if (
-            self.anim_sys is not None
-            and self.mod_manager is not None
-            and self.mod_manager.entity_type == EntityType.ENTITY
+            self.anim_sys is not None and
+            self.mod_manager is not None and
+            self.mod_manager.entity_type == EntityType.ENTITY
         ):
             self.anim_sys.set_state(
                 EntityState.JUMPING if up_speed > 0.0 else EntityState.FALLING
             )
 
+        self._play_sound_event(ModSoundEvent.BOUNCE)
         self._on_bounce()
+
+    def play_sound(
+        self,
+        name_or_path: str,
+        *,
+        volume: float = 1.0,
+        cooldown_ms: Optional[int] = None,
+        loop: Optional[bool] = None,
+        allow_overlap: Optional[bool] = None,
+        playback_rate: Optional[float] = None,
+    ) -> bool:
+        """Plays a mapped mod sound event key or relative audio file inside this mod."""
+        if self.mod_manager is None:
+            return False
+        return play_mod_sound_event(
+            self.mod_manager.current_mod_path,
+            self.mod_manager.sounds,
+            name_or_path,
+            sound_mappings=self.mod_manager.sound_mappings,
+            volume=volume,
+            cooldown_ms=cooldown_ms,
+            loop=loop,
+            allow_overlap=allow_overlap,
+            playback_rate=playback_rate,
+            owner_id=id(self),
+        )
+
+    def stop_sounds(self) -> None:
+        """Stops any active looping or streamed audio owned by this entity."""
+        AudioManager.get().stop_owned(id(self))
+
+    def _play_sound_event(self, event: ModSoundEvent | str) -> None:
+        """Fast O(1)-guarded hook for built-in mod sound lifecycle events."""
+        mm: Optional[ModManager] = self.mod_manager
+        if mm is None or not mm.sounds:
+            return
+        key: str = str(event)
+        if key not in mm.sound_mappings and key not in mm.sounds:
+            return
+        self.play_sound(key)
 
     def position(self) -> Pos2D:
         """
@@ -422,6 +478,7 @@ class BaseEntity(
         self._suppressed_default_collisions.clear()
 
         self.is_dragged = False
+        self.stop_sounds()
         self._hide_hover_tooltip()
         self._destroy_components()
         self._cleanup_visuals()

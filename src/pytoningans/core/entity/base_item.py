@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING, Optional, cast
 from PySide6.QtCore import Qt
 
 from ..api import BaseItemBehavior
+from ..audio import ModSoundEvent
 from ..constants import EntityType, ItemState
 from ..entity import BaseEntity
 
@@ -128,6 +129,7 @@ class BaseItem(BaseEntity):
         self._last_holder = None
         self._pickup_cooldown = 0
         entity.held_item = self
+        self._play_sound_event(ModSoundEvent.PICKUP)
 
         # Disable physics simulation while held
         self.locks.physics = False
@@ -190,6 +192,7 @@ class BaseItem(BaseEntity):
         self.holder = None
         self._last_holder = prev_holder
         self._pickup_cooldown = 600
+        self._play_sound_event(ModSoundEvent.DROP)
 
         if prev_holder.held_item is self:
             prev_holder.held_item = None
@@ -226,6 +229,7 @@ class BaseItem(BaseEntity):
                 handled = False
 
         if handled:
+            self._play_sound_event(ModSoundEvent.USE)
             if self.repeatable_use:
                 self._is_used = False
                 if self.is_static:

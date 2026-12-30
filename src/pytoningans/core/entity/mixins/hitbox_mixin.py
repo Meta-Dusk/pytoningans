@@ -345,21 +345,107 @@ class EntityHitboxMixin(BaseEntityMixin):
         """Override this method."""
         return False
 
+    def _compute_union_aabb_world(self) -> tuple[float, float, float, float]:
+        """Fast pure-float union AABB `(x0, y0, x1, y1)` for broad-phase culling."""
+        entity: BaseEntity = self._entity()
+        ox: float = entity.x()
+        oy: float = entity.y()
+        hb: QRect = get_effective_hitbox(entity)
+        min_x: float = ox + hb.x()
+        min_y: float = oy + hb.y()
+        max_x: float = min_x + hb.width()
+        max_y: float = min_y + hb.height()
+
+        atk: QRect = self.current_attack_hitbox
+        if atk.width() > 0 and atk.height() > 0:
+            ax0: float = ox + atk.x()
+            ay0: float = oy + atk.y()
+            ax1: float = ax0 + atk.width()
+            ay1: float = ay0 + atk.height()
+            if ax0 < min_x:
+                min_x = ax0
+            if ay0 < min_y:
+                min_y = ay0
+            if ax1 > max_x:
+                max_x = ax1
+            if ay1 > max_y:
+                max_y = ay1
+
+        for _, ex in self.current_extra_hitboxes:
+            if ex.width() > 0 and ex.height() > 0:
+                ex0: float = ox + ex.x()
+                ey0: float = oy + ex.y()
+                ex1: float = ex0 + ex.width()
+                ey1: float = ey0 + ex.height()
+                if ex0 < min_x:
+                    min_x = ex0
+                if ey0 < min_y:
+                    min_y = ey0
+                if ex1 > max_x:
+                    max_x = ex1
+                if ey1 > max_y:
+                    max_y = ey1
+
+        return (min_x, min_y, max_x, max_y)
+
+    @staticmethod
+    def _single_behavior_overrides_collision(behavior: BaseBehavior) -> bool:
+        b_dict = getattr(behavior, "__dict__", None)
+        if b_dict and "on_collision" in b_dict and callable(b_dict["on_collision"]):
+            return True
+        cls_method = type(behavior).on_collision
+        return cls_method not in (
+            None,
+            BaseEntityBehavior.on_collision,
+            BaseItemBehavior.on_collision,
+            BaseStructureBehavior.on_collision,
+        )
+
+    def _has_active_collision_handler(self) -> bool:
+        entity: BaseEntity = self._entity()
+        if (
+            type(entity)._handle_default_collision
+            is not EntityHitboxMixin._handle_default_collision
+        ):
+            return True
+        behavior: Optional[BaseBehavior] = entity.behavior
+        if behavior is None:
+            return False
+        children = getattr(behavior, "behaviors", None)
+        if isinstance(children, list):
+            return any(
+                self._single_behavior_overrides_collision(child) for child in children
+            )
+        return self._single_behavior_overrides_collision(behavior)
+
     def _check_collisions(self) -> None:
         self._suppressed_default_collisions.clear()
         if self.world is None or not self._can_collide():
             return
+        if not self._has_active_collision_handler():
+            return
         entity: BaseEntity = self._entity()
-        my_all_shapes: list[HitboxShape] = self._get_hitbox_shapes(None, world=True)
-        my_body_shapes: list[HitboxShape] = self.get_body_hitbox_shapes(world=True)
-        candidates: list[BaseEntity] = [
-            *self.world.active_entities,
-            *self.world.active_items,
-            *self.world.active_structures,
-        ]
+        candidates: list[BaseEntity] = (
+            self.world._frame_all_objects
+            if self.world._frame_all_objects is not None
+            else [
+                *self.world.active_entities,
+                *self.world.active_items,
+                *self.world.active_structures,
+            ]
+        )
+        my_x0, my_y0, my_x1, my_y1 = self._compute_union_aabb_world()
+        my_all_shapes: Optional[list[HitboxShape]] = None
+        my_body_shapes: Optional[list[HitboxShape]] = None
+
         for other in candidates:
             if not self._should_collide_with(other):
                 continue
+            ox0, oy0, ox1, oy1 = other._compute_union_aabb_world()
+            if my_x0 >= ox1 or my_x1 <= ox0 or my_y0 >= oy1 or my_y1 <= oy0:
+                continue
+            if my_all_shapes is None:
+                my_all_shapes = self._get_hitbox_shapes(None, world=True)
             other_all_shapes: list[HitboxShape] = other._get_hitbox_shapes(
                 None, world=True
             )
@@ -373,11 +459,13 @@ class EntityHitboxMixin(BaseEntityMixin):
                 continue
             if id(entity) in other._suppressed_default_collisions:
                 continue
+            if my_body_shapes is None:
+                my_body_shapes = self.get_body_hitbox_shapes(world=True)
             other_body_shapes: list[HitboxShape] = other.get_body_hitbox_shapes(
                 world=True
             )
             if (
-                hitbox_shapes_intersect(my_body_shapes, other_body_shapes)
-                and self._handle_default_collision(other)
+                hitbox_shapes_intersect(my_body_shapes, other_body_shapes) and
+                self._handle_default_collision(other)
             ):
                 break

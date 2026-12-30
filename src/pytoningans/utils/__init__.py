@@ -26,10 +26,17 @@ from .paths import (
     get_settings_path,
     get_collections_path,
     get_logs_directory,
+    get_offline_docs_directory,
+    get_screenshots_directory,
     get_thumbnail_cache_directory,
     get_updates_cache_directory,
     _DEFAULT_APP_VERSION,
     get_app_version,
+)
+
+from .screenshot import (
+    ScreenshotResult,
+    capture_window_screenshot,
 )
 
 from .workers import track_worker
@@ -77,10 +84,16 @@ __all__ = [
     "get_settings_path",
     "get_collections_path",
     "get_logs_directory",
+    "get_offline_docs_directory",
+    "get_screenshots_directory",
     "get_thumbnail_cache_directory",
     "get_updates_cache_directory",
     "_DEFAULT_APP_VERSION",
     "get_app_version",
+
+    # Screenshots
+    "ScreenshotResult",
+    "capture_window_screenshot",
 
     # Workers
     "track_worker",

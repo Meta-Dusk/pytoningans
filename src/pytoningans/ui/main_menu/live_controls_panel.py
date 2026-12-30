@@ -12,6 +12,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.audio import AudioManager
+from ...core.settings import SettingsManager
 from ..theme import UiIcon, apply_button_icon
 
 if TYPE_CHECKING:
@@ -171,6 +173,38 @@ class LiveControlsPanel(QWidget):
 
         layout.addWidget(self._create_separator())
 
+        # Audio Controls Section
+        audio_label = QLabel("Audio Controls:")
+        audio_label.setObjectName("SectionHeader")
+        layout.addWidget(audio_label)
+
+        audio_frame = QFrame()
+        audio_frame.setObjectName("ActionRow")
+        audio_layout = QHBoxLayout(audio_frame)
+        audio_layout.setContentsMargins(10, 5, 10, 5)
+        audio_layout.setSpacing(6)
+
+        self.audio_mute_btn = QPushButton("Mute")
+        self.audio_mute_btn.setObjectName("RowBtn")
+        self.audio_mute_btn.setToolTip("Mute or unmute all application audio")
+        self.audio_mute_btn.setProperty("_pyto_silent_click", True)
+        self.audio_mute_btn.clicked.connect(self._on_toggle_mute)
+        audio_layout.addWidget(self.audio_mute_btn)
+
+        self.stop_audio_btn = QPushButton("Stop All Sounds")
+        self.stop_audio_btn.setObjectName("RowBtn")
+        self.stop_audio_btn.setToolTip(
+            "Immediately stop all active sound effects, music loops, and previews"
+        )
+        apply_button_icon(self.stop_audio_btn, UiIcon.STOP, size=10)
+        self.stop_audio_btn.clicked.connect(AudioManager.get().stop_all)
+        audio_layout.addWidget(self.stop_audio_btn)
+        audio_layout.addStretch()
+
+        layout.addWidget(audio_frame)
+
+        layout.addWidget(self._create_separator())
+
         # Global Actions Section
         global_label = QLabel("Global Actions:")
         global_label.setObjectName("SectionHeader")
@@ -253,6 +287,25 @@ class LiveControlsPanel(QWidget):
             self.speed_combo.blockSignals(True)
             self.speed_combo.setCurrentIndex(best_idx)
             self.speed_combo.blockSignals(False)
+
+        cfg = SettingsManager.get().settings
+        audio_enabled: bool = bool(cfg.enable_audio)
+        audio_muted: bool = bool(cfg.audio_muted)
+        self.audio_mute_btn.setEnabled(audio_enabled)
+        self.stop_audio_btn.setEnabled(audio_enabled)
+        self.audio_mute_btn.setText("Unmute" if audio_muted else "Mute")
+        apply_button_icon(
+            self.audio_mute_btn,
+            UiIcon.VOLUME_OFF if (
+                audio_muted or not audio_enabled
+            ) else UiIcon.VOLUME_ON,
+            size=12,
+        )
+
+    def _on_toggle_mute(self) -> None:
+        sm = SettingsManager.get()
+        sm.update_settings(audio_muted=not sm.settings.audio_muted)
+        self.update_stats()
 
     def _on_toggle_pause(self) -> None:
         self.manager.toggle_pause()

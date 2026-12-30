@@ -3,13 +3,10 @@
 -- ==============================================================================
 -- Uncomment the four lines below if you want to completely wipe and rebuild
 -- the public schema when re-running this script during testing:
-drop schema if exists public cascade;
-
-create schema public;
-
-grant all on schema public to postgres;
-
-grant all on schema public to public;
+-- drop schema if exists public cascade;
+-- create schema public;
+-- grant all on schema public to postgres;
+-- grant all on schema public to public;
 
 -- ==============================================================================
 -- PyToNingans Community Mod Browser - Supabase Database Schema
@@ -198,15 +195,25 @@ create trigger set_profiles_updated_at
 before update on public.profiles for each row
 execute function public.handle_updated_at ();
 
-create or replace function public.is_admin_user () returns boolean language sql stable security definer
+create schema if not exists private;
+
+revoke all on schema private from public, anon;
+
+grant usage on schema private to authenticated;
+
+create or replace function private.is_admin_user () returns boolean language sql stable security definer
 set
   search_path = '' as $$
   select exists (
     select 1
     from public.admins
-    where user_id = auth.uid ()
+    where user_id = (select auth.uid ())
   );
 $$;
+
+revoke all on function private.is_admin_user () from public, anon;
+
+grant execute on function private.is_admin_user () to authenticated;
 
 create or replace function public.increment_mod_downloads (target_mod_id text) returns void language plpgsql security definer
 set
@@ -255,13 +262,10 @@ select
 drop policy if exists "Users can insert their own profile" on public.profiles;
 
 create policy "Users can insert their own profile" on public.profiles for insert
+to authenticated
 with
   check (
     (
-      select
-        auth.role ()
-    ) = 'authenticated'
-    and (
       select
         auth.uid ()
     ) = user_id
@@ -271,6 +275,7 @@ drop policy if exists "Users can update their own profile" on public.profiles;
 
 create policy "Users can update their own profile" on public.profiles
 for update
+to authenticated
   using (
     (
       select
@@ -287,7 +292,9 @@ with
 
 drop policy if exists "Users can delete their own profile" on public.profiles;
 
-create policy "Users can delete their own profile" on public.profiles for delete using (
+create policy "Users can delete their own profile" on public.profiles for delete
+to authenticated
+using (
   (
     select
       auth.uid ()
@@ -304,13 +311,10 @@ select
 drop policy if exists "Authenticated users can publish collections" on public.mod_collections;
 
 create policy "Authenticated users can publish collections" on public.mod_collections for insert
+to authenticated
 with
   check (
     (
-      select
-        auth.role ()
-    ) = 'authenticated'
-    and (
       select
         auth.uid ()
     ) = author_id
@@ -320,12 +324,13 @@ drop policy if exists "Creators and admins can update collections" on public.mod
 
 create policy "Creators and admins can update collections" on public.mod_collections
 for update
+to authenticated
   using (
     (
       select
         auth.uid ()
     ) = author_id
-    or public.is_admin_user ()
+    or (select private.is_admin_user ())
   )
 with
   check (
@@ -333,17 +338,19 @@ with
       select
         auth.uid ()
     ) = author_id
-    or public.is_admin_user ()
+    or (select private.is_admin_user ())
   );
 
 drop policy if exists "Creators and admins can delete collections" on public.mod_collections;
 
-create policy "Creators and admins can delete collections" on public.mod_collections for delete using (
+create policy "Creators and admins can delete collections" on public.mod_collections for delete
+to authenticated
+using (
   (
     select
       auth.uid ()
   ) = author_id
-  or public.is_admin_user ()
+  or (select private.is_admin_user ())
 );
 
 -- --- Creator Roles Policies ---
@@ -355,14 +362,16 @@ select
 
 -- --- Admins Table Policies ---
 drop policy if exists "Admins are viewable by authenticated users" on public.admins;
+drop policy if exists "Users can check their own admin status" on public.admins;
 
-create policy "Admins are viewable by authenticated users" on public.admins for
+create policy "Users can check their own admin status" on public.admins for
 select
+to authenticated
   using (
     (
       select
-        auth.role ()
-    ) = 'authenticated'
+        auth.uid ()
+    ) = user_id
   );
 
 -- Seed Core Developer Account
@@ -415,19 +424,16 @@ select
 drop policy if exists "Authenticated creators can publish mods" on public.mods;
 
 create policy "Authenticated creators can publish mods" on public.mods for insert
+to authenticated
 with
   check (
     (
-      select
-        auth.role ()
-    ) = 'authenticated'
-    and (
       select
         auth.uid ()
     ) = author_id
     and (
       verification_status = 'pending'
-      or public.is_admin_user ()
+      or (select private.is_admin_user ())
     )
   );
 
@@ -435,16 +441,17 @@ drop policy if exists "Creators and admins can update mods" on public.mods;
 
 create policy "Creators and admins can update mods" on public.mods
 for update
+to authenticated
   using (
     (
       select
         auth.uid ()
     ) = author_id
-    or public.is_admin_user ()
+    or (select private.is_admin_user ())
   )
 with
   check (
-    public.is_admin_user ()
+    (select private.is_admin_user ())
     or (
       (
         select
@@ -458,12 +465,14 @@ with
 
 drop policy if exists "Creators can delete their own mods" on public.mods;
 
-create policy "Creators can delete their own mods" on public.mods for delete using (
+create policy "Creators can delete their own mods" on public.mods for delete
+to authenticated
+using (
   (
     select
       auth.uid ()
   ) = author_id
-  or public.is_admin_user ()
+  or (select private.is_admin_user ())
 );
 
 -- --- Releases Policies ---
@@ -476,13 +485,10 @@ select
 drop policy if exists "Creators can add releases for their mods" on public.mod_releases;
 
 create policy "Creators can add releases for their mods" on public.mod_releases for insert
+to authenticated
 with
   check (
-    (
-      select
-        auth.role ()
-    ) = 'authenticated'
-    and exists (
+    exists (
       select
         1
       from
@@ -500,6 +506,7 @@ drop policy if exists "Creators and admins can update releases" on public.mod_re
 
 create policy "Creators and admins can update releases" on public.mod_releases
 for update
+to authenticated
   using (
     exists (
       select
@@ -513,7 +520,7 @@ for update
             auth.uid ()
         )
     )
-    or public.is_admin_user ()
+    or (select private.is_admin_user ())
   )
 with
   check (
@@ -529,12 +536,14 @@ with
             auth.uid ()
         )
     )
-    or public.is_admin_user ()
+    or (select private.is_admin_user ())
   );
 
 drop policy if exists "Creators can delete releases of their own mods" on public.mod_releases;
 
-create policy "Creators can delete releases of their own mods" on public.mod_releases for delete using (
+create policy "Creators can delete releases of their own mods" on public.mod_releases for delete
+to authenticated
+using (
   exists (
     select
       1
@@ -547,7 +556,7 @@ create policy "Creators can delete releases of their own mods" on public.mod_rel
           auth.uid ()
       )
   )
-  or public.is_admin_user ()
+  or (select private.is_admin_user ())
 );
 
 -- --- Ratings Policies ---
@@ -560,13 +569,10 @@ select
 drop policy if exists "Authenticated users can submit ratings" on public.mod_ratings;
 
 create policy "Authenticated users can submit ratings" on public.mod_ratings for insert
+to authenticated
 with
   check (
     (
-      select
-        auth.role ()
-    ) = 'authenticated'
-    and (
       select
         auth.uid ()
     ) = user_id
@@ -576,6 +582,7 @@ drop policy if exists "Authenticated users can update their ratings" on public.m
 
 create policy "Authenticated users can update their ratings" on public.mod_ratings
 for update
+to authenticated
   using (
     (
       select
@@ -592,7 +599,9 @@ with
 
 drop policy if exists "Authenticated users can delete their ratings" on public.mod_ratings;
 
-create policy "Authenticated users can delete their ratings" on public.mod_ratings for delete using (
+create policy "Authenticated users can delete their ratings" on public.mod_ratings for delete
+to authenticated
+using (
   (
     select
       auth.uid ()
@@ -679,10 +688,6 @@ grant usage,
 select
   on all sequences in schema public to anon,
   authenticated;
-
-grant
-execute on function public.is_admin_user () to anon,
-authenticated;
 
 grant
 execute on function public.increment_mod_downloads (text) to anon,

@@ -184,5 +184,5 @@ jobs:
             gh release upload $env:TAG @assets --clobber
           } else {
             $notesFile = Join-Path $env:RUNNER_TEMP "release_notes.md"
-            gh release create $env:TAG @assets --draft --title "PyToNingans $($env:TAG)" --notes-file $notesFile --target stable
+            gh release create $env:TAG @assets --draft --title "Release $($env:TAG)" --notes-file $notesFile --target stable
           }

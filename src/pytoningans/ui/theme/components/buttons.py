@@ -192,7 +192,13 @@ QPushButton#TitleBarBtn {{
 }}
 
 QPushButton#TitleBarBtn:hover {{ 
+    background-color: {p.btn_hover_bg};
     color: {p.titlebar_btn_hover_color}; 
+}}
+
+QPushButton#TitleBarBtn:pressed {{
+    background-color: {p.btn_pressed_bg};
+    color: {p.titlebar_btn_hover_color};
 }}
 
 QPushButton#TitleBarBtn:disabled {{
@@ -212,6 +218,11 @@ QPushButton#TitleBarCloseBtn {{
 QPushButton#TitleBarCloseBtn:hover {{ 
     background-color: #e81123; 
     color: white; 
+}}
+
+QPushButton#TitleBarCloseBtn:pressed {{
+    background-color: #c50f1f;
+    color: white;
 }}
 
 QPushButton#TitleBarCloseBtn:disabled {{

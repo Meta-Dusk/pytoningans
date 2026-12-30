@@ -46,6 +46,14 @@ def get_solid_colliders(entity: BaseEntity) -> list[tuple[BaseEntity, QRect]]:
     if entity.world is None:
         return []
 
+    frame_solids: Optional[list[tuple[BaseEntity, QRect]]] = (
+        entity.world._frame_solid_colliders
+    )
+    if frame_solids is not None:
+        if not frame_solids:
+            return []
+        return [(other, rect) for other, rect in frame_solids if other is not entity]
+
     colliders: list[tuple[BaseEntity, QRect]] = []
     candidates: list[BaseEntity] = [
         *entity.world.active_structures,

@@ -1,0 +1,214 @@
+"""Graphics, UI Animations, and Performance tab for SettingsDialog."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Optional
+
+from PySide6.QtWidgets import (
+    QCheckBox,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSpinBox,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ....core.settings import SettingsManager
+from ..benchmark_dialog import SystemBenchmarkDialog
+from ..helpers import create_separator
+from .base_tab import BaseSettingsTab
+
+if TYPE_CHECKING:
+    from ....core.settings import AppSettings
+
+
+class GraphicsTab(BaseSettingsTab):
+    """
+    Tab configuring visual effects, animations, spawn caps, preloading, and benchmarks.
+    """
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._setup_ui()
+
+    def _setup_ui(self) -> None:
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(12, 12, 12, 12)
+        layout.setSpacing(10)
+
+        info_label = QLabel(
+            "Customize visual layering, startup and UI animations, spawn limits, "
+            "and menu preloading for your system."
+        )
+        info_label.setObjectName("HelperText")
+        info_label.setWordWrap(True)
+        layout.addWidget(info_label)
+        layout.addWidget(create_separator())
+
+        # Visual & UI Effects
+        fx_header = QLabel("Visual and UI Effects:")
+        fx_header.setObjectName("SectionHeader")
+        layout.addWidget(fx_header)
+
+        self.particles_in_front_of_ui_cb = QCheckBox(
+            "Render Particles in Front of UI Elements"
+        )
+        self.particles_in_front_of_ui_cb.setToolTip(
+            "When enabled, particles render above speech bubbles, health bars, "
+            "and damage numbers.\nBy default, particles render behind UI elements."
+        )
+        self.particles_in_front_of_ui_cb.toggled.connect(self._on_control_changed)
+        layout.addWidget(self.particles_in_front_of_ui_cb)
+
+        self.startup_anim_cb = QCheckBox("Enable Startup Logo Animation")
+        self.startup_anim_cb.setToolTip(
+            "Displays a brief animated logo intro before the loading screen on launch. "
+            "Click anywhere during the intro to skip."
+        )
+        self.startup_anim_cb.toggled.connect(self._on_control_changed)
+        layout.addWidget(self.startup_anim_cb)
+
+        self.shutdown_anim_cb = QCheckBox("Enable Shutdown Logo Animation")
+        self.shutdown_anim_cb.setToolTip(
+            "Displays a brief farewell logo splash while the shutdown chime finishes "
+            "playing before exiting. Click anywhere during the outro to skip."
+        )
+        self.shutdown_anim_cb.toggled.connect(self._on_control_changed)
+        layout.addWidget(self.shutdown_anim_cb)
+
+        self.ui_animations_cb = QCheckBox(
+            "Enable UI Micro-Animations (button squish and dialog fades)"
+        )
+        self.ui_animations_cb.setToolTip(
+            "Adds subtle press/release squish feedback on buttons and smooth fade-in "
+            "transitions on dialogs. Disable on older devices to reduce UI overhead."
+        )
+        self.ui_animations_cb.toggled.connect(self._on_control_changed)
+        layout.addWidget(self.ui_animations_cb)
+
+        layout.addWidget(create_separator())
+
+        # Performance and Spawn Limits
+        limits_header = QLabel("Performance and Spawn Limits:")
+        limits_header.setObjectName("SectionHeader")
+        layout.addWidget(limits_header)
+
+        limits_note = QLabel(
+            "Limit how many objects of each type can exist at once. Set to 0 for unlimited."
+        )
+        limits_note.setObjectName("HelperText")
+        limits_note.setWordWrap(True)
+        layout.addWidget(limits_note)
+
+        def _make_limit_spin(tooltip: str) -> QSpinBox:
+            spin = QSpinBox()
+            spin.setRange(0, 999)
+            spin.setSpecialValueText("Unlimited")
+            spin.setSuffix(" max")
+            spin.setToolTip(tooltip)
+            spin.valueChanged.connect(self._on_control_changed)
+            return spin
+
+        ent_lim_row = QHBoxLayout()
+        ent_lim_lbl = QLabel("Max Living Entities:")
+        self.max_entities_spin = _make_limit_spin(
+            "Maximum active living entities allowed at once (0 = unlimited)."
+        )
+        ent_lim_row.addWidget(ent_lim_lbl)
+        ent_lim_row.addWidget(self.max_entities_spin, stretch=1)
+        layout.addLayout(ent_lim_row)
+
+        struct_lim_row = QHBoxLayout()
+        struct_lim_lbl = QLabel("Max Structures:")
+        self.max_structures_spin = _make_limit_spin(
+            "Maximum active structures allowed at once (0 = unlimited)."
+        )
+        struct_lim_row.addWidget(struct_lim_lbl)
+        struct_lim_row.addWidget(self.max_structures_spin, stretch=1)
+        layout.addLayout(struct_lim_row)
+
+        item_lim_row = QHBoxLayout()
+        item_lim_lbl = QLabel("Max Items:")
+        self.max_items_spin = _make_limit_spin(
+            "Maximum active items allowed at once (0 = unlimited)."
+        )
+        item_lim_row.addWidget(item_lim_lbl)
+        item_lim_row.addWidget(self.max_items_spin, stretch=1)
+        layout.addLayout(item_lim_row)
+
+        form_labels: tuple[QLabel, ...] = (ent_lim_lbl, struct_lim_lbl, item_lim_lbl)
+        max_lbl_w: int = max(lbl.sizeHint().width() for lbl in form_labels) + 12
+        for lbl in form_labels:
+            lbl.setFixedWidth(max_lbl_w)
+
+        self.preload_menus_cb = QCheckBox(
+            "Maximize Menu Performance (Preload heavy menus on startup)"
+        )
+        self.preload_menus_cb.setToolTip(
+            "Preloads Settings, Mod Settings, Mod Manager Hub, Mod Editor, Mod Browser, "
+            "and the Mod Selector during startup so menus open instantly. Uses slightly "
+            "more startup time and memory."
+        )
+        self.preload_menus_cb.toggled.connect(self._on_control_changed)
+        layout.addWidget(self.preload_menus_cb)
+
+        layout.addWidget(create_separator())
+
+        # System Benchmark
+        bench_header = QLabel("System Benchmark:")
+        bench_header.setObjectName("SectionHeader")
+        layout.addWidget(bench_header)
+
+        bench_note = QLabel(
+            "Run a quick, isolated simulation test to measure how smoothly your device "
+            "handles entities and get recommended spawn caps."
+        )
+        bench_note.setObjectName("HelperText")
+        bench_note.setWordWrap(True)
+        layout.addWidget(bench_note)
+
+        bench_row = QHBoxLayout()
+        self.run_benchmark_btn = QPushButton("Run System Benchmark...")
+        self.run_benchmark_btn.setToolTip(
+            "Opens the System Performance Benchmark dialog without affecting active entities."
+        )
+        self.run_benchmark_btn.clicked.connect(self._open_benchmark_dialog)
+        bench_row.addWidget(self.run_benchmark_btn)
+        bench_row.addStretch()
+        layout.addLayout(bench_row)
+
+        layout.addStretch()
+
+    def _on_control_changed(self, *_: Any) -> None:
+        self._notify_values_changed()
+
+    def _open_benchmark_dialog(self) -> None:
+        dlg = SystemBenchmarkDialog(self)
+        dlg.recommendations_applied.connect(
+            lambda: self.load_values(SettingsManager.get().settings)
+        )
+        dlg.exec()
+
+    def load_values(self, settings: AppSettings) -> None:
+        self._is_loading = True
+        self.particles_in_front_of_ui_cb.setChecked(settings.particles_in_front_of_ui)
+        self.startup_anim_cb.setChecked(settings.enable_startup_animation)
+        self.shutdown_anim_cb.setChecked(settings.enable_shutdown_animation)
+        self.ui_animations_cb.setChecked(settings.enable_ui_animations)
+        self.max_entities_spin.setValue(settings.max_entities)
+        self.max_structures_spin.setValue(settings.max_structures)
+        self.max_items_spin.setValue(settings.max_items)
+        self.preload_menus_cb.setChecked(settings.preload_menus_on_startup)
+        self._is_loading = False
+
+    def collect_values(self) -> dict[str, Any]:
+        return {
+            "particles_in_front_of_ui": self.particles_in_front_of_ui_cb.isChecked(),
+            "enable_startup_animation": self.startup_anim_cb.isChecked(),
+            "enable_shutdown_animation": self.shutdown_anim_cb.isChecked(),
+            "enable_ui_animations": self.ui_animations_cb.isChecked(),
+            "max_entities": self.max_entities_spin.value(),
+            "max_structures": self.max_structures_spin.value(),
+            "max_items": self.max_items_spin.value(),
+            "preload_menus_on_startup": self.preload_menus_cb.isChecked(),
+        }

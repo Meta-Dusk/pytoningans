@@ -265,6 +265,23 @@ class DeathAnimation(StrEnum):
     ROTATE_LEFT_OR_RIGHT = "rotate_left_or_right"
 
 
+@unique
+class ModSoundEvent(StrEnum):
+    """Standard mod lifecycle and interaction sound events mapped in `config.json`."""
+    SPAWN = "spawn"
+    CLICK = "click"
+    DRAG = "drag"
+    INTERACT = "interact"
+    ATTACK = "attack"
+    HURT = "hurt"
+    DEATH = "death"
+    REVIVE = "revive"
+    USE = "use"
+    PICKUP = "pickup"
+    DROP = "drop"
+    BOUNCE = "bounce"
+
+
 type StateName = Union[str, EntityState, StructureState, ItemState]
 type AnimationName = Union[str, StrEnum]
 type ModId = Union[str, StrEnum]

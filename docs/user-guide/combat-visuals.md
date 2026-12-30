@@ -37,5 +37,10 @@ health bar gauge.
 
 ## Configuring Feedback
 
-All visual combat features are customizable in **Settings** :material-arrow-right: **Combat & Visuals**.
-Adjustments apply instantly to all active entities without restarting the game.
+Combat feedback options (health bar mode, auto-hide delay, floating damage numbers, impact shake, and HP values)
+are customizable in **Settings** :material-arrow-right: **Combat**.
+
+Particle layering, startup and shutdown logo animations, UI micro-animations, per-type spawn limits, menu
+preloading, and the **System Performance Benchmark** are configured in **Settings** :material-arrow-right: **Graphics**.
+
+Adjustments apply instantly to all active entities without restarting the app.

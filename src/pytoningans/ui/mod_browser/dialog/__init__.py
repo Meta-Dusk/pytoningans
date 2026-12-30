@@ -51,6 +51,7 @@ class ModBrowserDialog(
         parent: Optional[QWidget] = None,
         *,
         main_menu: Optional[MainMenu] = None,
+        defer_initial_load: bool = False,
     ) -> None:
         super().__init__(parent)
         self.mod_manager = mod_manager
@@ -100,7 +101,8 @@ class ModBrowserDialog(
             state="Just Browsing",
             widget=self,
         )
-        QTimer.singleShot(0, self._on_initial_load)
+        if not defer_initial_load:
+            QTimer.singleShot(0, self._on_initial_load)
 
     def _on_initial_load(self) -> None:
         """Starts initial catalog sync and admin check after the window is shown."""

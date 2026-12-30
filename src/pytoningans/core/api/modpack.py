@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Callable, Optional
 from dataclasses import asdict, dataclass, field
 
 if TYPE_CHECKING:
+    from pathlib import Path
     from .behaviors import BaseBehavior
     from .protocol import IBaseEntity, IEntityManager
     from .tags import TagContext
@@ -52,6 +53,35 @@ class BaseModPack:
         self.pack_info: Optional[ModPackConfig] = pack_info
         self.shared_state: dict[str, Any] = {}
         self.entity_manager: Optional[IEntityManager] = None
+        self._pack_dir: Optional[Path] = None
+
+    def play_sound(
+        self,
+        sound_rel_path: str,
+        *,
+        volume: float = 1.0,
+        cooldown_ms: int = 45,
+        loop: bool = False,
+        allow_overlap: bool = True,
+        playback_rate: float = 1.0,
+    ) -> bool:
+        """Plays a pack-owned audio file relative to the modpack root directory."""
+        if self.entity_manager is None or self._pack_dir is None:
+            return False
+        return self.entity_manager.audio.play_mod_sound(
+            self._pack_dir,
+            sound_rel_path,
+            volume=volume,
+            cooldown_ms=cooldown_ms,
+            loop=loop,
+            allow_overlap=allow_overlap,
+            playback_rate=playback_rate,
+        )
+
+    def stop_sounds(self) -> None:
+        """Stops any active audio streams owned by this modpack."""
+        if self.entity_manager is not None:
+            self.entity_manager.audio.stop_owned(id(self))
 
     def on_pack_loaded(self) -> None:
         """Called when the modpack manifest and controller are loaded into memory."""

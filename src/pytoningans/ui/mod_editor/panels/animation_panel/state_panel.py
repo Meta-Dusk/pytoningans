@@ -208,8 +208,31 @@ class StateConfigPanel(QWidget):
         layout.addWidget(self.state_section)
 
         self.mapping_section = CollapsibleSection("State -> Animation Mapping")
-        self.mapping_form = QFormLayout()
-        self.mapping_section.content_layout.addLayout(self.mapping_form)
+
+        mapping_top_row = QHBoxLayout()
+        mapping_top_row.setSpacing(8)
+        self.mapping_summary_lbl = QLabel("0 / 0 states mapped")
+        self.mapping_summary_lbl.setObjectName("HelperText")
+        mapping_top_row.addWidget(self.mapping_summary_lbl)
+        mapping_top_row.addStretch()
+        show_lbl = QLabel("Show:")
+        show_lbl.setObjectName("HelperText")
+        mapping_top_row.addWidget(show_lbl)
+        self.mapping_filter_combo = QComboBox()
+        self.mapping_filter_combo.addItem("All States", userData="all")
+        self.mapping_filter_combo.addItem("Mapped Only", userData="mapped")
+        self.mapping_filter_combo.addItem("Unmapped Only", userData="unmapped")
+        mapping_top_row.addWidget(self.mapping_filter_combo)
+        self.mapping_section.content_layout.addLayout(mapping_top_row)
+
+        self.mapping_groups_layout = QVBoxLayout()
+        self.mapping_groups_layout.setContentsMargins(0, 4, 0, 0)
+        self.mapping_groups_layout.setSpacing(8)
+        self.mapping_section.content_layout.addLayout(self.mapping_groups_layout)
+
         layout.addWidget(self.mapping_section)
         self.state_mapping_combos: dict[str, QComboBox] = {}
+        self.state_mapping_preview_btns: dict[str, QPushButton] = {}
+        self.state_mapping_cells: dict[str, QWidget] = {}
+        self.state_mapping_groups: list[tuple[QGroupBox, list[str]]] = []
 

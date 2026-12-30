@@ -5,7 +5,7 @@ from ctypes import Array, wintypes
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, cast
 
-from PySide6.QtCore import QObject, QRect
+from PySide6.QtCore import QObject, QRect, QRunnable, Signal
 from PySide6.QtGui import QRegion
 
 from .settings import SettingsManager, WindowCollisionMode
@@ -151,12 +151,12 @@ def resolve_occluded_windows(
     return visible_windows
 
 
-def query_interactive_windows(
-    collision_mode: str = WindowCollisionMode.ACCURATE,
-) -> list[TrackedWindow]:
+def query_raw_interactive_windows() -> list[
+    tuple[int, str, QRect, bool, Optional[QRect]]
+]:
     """
-    Queries all visible, non-maximized, interactive application
-    windows in virtual screen coordinates, ignoring or clipping occluded regions.
+    Thread-safe Win32/DWM window enumeration returning raw window bounds
+    without invoking GUI `QRegion` occlusion math.
     """
     my_pid: int = os.getpid()
     raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]] = []
@@ -263,7 +263,56 @@ def query_interactive_windows(
             except Exception:
                 pass
 
-    return resolve_occluded_windows(raw_windows, collision_mode=collision_mode)
+    return raw_windows
+
+
+def query_interactive_windows(
+    collision_mode: str = WindowCollisionMode.ACCURATE,
+) -> list[TrackedWindow]:
+    """
+    Queries all visible, non-maximized, interactive application
+    windows in virtual screen coordinates, ignoring or clipping occluded regions.
+    """
+    return resolve_occluded_windows(
+        query_raw_interactive_windows(), collision_mode=collision_mode
+    )
+
+
+class WindowTrackWorkerSignals(QObject):
+    """Signals emitted by `WindowTrackWorker` upon completing Win32 polling."""
+
+    finished = Signal(list, list, str, bool, bool)
+
+
+class WindowTrackWorker(QRunnable):
+    """Background worker polling Win32 desktop windows and taskbars off the UI thread."""
+
+    def __init__(
+        self,
+        *,
+        collision_mode: str,
+        poll_windows: bool,
+        poll_taskbars: bool,
+    ) -> None:
+        super().__init__()
+        self.setAutoDelete(False)
+        self.signals = WindowTrackWorkerSignals()
+        self._collision_mode: str = collision_mode
+        self._poll_windows: bool = poll_windows
+        self._poll_taskbars: bool = poll_taskbars
+
+    def run(self) -> None:
+        raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]] = (
+            query_raw_interactive_windows() if self._poll_windows else []
+        )
+        taskbars: list[QRect] = query_taskbar_rects() if self._poll_taskbars else []
+        self.signals.finished.emit(
+            raw_windows,
+            taskbars,
+            self._collision_mode,
+            self._poll_windows,
+            self._poll_taskbars,
+        )
 
 
 def query_taskbar_rects() -> list[QRect]:
@@ -302,6 +351,22 @@ class WindowTracker(QObject):
         super().__init__()
         self.active_global_windows: list[TrackedWindow] = []
         self.active_global_taskbars: list[QRect] = []
+
+    def apply_taskbar_rects(self, rects: list[QRect]) -> list[QRect]:
+        """Applies taskbar bounds polled on a background worker."""
+        self.active_global_taskbars = rects
+        return self.active_global_taskbars
+
+    def apply_raw_windows(
+        self,
+        raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]],
+        collision_mode: str,
+    ) -> list[TrackedWindow]:
+        """Resolves occlusion on the UI thread from worker-polled raw window rects."""
+        self.active_global_windows = resolve_occluded_windows(
+            raw_windows, collision_mode=collision_mode
+        )
+        return self.active_global_windows
 
     def update_taskbars(self) -> list[QRect]:
         """Refreshes global taskbar window bounds."""

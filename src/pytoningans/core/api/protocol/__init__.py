@@ -25,6 +25,7 @@ from .particle import (
 )
 
 from .core import (
+    IAudioManager,
     IEntityManager,
     IWorld,
     IModInfo
@@ -47,6 +48,7 @@ __all__ = [
     "ParticlePresets",
     
     # Core
+    "IAudioManager",
     "IEntityManager",
     "IWorld",
     "IModInfo"

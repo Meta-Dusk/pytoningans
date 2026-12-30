@@ -47,11 +47,14 @@ class ModPickerPopup(QDialog):
         initial_category: str = "all",
         current_mod_id: Optional[str] = None,
         parent: Optional[QWidget] = None,
+        defer_initial_populate: bool = False,
     ) -> None:
         super().__init__(parent)
         self.mod_manager: ModManager = mod_manager
         self.selected_mod_id: Optional[str] = current_mod_id
         self.outdated_confirmed: bool = False
+        self._initial_category: str = initial_category
+        self._initial_mod_id: Optional[str] = current_mod_id
 
         self.setWindowTitle("Select Mod to Spawn")
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
@@ -59,17 +62,22 @@ class ModPickerPopup(QDialog):
         self.setMinimumSize(680, 400)
 
         self._setup_ui()
+        if not defer_initial_populate:
+            self.finish_initial_populate()
+
+        self.grip = CustomSizeGrip(self)
+        self.grip.setFixedSize(16, 16)
+
+    def finish_initial_populate(self) -> None:
+        """Populates the catalog table and updates the initial preview card."""
         self.catalog_table.populate(
             self.mod_manager.get_detailed_mod_list(),
             packs=self.mod_manager.get_available_packs(),
         )
-        self.catalog_table.set_type_filter(initial_category)
-        if current_mod_id is not None:
-            self.catalog_table.select_mod_id(current_mod_id)
+        self.catalog_table.set_type_filter(self._initial_category)
+        if self._initial_mod_id is not None:
+            self.catalog_table.select_mod_id(self._initial_mod_id)
         self._update_preview()
-
-        self.grip = CustomSizeGrip(self)
-        self.grip.setFixedSize(16, 16)
 
     def _setup_ui(self) -> None:
         root_layout = QVBoxLayout(self)

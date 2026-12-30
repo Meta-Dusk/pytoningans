@@ -1,185 +1,253 @@
-from typing import Any, Optional
-from PySide6.QtWidgets import (
-    QListWidgetItem, QVBoxLayout, QHBoxLayout, QPushButton, QListWidget, QInputDialog,
-    QTableWidget, QTableWidgetItem, QHeaderView, QAbstractItemView, QLineEdit
-)
-from PySide6.QtCore import Qt
+"""Mod Editor panel for Plain Dialogue, Death Dialogue, and Window Triggers."""
+from __future__ import annotations
 
-from ..controller import ModEditorController
-from ..components import CollapsibleSection, create_info_label
-from ..dialogs import TriggerDialog
+from typing import TYPE_CHECKING, Any, Optional
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QListWidget,
+    QListWidgetItem,
+    QPushButton,
+    QTableWidget,
+    QTableWidgetItem,
+    QVBoxLayout,
+)
+
+from ...theme import UiIcon, apply_button_icon
+from ..components import CollapsibleSection, create_info_widget
+from ..dialogs import DialogueLineDialog, TriggerDialog
 from .base_panel import BasePanel
 
+if TYPE_CHECKING:
+    from ..controller import ModEditorController
+
+
 class DialoguePanel(BasePanel):
+    """Panel managing plain, death, and window-triggered dialogue entries."""
+
     def __init__(self, controller: ModEditorController) -> None:
         super().__init__(controller)
         self._is_updating_ui: bool = False
-        
         self._build_ui()
         self._connect_signals()
+
+    def _make_action_row(
+        self,
+    ) -> tuple[QHBoxLayout, QPushButton, QPushButton, QPushButton]:
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        add_btn = QPushButton("Add")
+        apply_button_icon(add_btn, UiIcon.PLUS, size=12)
+        edit_btn = QPushButton("Edit")
+        apply_button_icon(edit_btn, UiIcon.EDIT, size=12)
+        del_btn = QPushButton("Remove")
+        apply_button_icon(del_btn, UiIcon.TRASH, size=12, color_token="danger_icon")
+        row.addWidget(add_btn)
+        row.addWidget(edit_btn)
+        row.addWidget(del_btn)
+        row.addStretch()
+        return row, add_btn, edit_btn, del_btn
 
     def _build_ui(self) -> None:
         """Constructs the UI specific to Dialogue, Speech, and Window Triggers."""
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        
+
         self.section = CollapsibleSection("Dialogue and Speech")
         sec_layout = QVBoxLayout()
-        
+
         # --- Plain Dialogue UI ---
+        self.plain_header_lbl = QLabel("Plain Dialogue (0):")
         sec_layout.addWidget(
-            create_info_label(
-                "Plain Dialogue:",
+            create_info_widget(
+                self.plain_header_lbl,
                 "Dialogues randomly spoken while wandering.\n"
-                "Tip: Wrap kaomoji or phrases in <g>...</g> (or <nobr>...</nobr>) "
-                "so they never wrap mid-group or get cut off during typing."
+                "Tip: Select text and press Ctrl+G to wrap kaomoji or phrases in <g>...</g>.",
             )
         )
-        
+
         self.plain_filter_input = QLineEdit()
         self.plain_filter_input.setPlaceholderText("Filter plain dialogue...")
         self.plain_filter_input.setClearButtonEnabled(True)
         sec_layout.addWidget(self.plain_filter_input)
-        
+
         self.plain_dialogue_list = QListWidget()
         self.plain_dialogue_list.setMinimumHeight(100)
         sec_layout.addWidget(self.plain_dialogue_list)
-        
-        plain_btns = QHBoxLayout()
-        self.add_plain_btn = QPushButton("(+) Add")
-        self.edit_plain_btn = QPushButton("(e) Edit")
-        self.del_plain_btn = QPushButton("(-) Remove")
-        plain_btns.addWidget(self.add_plain_btn)
-        plain_btns.addWidget(self.edit_plain_btn)
-        plain_btns.addWidget(self.del_plain_btn)
+
+        plain_btns, self.add_plain_btn, self.edit_plain_btn, self.del_plain_btn = (
+            self._make_action_row()
+        )
         sec_layout.addLayout(plain_btns)
-        
+
         # --- Death Dialogue UI ---
         sec_layout.addSpacing(12)
+        self.death_header_lbl = QLabel("Death Dialogue (0):")
         sec_layout.addWidget(
-            create_info_label(
-                "Death Dialogue:",
-                "Dialogues spoken when the entity dies or takes fatal damage."
+            create_info_widget(
+                self.death_header_lbl,
+                "Dialogues spoken when the entity dies or takes fatal damage.",
             )
         )
-        
+
         self.death_filter_input = QLineEdit()
         self.death_filter_input.setPlaceholderText("Filter death dialogue...")
         self.death_filter_input.setClearButtonEnabled(True)
         sec_layout.addWidget(self.death_filter_input)
-        
+
         self.death_dialogue_list = QListWidget()
         self.death_dialogue_list.setMinimumHeight(100)
         sec_layout.addWidget(self.death_dialogue_list)
-        
-        death_btns = QHBoxLayout()
-        self.add_death_btn = QPushButton("(+) Add")
-        self.edit_death_btn = QPushButton("(e) Edit")
-        self.del_death_btn = QPushButton("(-) Remove")
-        death_btns.addWidget(self.add_death_btn)
-        death_btns.addWidget(self.edit_death_btn)
-        death_btns.addWidget(self.del_death_btn)
+
+        death_btns, self.add_death_btn, self.edit_death_btn, self.del_death_btn = (
+            self._make_action_row()
+        )
         sec_layout.addLayout(death_btns)
-        
+
         # --- Window Triggers UI (Table Display) ---
         sec_layout.addSpacing(12)
+        self.trigger_header_lbl = QLabel("Window Triggers (0):")
         sec_layout.addWidget(
-            create_info_label(
-                "Window Triggers:",
-                "Dialogues triggered by matching active window titles."
+            create_info_widget(
+                self.trigger_header_lbl,
+                "Dialogues triggered locally by matching active window titles.",
             )
         )
-        
+
         self.trigger_filter_input = QLineEdit()
         self.trigger_filter_input.setPlaceholderText(
             "Filter window triggers by text, window match, chance, or duration..."
         )
         self.trigger_filter_input.setClearButtonEnabled(True)
         sec_layout.addWidget(self.trigger_filter_input)
-        
+
         self.window_triggers_table = QTableWidget()
         self.window_triggers_table.setColumnCount(4)
-        self.window_triggers_table.setHorizontalHeaderLabels([
-            "Spoken Text", "Window Matches", "Chance", "Duration"
-        ])
-        
+        self.window_triggers_table.setHorizontalHeaderLabels(
+            ["Spoken Text", "Window Matches", "Chance", "Duration"]
+        )
+
         header: QHeaderView = self.window_triggers_table.horizontalHeader()
         header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(1, QHeaderView.ResizeMode.Stretch)
         header.setSectionResizeMode(2, QHeaderView.ResizeMode.ResizeToContents)
         header.setSectionResizeMode(3, QHeaderView.ResizeMode.ResizeToContents)
-        
-        self.window_triggers_table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
-        self.window_triggers_table.setSelectionMode(QAbstractItemView.SelectionMode.SingleSelection)
-        self.window_triggers_table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+
+        self.window_triggers_table.setSelectionBehavior(
+            QAbstractItemView.SelectionBehavior.SelectRows
+        )
+        self.window_triggers_table.setSelectionMode(
+            QAbstractItemView.SelectionMode.SingleSelection
+        )
+        self.window_triggers_table.setEditTriggers(
+            QAbstractItemView.EditTrigger.NoEditTriggers
+        )
         self.window_triggers_table.setAlternatingRowColors(True)
         self.window_triggers_table.verticalHeader().setVisible(False)
         self.window_triggers_table.setShowGrid(True)
         self.window_triggers_table.setMinimumHeight(160)
         sec_layout.addWidget(self.window_triggers_table)
-        
-        trigger_btns = QHBoxLayout()
-        self.add_trigger_btn = QPushButton("(+) Add")
-        self.edit_trigger_btn = QPushButton("(e) Edit")
-        self.del_trigger_btn = QPushButton("(-) Remove")
-        trigger_btns.addWidget(self.add_trigger_btn)
-        trigger_btns.addWidget(self.edit_trigger_btn)
-        trigger_btns.addWidget(self.del_trigger_btn)
+
+        (
+            trigger_btns,
+            self.add_trigger_btn,
+            self.edit_trigger_btn,
+            self.del_trigger_btn,
+        ) = self._make_action_row()
         sec_layout.addLayout(trigger_btns)
-        
+
         self.section.content_layout.addLayout(sec_layout)
         layout.addWidget(self.section)
 
     def _connect_signals(self) -> None:
-        """Binds this panel's buttons and filter inputs to logic."""
-        # Plain dialogue buttons and filter
+        """Binds this panel's buttons, shortcuts, and filter inputs to logic."""
+        # Plain dialogue
         self.add_plain_btn.clicked.connect(self._on_add_plain_dialogue)
         self.edit_plain_btn.clicked.connect(self._on_edit_plain_dialogue)
         self.del_plain_btn.clicked.connect(self._on_remove_plain_dialogue)
+        self.plain_dialogue_list.itemDoubleClicked.connect(
+            lambda _item: self._on_edit_plain_dialogue()
+        )
         self.plain_filter_input.textChanged.connect(self._apply_plain_filter)
-        
-        # Death dialogue buttons and filter
+        QShortcut(
+            QKeySequence.StandardKey.Delete,
+            self.plain_dialogue_list,
+            self._on_remove_plain_dialogue,
+            context=Qt.ShortcutContext.WidgetShortcut,
+        )
+
+        # Death dialogue
         self.add_death_btn.clicked.connect(self._on_add_death_dialogue)
         self.edit_death_btn.clicked.connect(self._on_edit_death_dialogue)
         self.del_death_btn.clicked.connect(self._on_remove_death_dialogue)
+        self.death_dialogue_list.itemDoubleClicked.connect(
+            lambda _item: self._on_edit_death_dialogue()
+        )
         self.death_filter_input.textChanged.connect(self._apply_death_filter)
-        
-        # Window triggers table, buttons and filter
+        QShortcut(
+            QKeySequence.StandardKey.Delete,
+            self.death_dialogue_list,
+            self._on_remove_death_dialogue,
+            context=Qt.ShortcutContext.WidgetShortcut,
+        )
+
+        # Window triggers
         self.add_trigger_btn.clicked.connect(self._on_add_window_trigger)
         self.edit_trigger_btn.clicked.connect(self._on_edit_window_trigger)
         self.del_trigger_btn.clicked.connect(self._on_remove_window_trigger)
-        self.window_triggers_table.cellDoubleClicked.connect(lambda row, col: self._on_edit_window_trigger())
+        self.window_triggers_table.cellDoubleClicked.connect(
+            lambda _row, _col: self._on_edit_window_trigger()
+        )
         self.trigger_filter_input.textChanged.connect(self._apply_trigger_filter)
+        QShortcut(
+            QKeySequence.StandardKey.Delete,
+            self.window_triggers_table,
+            self._on_remove_window_trigger,
+            context=Qt.ShortcutContext.WidgetShortcut,
+        )
+
+    def _refresh_counts(self) -> None:
+        self.plain_header_lbl.setText(
+            f"Plain Dialogue ({self.plain_dialogue_list.count()}):"
+        )
+        self.death_header_lbl.setText(
+            f"Death Dialogue ({self.death_dialogue_list.count()}):"
+        )
+        self.trigger_header_lbl.setText(
+            f"Window Triggers ({self.window_triggers_table.rowCount()}):"
+        )
 
     def load_data(self) -> None:
         """Called by the main window whenever a new mod is selected."""
         self._is_updating_ui = True
-        
-        # Clear filters on new mod load
+
         self.plain_filter_input.clear()
         self.death_filter_input.clear()
         self.trigger_filter_input.clear()
-        
-        # Populate Plain Dialogue
+
         self.plain_dialogue_list.clear()
         if self.controller.manager.plain_dialogue:
             self.plain_dialogue_list.addItems(self.controller.manager.plain_dialogue)
-            
-        # Populate Death Dialogue
+
         self.death_dialogue_list.clear()
         if self.controller.manager.death_dialogue:
             self.death_dialogue_list.addItems(self.controller.manager.death_dialogue)
-            
-        # Populate Window Triggers Table
+
         self.window_triggers_table.setRowCount(0)
         if self.controller.manager.window_triggers:
             for trigger in self.controller.manager.window_triggers:
                 self._add_trigger_row(trigger)
-                
+
+        self._refresh_counts()
         self._is_updating_ui = False
 
     def _add_trigger_row(self, trigger: dict[str, Any]) -> None:
-        """Inserts a structured row into the Window Triggers table."""
         row: int = self.window_triggers_table.rowCount()
         self.window_triggers_table.insertRow(row)
 
@@ -190,13 +258,13 @@ class DialoguePanel(BasePanel):
 
         item_text = QTableWidgetItem(text)
         item_text.setData(Qt.ItemDataRole.UserRole, trigger)
-        item_text.setToolTip(f"Spoken dialogue: \"{text}\"")
+        item_text.setToolTip(f'Spoken dialogue: "{text}"')
 
         match_str: str = ", ".join(matches)
         item_matches = QTableWidgetItem(match_str)
         item_matches.setToolTip(f"Matching window titles: {match_str}")
 
-        item_chance = QTableWidgetItem(f"{int(chance * 100)}%")
+        item_chance = QTableWidgetItem(f"{int(round(chance * 100))}%")
         item_chance.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
         item_chance.setToolTip(f"Trigger probability: {chance * 100:.1f}%")
 
@@ -228,133 +296,120 @@ class DialoguePanel(BasePanel):
             if not query:
                 self.window_triggers_table.setRowHidden(row, False)
                 continue
-            
-            cell_0: Optional[QTableWidgetItem] = self.window_triggers_table.item(row, 0)
-            cell_1: Optional[QTableWidgetItem] = self.window_triggers_table.item(row, 1)
-            cell_2: Optional[QTableWidgetItem] = self.window_triggers_table.item(row, 2)
-            cell_3: Optional[QTableWidgetItem] = self.window_triggers_table.item(row, 3)
 
-            combined: str = " ".join([
-                cell_0.text() if cell_0 is not None else "",
-                cell_1.text() if cell_1 is not None else "",
-                cell_2.text() if cell_2 is not None else "",
-                cell_3.text() if cell_3 is not None else ""
-            ]).lower()
-
+            cells = [self.window_triggers_table.item(row, col) for col in range(4)]
+            combined: str = " ".join(c.text() if c is not None else "" for c in cells).lower()
             self.window_triggers_table.setRowHidden(row, query not in combined)
 
     # --- Plain Dialogue Actions ---
     def _on_add_plain_dialogue(self) -> None:
-        """Opens a popup window to type a new plain dialogue line."""
-        text, ok = QInputDialog.getText(
-            self.plain_dialogue_list, 
-            "Add Plain Dialogue", 
-            "Enter the dialogue text:"
-        )
-        if ok and text.strip():
-            self.plain_dialogue_list.addItem(text.strip())
-            self._save_dialogue_state()
-            self._apply_plain_filter(self.plain_filter_input.text())
+        dlg = DialogueLineDialog("Add Plain Dialogue", parent=self)
+        if not dlg.exec(): return
+        text: str = dlg.get_text()
+        if not text: return
+        self.plain_dialogue_list.addItem(text)
+        self._save_dialogue_state()
+        self._apply_plain_filter(self.plain_filter_input.text())
+        self._refresh_counts()
 
     def _on_remove_plain_dialogue(self) -> None:
-        """Removes the currently selected plain dialogue line from the list."""
         current_row: int = self.plain_dialogue_list.currentRow()
-        if current_row >= 0:
-            self.plain_dialogue_list.takeItem(current_row)
-            self._save_dialogue_state()
+        if current_row < 0: return
+        self.plain_dialogue_list.takeItem(current_row)
+        self._save_dialogue_state()
+        self._refresh_counts()
 
     def _on_edit_plain_dialogue(self) -> None:
-        current_item: QListWidgetItem = self.plain_dialogue_list.currentItem()
-        if not current_item: return
-
-        text, ok = QInputDialog.getText(
-            self.plain_dialogue_list, 
-            "Edit Plain Dialogue", 
-            "Update the dialogue text:",
-            text=current_item.text()
+        current_item: Optional[QListWidgetItem] = self.plain_dialogue_list.currentItem()
+        if current_item is None:
+            return
+        dlg = DialogueLineDialog(
+            "Edit Plain Dialogue", initial_text=current_item.text(), parent=self
         )
-        if ok and text.strip():
-            current_item.setText(text.strip())
-            self._save_dialogue_state()
-            self._apply_plain_filter(self.plain_filter_input.text())
+        if not dlg.exec(): return
+        text: str = dlg.get_text()
+        if not text: return
+        current_item.setText(text)
+        self._save_dialogue_state()
+        self._apply_plain_filter(self.plain_filter_input.text())
 
     def _save_dialogue_state(self) -> None:
-        """Extracts all plain dialogue items and updates the engine manager."""
-        if self._is_updating_ui: return
-        new_dialogue: list[str] = [
-            self.plain_dialogue_list.item(i).text() for i in range(self.plain_dialogue_list.count())
+        if self._is_updating_ui:
+            return
+        self.controller.manager.plain_dialogue = [
+            self.plain_dialogue_list.item(i).text()
+            for i in range(self.plain_dialogue_list.count())
         ]
-        self.controller.manager.plain_dialogue = new_dialogue
 
     # --- Death Dialogue Actions ---
     def _on_add_death_dialogue(self) -> None:
-        """Opens a popup window to type a new death dialogue line."""
-        text, ok = QInputDialog.getText(
-            self.death_dialogue_list,
-            "Add Death Dialogue",
-            "Enter the death dialogue text:"
-        )
-        if ok and text.strip():
-            self.death_dialogue_list.addItem(text.strip())
-            self._save_death_dialogue_state()
-            self._apply_death_filter(self.death_filter_input.text())
+        dlg = DialogueLineDialog("Add Death Dialogue", parent=self)
+        if not dlg.exec(): return
+        text: str = dlg.get_text()
+        if not text: return
+        self.death_dialogue_list.addItem(text)
+        self._save_death_dialogue_state()
+        self._apply_death_filter(self.death_filter_input.text())
+        self._refresh_counts()
 
     def _on_remove_death_dialogue(self) -> None:
-        """Removes the currently selected death dialogue line from the list."""
         current_row: int = self.death_dialogue_list.currentRow()
-        if current_row >= 0:
-            self.death_dialogue_list.takeItem(current_row)
-            self._save_death_dialogue_state()
+        if current_row < 0: return
+        self.death_dialogue_list.takeItem(current_row)
+        self._save_death_dialogue_state()
+        self._refresh_counts()
 
     def _on_edit_death_dialogue(self) -> None:
-        current_item = self.death_dialogue_list.currentItem()
-        if not current_item: return
-
-        text, ok = QInputDialog.getText(
-            self.death_dialogue_list,
-            "Edit Death Dialogue",
-            "Update the death dialogue text:",
-            text=current_item.text()
+        current_item: Optional[QListWidgetItem] = self.death_dialogue_list.currentItem()
+        if current_item is None:
+            return
+        dlg = DialogueLineDialog(
+            "Edit Death Dialogue", initial_text=current_item.text(), parent=self
         )
-        if ok and text.strip():
-            current_item.setText(text.strip())
-            self._save_death_dialogue_state()
-            self._apply_death_filter(self.death_filter_input.text())
+        if not dlg.exec(): return
+        text: str = dlg.get_text()
+        if not text: return
+        current_item.setText(text)
+        self._save_death_dialogue_state()
+        self._apply_death_filter(self.death_filter_input.text())
 
     def _save_death_dialogue_state(self) -> None:
-        """Extracts all death dialogue items and updates the engine manager."""
-        if self._is_updating_ui: return
-        new_death_dialogue: list[str] = [
-            self.death_dialogue_list.item(i).text() for i in range(self.death_dialogue_list.count())
+        if self._is_updating_ui:
+            return
+        self.controller.manager.death_dialogue = [
+            self.death_dialogue_list.item(i).text()
+            for i in range(self.death_dialogue_list.count())
         ]
-        self.controller.manager.death_dialogue = new_death_dialogue
 
     # --- Window Triggers Actions ---
     def _on_add_window_trigger(self) -> None:
         dialog = TriggerDialog(self.window_triggers_table)
-        if dialog.exec():
-            data: dict[str, Any] = dialog.get_data()
-            if not data["text"] or not data["title_matches"]: return
-            
-            self._add_trigger_row(data)
-            new_row: int = self.window_triggers_table.rowCount() - 1
-            self.window_triggers_table.selectRow(new_row)
-            self._save_trigger_state()
-            self._apply_trigger_filter(self.trigger_filter_input.text())
+        if not dialog.exec(): return
+        data: dict[str, Any] = dialog.get_data()
+        if not data["text"] or not data["title_matches"]:
+            return
+        self._add_trigger_row(data)
+        new_row: int = self.window_triggers_table.rowCount() - 1
+        self.window_triggers_table.selectRow(new_row)
+        self._save_trigger_state()
+        self._apply_trigger_filter(self.trigger_filter_input.text())
+        self._refresh_counts()
 
     def _on_remove_window_trigger(self) -> None:
         current_row: int = self.window_triggers_table.currentRow()
-        if current_row >= 0:
-            self.window_triggers_table.removeRow(current_row)
-            self._save_trigger_state()
+        if current_row < 0: return
+        self.window_triggers_table.removeRow(current_row)
+        self._save_trigger_state()
+        self._refresh_counts()
 
     def _save_trigger_state(self) -> None:
-        """Extracts all trigger dictionaries from the table items and updates the engine manager."""
-        if self._is_updating_ui: return
+        if self._is_updating_ui:
+            return
         new_triggers: list[dict[str, Any]] = []
         for row in range(self.window_triggers_table.rowCount()):
             item_0: Optional[QTableWidgetItem] = self.window_triggers_table.item(row, 0)
-            if item_0 is None: continue
+            if item_0 is None:
+                continue
             data = item_0.data(Qt.ItemDataRole.UserRole)
             if data:
                 new_triggers.append(data)
@@ -362,46 +417,54 @@ class DialoguePanel(BasePanel):
 
     def _on_edit_window_trigger(self) -> None:
         current_row: int = self.window_triggers_table.currentRow()
-        if current_row < 0: return
-
-        item_0: Optional[QTableWidgetItem] = self.window_triggers_table.item(current_row, 0)
-        if item_0 is None: return
-
+        if current_row < 0:
+            return
+        item_0: Optional[QTableWidgetItem] = self.window_triggers_table.item(
+            current_row, 0
+        )
+        if item_0 is None:
+            return
         current_data: Optional[dict[str, Any]] = item_0.data(Qt.ItemDataRole.UserRole)
-        if not current_data: return
+        if not current_data:
+            return
 
         dialog = TriggerDialog(self.window_triggers_table)
         dialog.set_data(current_data)
-        
-        if dialog.exec():
-            new_data: dict[str, Any] = dialog.get_data()
-            if not new_data["text"] or not new_data["title_matches"]: return
-            
-            # Update data and cells for this row
-            text = new_data.get("text", "...")
-            matches = new_data.get("title_matches", [])
-            chance = float(new_data.get("chance", 1.0))
-            duration = int(new_data.get("duration", 4000))
+        if not dialog.exec(): return
+        new_data: dict[str, Any] = dialog.get_data()
+        if not new_data["text"] or not new_data["title_matches"]:
+            return
 
-            item_0.setText(text)
-            item_0.setData(Qt.ItemDataRole.UserRole, new_data)
-            item_0.setToolTip(f"Spoken dialogue: \"{text}\"")
+        text = new_data.get("text", "...")
+        matches = new_data.get("title_matches", [])
+        chance = float(new_data.get("chance", 1.0))
+        duration = int(new_data.get("duration", 4000))
 
-            item_1: Optional[QTableWidgetItem] = self.window_triggers_table.item(current_row, 1)
-            if item_1 is not None:
-                match_str = ", ".join(matches)
-                item_1.setText(match_str)
-                item_1.setToolTip(f"Matching window titles: {match_str}")
+        item_0.setText(text)
+        item_0.setData(Qt.ItemDataRole.UserRole, new_data)
+        item_0.setToolTip(f'Spoken dialogue: "{text}"')
 
-            item2: Optional[QTableWidgetItem] = self.window_triggers_table.item(current_row, 2)
-            if item2 is not None:
-                item2.setText(f"{int(chance * 100)}%")
-                item2.setToolTip(f"Trigger probability: {chance * 100:.1f}%")
+        item_1: Optional[QTableWidgetItem] = self.window_triggers_table.item(
+            current_row, 1
+        )
+        if item_1 is not None:
+            match_str = ", ".join(matches)
+            item_1.setText(match_str)
+            item_1.setToolTip(f"Matching window titles: {match_str}")
 
-            item3: Optional[QTableWidgetItem] = self.window_triggers_table.item(current_row, 3)
-            if item3 is not None:
-                item3.setText(f"{duration}ms")
-                item3.setToolTip(f"Display duration: {duration} ms")
+        item_2: Optional[QTableWidgetItem] = self.window_triggers_table.item(
+            current_row, 2
+        )
+        if item_2 is not None:
+            item_2.setText(f"{int(round(chance * 100))}%")
+            item_2.setToolTip(f"Trigger probability: {chance * 100:.1f}%")
 
-            self._save_trigger_state()
-            self._apply_trigger_filter(self.trigger_filter_input.text())
+        item_3: Optional[QTableWidgetItem] = self.window_triggers_table.item(
+            current_row, 3
+        )
+        if item_3 is not None:
+            item_3.setText(f"{duration}ms")
+            item_3.setToolTip(f"Display duration: {duration} ms")
+
+        self._save_trigger_state()
+        self._apply_trigger_filter(self.trigger_filter_input.text())

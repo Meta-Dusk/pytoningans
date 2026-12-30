@@ -6,7 +6,7 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import QUrl
+from PySide6.QtCore import QMetaObject, QObject, QUrl
 from PySide6.QtGui import QDesktopServices, QIcon
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
@@ -57,8 +57,10 @@ class ProfileTab(BaseSettingsTab):
         super().__init__(parent)
         self._alive: bool = True
         self._setup_ui()
-        self._auth_state_connection = AuthManager.get().auth_state_changed.connect(
-            self._on_auth_state_changed
+        self._auth_state_connection: Optional[QMetaObject.Connection] = (
+            AuthManager.get().auth_state_changed.connect(
+                self._on_auth_state_changed
+            )
         )
 
     def _on_auth_state_changed(self, _user: Optional[UserProfile]) -> None:
@@ -303,10 +305,10 @@ class ProfileTab(BaseSettingsTab):
 
     def cleanup(self) -> None:
         self._alive = False
-        try:
-            AuthManager.get().auth_state_changed.disconnect(self._auth_state_connection)
-        except (TypeError, RuntimeError):
-            pass
+        conn = self._auth_state_connection
+        if conn is not None:
+            self._auth_state_connection = None
+            QObject.disconnect(conn)
 
     def update_profile_status_ui(self) -> None:
         auth: AuthManager = AuthManager.get()

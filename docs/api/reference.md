@@ -8,9 +8,9 @@ docstrings, type annotations, and method signatures using `mkdocstrings`.
 The `api` package is strictly decoupled from engine internals and Qt dependencies so it works
 cleanly in any editor or IDE when you open `Documents/PyToNingans/mods` as a workspace:
 
-- `api.types`: Coordinates, primitives, geometry protocols, color/texture aliases, and state enums.
+- `api.types`: Coordinates, primitives, geometry protocols, color/texture aliases, and state/sound enums (including `ModSoundEvent`).
 - `api.components`: Entity and structure component base classes and protocols.
-- `api.protocol`: Structural subtyping interfaces for entities, structures, items, managers, worlds, and particles.
+- `api.protocol`: Structural subtyping interfaces for entities, structures, items, managers (including `IAudioManager`), worlds, and particles.
 - `api.behaviors`: Base hook classes (`BaseEntityBehavior`, `BaseStructureBehavior`, `BaseItemBehavior`) for `behavior.py`.
 - `api.modpack`: Shared modpack controller base class (`BaseModPack`) and context menu actions (`PackMenuAction`).
 - `api.tags`: `TagContext` dataclass for documenting custom modpack tags in the Mod Editor.

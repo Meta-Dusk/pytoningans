@@ -29,10 +29,12 @@ from ..title_bar import CustomTitleBar
 from ...utils import get_discord_icon
 from .helpers import wrap_tab_in_scroll
 from .tabs import (
+    AudioTab,
     BaseSettingsTab,
     CombatTab,
     DeveloperTab,
     DiscordTab,
+    GraphicsTab,
     ProfileTab,
     UpdatesTab,
 )
@@ -46,10 +48,12 @@ if TYPE_CHECKING:
 @unique
 class SettingsTab(IntEnum):
     CreatorProfile = 0
-    CombatAndVisuals = 1
-    DeveloperAndDebugging = 2
-    Discord = 3
-    Updates = 4
+    Combat = 1
+    Graphics = 2
+    Audio = 3
+    DeveloperAndDebugging = 4
+    Discord = 5
+    Updates = 6
 
 
 class SettingsDialog(QDialog):
@@ -57,6 +61,7 @@ class SettingsDialog(QDialog):
     Central settings dialog allowing users to customize:
     - Creator profile and cloud/OAuth accounts
     - Real-time combat visual feedback and indicators
+    - Optional audio engine, UI click sounds, mixer, and system chimes
     - Developer / debug mode and offline catalog fixtures
     - Optional Discord Rich Presence
     - Offline-first GitHub Releases update checks
@@ -66,14 +71,30 @@ class SettingsDialog(QDialog):
     open_console_requested = Signal()
     check_updates_requested = Signal()
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        defer_initial_load: bool = False,
+    ) -> None:
         super().__init__(parent)
         self.settings_manager: SettingsManager = SettingsManager.get()
         self._is_loading: bool = True
         self._force_close: bool = False
+        self._cleaned_up: bool = False
         self._tab_widgets: list[BaseSettingsTab] = []
         self._setup_ui()
+        if not defer_initial_load:
+            self._load_current_values()
+            self._apply_initial_size()
+            self._center_window()
+            self._is_loading = False
+
+    def finish_initial_load(self) -> None:
+        """Completes deferred value loading, storage refreshes, sizing, and centering."""
         self._load_current_values()
+        self.audio_tab.refresh_audio_cache_label()
+        self.developer_tab.refresh_storage_labels()
         self._apply_initial_size()
         self._center_window()
         self._is_loading = False
@@ -100,6 +121,8 @@ class SettingsDialog(QDialog):
 
         self.profile_tab = ProfileTab(self)
         self.combat_tab = CombatTab(self)
+        self.graphics_tab = GraphicsTab(self)
+        self.audio_tab = AudioTab(self)
         self.developer_tab = DeveloperTab(self)
         self.developer_tab.open_console_requested.connect(
             self.open_console_requested.emit
@@ -113,13 +136,17 @@ class SettingsDialog(QDialog):
         self._tab_widgets = [
             self.profile_tab,
             self.combat_tab,
+            self.graphics_tab,
+            self.audio_tab,
             self.developer_tab,
             self.discord_tab,
             self.updates_tab,
         ]
 
         self.tabs.addTab(wrap_tab_in_scroll(self.profile_tab), "Profile")
-        self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat and Visuals")
+        self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat")
+        self.tabs.addTab(wrap_tab_in_scroll(self.graphics_tab), "Graphics")
+        self.tabs.addTab(wrap_tab_in_scroll(self.audio_tab), "Audio")
         self.tabs.addTab(wrap_tab_in_scroll(self.developer_tab), "Developer")
         self.tabs.addTab(wrap_tab_in_scroll(self.discord_tab), get_discord_icon(), "Discord")
         self.tabs.addTab(wrap_tab_in_scroll(self.updates_tab), "Updates")
@@ -162,6 +189,7 @@ class SettingsDialog(QDialog):
         compact_tabs: tuple[BaseSettingsTab, ...] = (
             self.profile_tab,
             self.combat_tab,
+            self.graphics_tab,
             self.discord_tab,
             self.updates_tab,
         )
@@ -204,6 +232,7 @@ class SettingsDialog(QDialog):
     def prepare_for_show(self) -> None:
         """Reloads settings state before re-showing the cached dialog."""
         self._load_current_values()
+        self.audio_tab.refresh_audio_cache_label()
 
     def force_close(self) -> None:
         """Performs permanent shutdown and signal cleanup."""
@@ -216,8 +245,10 @@ class SettingsDialog(QDialog):
             self.hide()
             event.ignore()
             return
-        for tab in self._tab_widgets:
-            tab.cleanup()
+        if not self._cleaned_up:
+            self._cleaned_up = True
+            for tab in self._tab_widgets:
+                tab.cleanup()
         super().closeEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:

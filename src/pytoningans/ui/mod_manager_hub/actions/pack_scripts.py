@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtWidgets import QMessageBox
 
+from ....core.audio import AudioManager, SystemSound
 from ....core.mod_manager import (
     create_pack_script,
     get_pack_script_path,
@@ -33,6 +34,7 @@ def create_pack_controller(hub: ModManagerHub, pack_dir: Path, pack_name: str) -
         return
     refresh_hub_after_change(hub)
     _reload_editor_pack_controller(hub)
+    AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
     if result.script_path is None:
         return
     reply: QMessageBox.StandardButton = QMessageBox.question(
@@ -83,5 +85,6 @@ def remove_pack_controller(hub: ModManagerHub, pack_dir: Path, pack_name: str) -
     if not result.success:
         QMessageBox.warning(hub, "Modpack Controller", result.message)
         return
+    AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
     refresh_hub_after_change(hub)
     _reload_editor_pack_controller(hub)

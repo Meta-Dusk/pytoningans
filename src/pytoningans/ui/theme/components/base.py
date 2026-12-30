@@ -38,6 +38,23 @@ QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabl
     color: {p.btn_disabled_text};
 }}
 
+QLabel#LiveFrameReadout {{
+    background-color: {p.input_bg};
+    border: 1px solid {p.input_border};
+    border-radius: 4px;
+    padding: 4px 8px;
+    color: {p.text_base};
+    min-height: 20px;
+}}
+
+QTextBrowser#HelpDocBrowser {{
+    background-color: {p.table_bg};
+    color: {p.text_base};
+    border: 1px solid {p.table_border};
+    border-radius: 6px;
+    padding: 10px;
+}}
+
 QComboBox QAbstractItemView {{
     background-color: {p.menu_bg};
     color: {p.menu_item_text};

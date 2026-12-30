@@ -4,7 +4,7 @@ from __future__ import annotations
 import html
 from typing import TYPE_CHECKING, Callable, Optional, cast
 
-from PySide6.QtCore import QEvent, QStringListModel, QUrl, Qt
+from PySide6.QtCore import QEvent, QMetaObject, QObject, QStringListModel, QUrl, Qt
 from PySide6.QtGui import QDesktopServices, QTextCursor
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -168,7 +168,9 @@ class DeveloperConsoleDialog(QWidget):
         self._records: list[LogRecord] = []
         self._setup_ui()
         self._load_existing_logs()
-        self.log_manager.record_emitted.connect(self._on_record_emitted)
+        self._log_conn: Optional[QMetaObject.Connection] = (
+            self.log_manager.record_emitted.connect(self._on_record_emitted)
+        )
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
@@ -373,8 +375,8 @@ class DeveloperConsoleDialog(QWidget):
             self.hide()
             event.ignore()
             return
-        try:
-            self.log_manager.record_emitted.disconnect(self._on_record_emitted)
-        except (RuntimeError, TypeError):
-            pass
+        conn = self._log_conn
+        if conn is not None:
+            self._log_conn = None
+            QObject.disconnect(conn)
         super().closeEvent(event)
