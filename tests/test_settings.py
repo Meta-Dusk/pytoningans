@@ -24,8 +24,24 @@ def test_settings_update_persist_and_reset(isolated_settings: SettingsManager) -
 
     isolated_settings.reset_to_defaults()
     assert isolated_settings.settings.preload_menus_on_startup is False
+    assert isolated_settings.settings.enable_startup_animation is True
+    assert isolated_settings.settings.enable_ui_animations is True
     assert abs(isolated_settings.settings.audio_music_volume - 0.8) < 1e-6
     assert isolated_settings.settings.max_entities == 0
+
+
+def test_animation_settings_defaults_and_toggle(
+    isolated_settings: SettingsManager
+) -> None:
+    assert isolated_settings.settings.enable_startup_animation is True
+    assert isolated_settings.settings.enable_ui_animations is True
+    isolated_settings.update_settings(
+        enable_startup_animation=False,
+        enable_ui_animations=False,
+    )
+    reloaded = SettingsManager()
+    assert reloaded.settings.enable_startup_animation is False
+    assert reloaded.settings.enable_ui_animations is False
 
 
 def test_settings_clamps_invalid_ranges(isolated_settings: SettingsManager) -> None:

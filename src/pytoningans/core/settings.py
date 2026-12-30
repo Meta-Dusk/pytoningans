@@ -67,6 +67,8 @@ class AppSettings:
     max_structures: int = 0
     max_items: int = 0
     preload_menus_on_startup: bool = False
+    enable_startup_animation: bool = True
+    enable_ui_animations: bool = True
     enable_audio: bool = True
     audio_muted: bool = False
     enable_ui_sounds: bool = True
@@ -145,6 +147,12 @@ class SettingsManager(QObject):
                 max_items=self._clamp_entity_limit(data.get("max_items", 0)),
                 preload_menus_on_startup=bool(
                     data.get("preload_menus_on_startup", False)
+                ),
+                enable_startup_animation=bool(
+                    data.get("enable_startup_animation", True)
+                ),
+                enable_ui_animations=bool(
+                    data.get("enable_ui_animations", True)
                 ),
                 enable_audio=bool(data.get("enable_audio", True)),
                 audio_muted=bool(data.get("audio_muted", False)),
@@ -316,6 +324,8 @@ class SettingsManager(QObject):
         max_structures: Optional[int] = None,
         max_items: Optional[int] = None,
         preload_menus_on_startup: Optional[bool] = None,
+        enable_startup_animation: Optional[bool] = None,
+        enable_ui_animations: Optional[bool] = None,
         enable_audio: Optional[bool] = None,
         audio_muted: Optional[bool] = None,
         enable_ui_sounds: Optional[bool] = None,
@@ -505,6 +515,18 @@ class SettingsManager(QObject):
         ):
             self.settings.preload_menus_on_startup = preload_menus_on_startup
             changed = True
+        if (
+            enable_startup_animation is not None and
+            self.settings.enable_startup_animation != enable_startup_animation
+        ):
+            self.settings.enable_startup_animation = enable_startup_animation
+            changed = True
+        if (
+            enable_ui_animations is not None and
+            self.settings.enable_ui_animations != enable_ui_animations
+        ):
+            self.settings.enable_ui_animations = enable_ui_animations
+            changed = True
         if enable_audio is not None and self.settings.enable_audio != enable_audio:
             self.settings.enable_audio = enable_audio
             changed = True
@@ -512,8 +534,8 @@ class SettingsManager(QObject):
             self.settings.audio_muted = audio_muted
             changed = True
         if (
-            enable_ui_sounds is not None
-            and self.settings.enable_ui_sounds != enable_ui_sounds
+            enable_ui_sounds is not None and
+            self.settings.enable_ui_sounds != enable_ui_sounds
         ):
             self.settings.enable_ui_sounds = enable_ui_sounds
             changed = True

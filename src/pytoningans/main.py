@@ -16,6 +16,7 @@ from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.focus_nav import install_global_focus_nav_filter
+from pytoningans.ui.ui_animations import install_global_ui_motion_filter
 from pytoningans.ui.ui_sounds import install_global_ui_sound_filter
 from pytoningans.ui.loading_screen import StartupLoadingScreen
 from pytoningans.ui.main_menu import MainMenu
@@ -56,6 +57,7 @@ def main() -> None:
     install_global_tooltip_filter(app)
     install_global_focus_nav_filter(app)
     install_global_ui_sound_filter(app)
+    install_global_ui_motion_filter(app)
     
     app.installEventFilter(StrictClickWheelFilter(app))
     
@@ -106,7 +108,10 @@ def main() -> None:
         app.setFont(default_font)
     
     loading: StartupLoadingScreen = StartupLoadingScreen()
-    loading.show()
+    if settings_manager.settings.enable_startup_animation:
+        loading.play_intro()
+    else:
+        loading.show()
     try:
         # Initialize Mod Manager
         mods_dir: Path = get_mods_directory()

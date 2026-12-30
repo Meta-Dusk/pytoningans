@@ -16,9 +16,11 @@ from pytoningans.ui.mod_editor import ModEditorWindow
 from pytoningans.ui.mod_editor.panels.audio_preview_bar import AudioPreviewBar
 from pytoningans.ui.notifications.dialog import NotificationsDialog
 from pytoningans.ui.notifications.indicator import NotificationIndicatorWidget
-from pytoningans.ui.settings_dialog.dialog import SettingsDialog
+from pytoningans.ui.loading_screen import StartupLoadingScreen
+from pytoningans.ui.settings_dialog.dialog import SettingsDialog, SettingsTab
 from pytoningans.ui.theme import apply_theme
 from pytoningans.ui.title_bar import CustomTitleBar
+from pytoningans.ui.ui_animations import UiMotionFilter, mark_no_motion
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])
@@ -140,3 +142,46 @@ def test_mod_editor_preload_hide_and_unsaved_tracking(
         editor.deleteLater()
         qapp.processEvents()
         ModManager.clear_mod_cache("edit_mod")
+
+
+@pytest.mark.parametrize("theme", ["dark", "light"])
+def test_settings_dialog_splits_combat_and_graphics_tabs(
+    qapp: QApplication,
+    isolated_settings: SettingsManager,
+    theme: str,
+) -> None:
+    apply_theme(theme)
+    dlg = SettingsDialog(defer_initial_load=False)
+    try:
+        assert dlg.tabs.count() == 7
+        assert dlg.tabs.tabText(SettingsTab.Combat) == "Combat"
+        assert dlg.tabs.tabText(SettingsTab.Graphics) == "Graphics"
+        assert hasattr(dlg.graphics_tab, "run_benchmark_btn")
+        assert hasattr(dlg.graphics_tab, "startup_anim_cb")
+        assert hasattr(dlg.graphics_tab, "ui_animations_cb")
+    finally:
+        dlg.force_close()
+        dlg.deleteLater()
+        qapp.processEvents()
+
+
+def test_startup_intro_and_ui_motion_filter_safe_offscreen(
+    qapp: QApplication,
+    isolated_settings: SettingsManager,
+) -> None:
+    splash = StartupLoadingScreen()
+    try:
+        splash.play_intro(duration_ms=250)
+        splash.skip_intro()
+        assert splash._stack.currentWidget() is splash._loading_page
+    finally:
+        splash.finish()
+        splash.deleteLater()
+
+    motion = UiMotionFilter(qapp)
+    btn = QWidget()
+    mark_no_motion(btn)
+    assert btn.property("_pyto_no_motion") is True
+    assert motion is not None
+    btn.deleteLater()
+    qapp.processEvents()

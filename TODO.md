@@ -21,11 +21,8 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P4] Implement some sort of "benchmark" feature, for optionally testing the user's system for maximizing performance.
 - [P4] Make sure to bundle a modpack as sample content when installing offline. This could just easily be done by simply including specified GitHub repos to be downloaded (mods specifically) in the installer.
 - [P4] Make a website just for hosting the downloads (this will be the alternative for downloading the app, but its download link will just use GitHub as the download mirror). This website will contain a much more stylized approach on showcasing the app (for people who don't want to use GitHub).
-- [P4] Make a startup animation whenever the app launches: show the main logo first, then the loading screen.
-- [P4] Add some minor animations to UI elements, like squish or smth, to make them feel more modern?
 - [P6] Make a GitHub banner for the repo.
 - [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
 

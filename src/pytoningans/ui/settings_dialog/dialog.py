@@ -34,6 +34,7 @@ from .tabs import (
     CombatTab,
     DeveloperTab,
     DiscordTab,
+    GraphicsTab,
     ProfileTab,
     UpdatesTab,
 )
@@ -47,11 +48,12 @@ if TYPE_CHECKING:
 @unique
 class SettingsTab(IntEnum):
     CreatorProfile = 0
-    CombatAndVisuals = 1
-    Audio = 2
-    DeveloperAndDebugging = 3
-    Discord = 4
-    Updates = 5
+    Combat = 1
+    Graphics = 2
+    Audio = 3
+    DeveloperAndDebugging = 4
+    Discord = 5
+    Updates = 6
 
 
 class SettingsDialog(QDialog):
@@ -119,6 +121,7 @@ class SettingsDialog(QDialog):
 
         self.profile_tab = ProfileTab(self)
         self.combat_tab = CombatTab(self)
+        self.graphics_tab = GraphicsTab(self)
         self.audio_tab = AudioTab(self)
         self.developer_tab = DeveloperTab(self)
         self.developer_tab.open_console_requested.connect(
@@ -133,6 +136,7 @@ class SettingsDialog(QDialog):
         self._tab_widgets = [
             self.profile_tab,
             self.combat_tab,
+            self.graphics_tab,
             self.audio_tab,
             self.developer_tab,
             self.discord_tab,
@@ -140,7 +144,8 @@ class SettingsDialog(QDialog):
         ]
 
         self.tabs.addTab(wrap_tab_in_scroll(self.profile_tab), "Profile")
-        self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat and Visuals")
+        self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat")
+        self.tabs.addTab(wrap_tab_in_scroll(self.graphics_tab), "Graphics")
         self.tabs.addTab(wrap_tab_in_scroll(self.audio_tab), "Audio")
         self.tabs.addTab(wrap_tab_in_scroll(self.developer_tab), "Developer")
         self.tabs.addTab(wrap_tab_in_scroll(self.discord_tab), get_discord_icon(), "Discord")
@@ -184,6 +189,7 @@ class SettingsDialog(QDialog):
         compact_tabs: tuple[BaseSettingsTab, ...] = (
             self.profile_tab,
             self.combat_tab,
+            self.graphics_tab,
             self.discord_tab,
             self.updates_tab,
         )
