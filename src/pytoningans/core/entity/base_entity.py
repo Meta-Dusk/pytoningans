@@ -12,7 +12,7 @@ from ..api import (
     BaseStructureBehavior,
     Pos2D,
 )
-from ..audio import ModSoundEvent, play_mod_sound_event
+from ..audio import AudioManager, ModSoundEvent, play_mod_sound_event
 from ..constants import EntityState, EntityType, SystemLocks
 from ..entity import AnimationSystem, PhysicsSystem
 from ..entity.mixins import (
@@ -356,8 +356,11 @@ class BaseEntity(
         *,
         volume: float = 1.0,
         cooldown_ms: Optional[int] = None,
+        loop: Optional[bool] = None,
+        allow_overlap: Optional[bool] = None,
+        playback_rate: Optional[float] = None,
     ) -> bool:
-        """Plays a mapped mod sound event key or relative `.wav` inside this mod."""
+        """Plays a mapped mod sound event key or relative audio file inside this mod."""
         if self.mod_manager is None:
             return False
         return play_mod_sound_event(
@@ -367,7 +370,15 @@ class BaseEntity(
             sound_mappings=self.mod_manager.sound_mappings,
             volume=volume,
             cooldown_ms=cooldown_ms,
+            loop=loop,
+            allow_overlap=allow_overlap,
+            playback_rate=playback_rate,
+            owner_id=id(self),
         )
+
+    def stop_sounds(self) -> None:
+        """Stops any active looping or streamed audio owned by this entity."""
+        AudioManager.get().stop_owned(id(self))
 
     def _play_sound_event(self, event: ModSoundEvent | str) -> None:
         """Fast O(1)-guarded hook for built-in mod sound lifecycle events."""
@@ -467,6 +478,7 @@ class BaseEntity(
         self._suppressed_default_collisions.clear()
 
         self.is_dragged = False
+        self.stop_sounds()
         self._hide_hover_tooltip()
         self._destroy_components()
         self._cleanup_visuals()

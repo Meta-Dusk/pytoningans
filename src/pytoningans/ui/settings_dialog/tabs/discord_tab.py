@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
+from PySide6.QtCore import QMetaObject, QObject
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -31,8 +32,10 @@ class DiscordTab(BaseSettingsTab):
         super().__init__(parent)
         self._alive: bool = True
         self._setup_ui()
-        self._rpc_status_connection = DiscordRPCManager.get().status_changed.connect(
-            self._on_status_changed
+        self._rpc_status_connection: Optional[QMetaObject.Connection] = (
+            DiscordRPCManager.get().status_changed.connect(
+                self._on_status_changed
+            )
         )
 
     def _setup_ui(self) -> None:
@@ -112,10 +115,10 @@ class DiscordTab(BaseSettingsTab):
 
     def cleanup(self) -> None:
         self._alive = False
-        try:
-            DiscordRPCManager.get().status_changed.disconnect(self._rpc_status_connection)
-        except (TypeError, RuntimeError):
-            pass
+        conn = self._rpc_status_connection
+        if conn is not None:
+            self._rpc_status_connection = None
+            QObject.disconnect(conn)
 
     def _on_toggle_changed(self, checked: bool) -> None:
         self.discord_retry_btn.setEnabled(checked)

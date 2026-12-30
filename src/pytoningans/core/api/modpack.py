@@ -61,8 +61,11 @@ class BaseModPack:
         *,
         volume: float = 1.0,
         cooldown_ms: int = 45,
+        loop: bool = False,
+        allow_overlap: bool = True,
+        playback_rate: float = 1.0,
     ) -> bool:
-        """Plays a pack-owned `.wav` file relative to the modpack root directory."""
+        """Plays a pack-owned audio file relative to the modpack root directory."""
         if self.entity_manager is None or self._pack_dir is None:
             return False
         return self.entity_manager.audio.play_mod_sound(
@@ -70,7 +73,15 @@ class BaseModPack:
             sound_rel_path,
             volume=volume,
             cooldown_ms=cooldown_ms,
+            loop=loop,
+            allow_overlap=allow_overlap,
+            playback_rate=playback_rate,
         )
+
+    def stop_sounds(self) -> None:
+        """Stops any active audio streams owned by this modpack."""
+        if self.entity_manager is not None:
+            self.entity_manager.audio.stop_owned(id(self))
 
     def on_pack_loaded(self) -> None:
         """Called when the modpack manifest and controller are loaded into memory."""

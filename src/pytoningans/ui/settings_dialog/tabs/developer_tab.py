@@ -4,7 +4,7 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QTimer, QUrl, Signal
+from PySide6.QtCore import QMetaObject, QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
@@ -52,7 +52,11 @@ class DeveloperTab(BaseSettingsTab):
         self._alive: bool = True
         self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
-        SettingsManager.get().settings_changed.connect(self._on_external_settings_changed)
+        self._settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(
+                self._on_external_settings_changed
+            )
+        )
 
     def _mark_destroyed(self) -> None:
         self._alive = False
@@ -60,12 +64,10 @@ class DeveloperTab(BaseSettingsTab):
 
     def cleanup(self) -> None:
         self._alive = False
-        try:
-            SettingsManager.get().settings_changed.disconnect(
-                self._on_external_settings_changed
-            )
-        except (RuntimeError, TypeError):
-            pass
+        conn = self._settings_conn
+        if conn is not None:
+            self._settings_conn = None
+            QObject.disconnect(conn)
 
     def _on_external_settings_changed(self) -> None:
         if not self._alive or not isValid(self) or not isValid(self.show_fps_cb):

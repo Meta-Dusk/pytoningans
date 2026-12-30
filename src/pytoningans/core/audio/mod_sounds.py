@@ -6,9 +6,19 @@ from pathlib import Path
 from typing import Any, Optional
 
 from .manager import AudioManager
-from .models import AudioCategory, ModSoundBinding, ModSoundEvent
+from .models import (
+    SUPPORTED_AUDIO_EXTENSIONS,
+    AudioCategory,
+    ModSoundBinding,
+    ModSoundEvent,
+)
 
 _MAX_COOLDOWN_MS: int = 60_000
+_MIN_PLAYBACK_RATE: float = 0.25
+_MAX_PLAYBACK_RATE: float = 2.50
+_MAX_RATE_VARIANCE: float = 0.50
+_MIN_WEIGHT: float = 0.01
+_MAX_WEIGHT: float = 10_000.0
 
 
 def _clamp_volume(raw: Any, default: float = 1.0) -> float:
@@ -27,8 +37,53 @@ def _clamp_cooldown_ms(raw: Any, default: int = 45) -> int:
     return max(0, min(_MAX_COOLDOWN_MS, value))
 
 
-def _sanitize_rel_wav_path(raw: Any) -> Optional[str]:
-    """Validates a relative `.wav` path string, rejecting traversal and non-WAV files."""
+def _clamp_playback_rate(raw: Any, default: float = 1.0) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = default
+    return max(_MIN_PLAYBACK_RATE, min(_MAX_PLAYBACK_RATE, round(value, 2)))
+
+
+def _clamp_rate_variance(raw: Any, default: float = 0.0) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = default
+    return max(0.0, min(_MAX_RATE_VARIANCE, round(value, 2)))
+
+
+def _clamp_weight(raw: Any, default: float = 1.0) -> float:
+    try:
+        value = float(raw)
+    except (TypeError, ValueError):
+        value = default
+    return max(_MIN_WEIGHT, min(_MAX_WEIGHT, round(value, 2)))
+
+
+def _normalize_weights(
+    files: list[str] | tuple[str, ...], weights: list[float] | tuple[float, ...]
+) -> tuple[float, ...]:
+    if not files:
+        return ()
+    clamped: tuple[float, ...] = tuple(
+        _clamp_weight(weights[i] if i < len(weights) else 1.0)
+        for i in range(len(files))
+    )
+    if all(abs(w - 1.0) < 1e-6 for w in clamped):
+        return ()
+    return clamped
+
+
+def _has_supported_audio_ext(path_str: str) -> bool:
+    lower: str = path_str.lower()
+    return any(lower.endswith(ext) for ext in SUPPORTED_AUDIO_EXTENSIONS)
+
+
+def _sanitize_rel_audio_path(raw: Any) -> Optional[str]:
+    """
+    Validates a relative audio path string, rejecting traversal and unsupported types.
+    """
     if not isinstance(raw, str):
         return None
     cleaned: str = raw.strip().replace("\\", "/")
@@ -40,7 +95,7 @@ def _sanitize_rel_wav_path(raw: Any) -> Optional[str]:
     if not parts or any(p == ".." for p in parts):
         return None
     rel_posix: str = "/".join(parts)
-    if not rel_posix.lower().endswith(".wav"):
+    if not _has_supported_audio_ext(rel_posix):
         return None
     return rel_posix
 
@@ -67,38 +122,73 @@ def parse_mod_sounds(raw: Any) -> dict[str, ModSoundBinding]:
             continue
 
         files_list: list[str] = []
+        weights_list: list[float] = []
         volume: float = 1.0
         cooldown_ms: int = 45
+        loop: bool = False
+        allow_overlap: bool = True
+        playback_rate: float = 1.0
+        playback_rate_variance: float = 0.0
+
+        def _append_file(raw_item: Any, explicit_weight: Any = None) -> None:
+            if isinstance(raw_item, dict):
+                rel_p: Optional[str] = _sanitize_rel_audio_path(raw_item.get("file"))
+                w_val: float = _clamp_weight(raw_item.get("weight", 1.0))
+            else:
+                rel_p = _sanitize_rel_audio_path(raw_item)
+                w_val = _clamp_weight(explicit_weight, default=1.0)
+            if rel_p is not None and rel_p not in files_list:
+                files_list.append(rel_p)
+                weights_list.append(w_val)
 
         if isinstance(raw_val, str):
-            rel: Optional[str] = _sanitize_rel_wav_path(raw_val)
-            if rel is not None:
-                files_list.append(rel)
+            _append_file(raw_val)
         elif isinstance(raw_val, (list, tuple)):
             for item in raw_val:
-                rel = _sanitize_rel_wav_path(item)
-                if rel is not None and rel not in files_list:
-                    files_list.append(rel)
+                _append_file(item)
         elif isinstance(raw_val, dict):
             volume = _clamp_volume(raw_val.get("volume", 1.0), default=1.0)
             cooldown_ms = _clamp_cooldown_ms(raw_val.get("cooldown_ms", 45), default=45)
+            loop = bool(raw_val.get("loop", False))
+            allow_overlap = bool(raw_val.get("allow_overlap", True))
+            playback_rate = _clamp_playback_rate(
+                raw_val.get("playback_rate", 1.0), default=1.0
+            )
+            playback_rate_variance = _clamp_rate_variance(
+                raw_val.get("playback_rate_variance", 0.0), default=0.0
+            )
             raw_files: Any = raw_val.get("files")
             raw_single: Any = raw_val.get("file")
+            raw_weights: Any = raw_val.get("weights")
             if isinstance(raw_single, str):
-                rel = _sanitize_rel_wav_path(raw_single)
-                if rel is not None:
-                    files_list.append(rel)
+                _append_file(raw_single)
             if isinstance(raw_files, (list, tuple)):
                 for item in raw_files:
-                    rel = _sanitize_rel_wav_path(item)
-                    if rel is not None and rel not in files_list:
-                        files_list.append(rel)
+                    _append_file(item)
+            if isinstance(raw_weights, (list, tuple)):
+                for idx, rw in enumerate(raw_weights):
+                    if idx < len(weights_list):
+                        weights_list[idx] = _clamp_weight(rw)
+            elif isinstance(raw_weights, dict):
+                weight_by_rel: dict[str, float] = {}
+                for wk, wv in raw_weights.items():
+                    norm_wk: Optional[str] = _sanitize_rel_audio_path(wk)
+                    if norm_wk is not None:
+                        weight_by_rel[norm_wk] = _clamp_weight(wv)
+                for idx, rel_p in enumerate(files_list):
+                    if rel_p in weight_by_rel:
+                        weights_list[idx] = weight_by_rel[rel_p]
 
         if files_list:
             parsed[event_key] = ModSoundBinding(
                 files=tuple(files_list),
                 volume=volume,
                 cooldown_ms=cooldown_ms,
+                loop=loop,
+                allow_overlap=allow_overlap,
+                playback_rate=playback_rate,
+                playback_rate_variance=playback_rate_variance,
+                weights=_normalize_weights(files_list, weights_list),
             )
 
     return parsed
@@ -113,11 +203,18 @@ def serialize_mod_sounds(bindings: dict[str, ModSoundBinding]) -> dict[str, Any]
         binding: ModSoundBinding = bindings[event_key]
         if not binding.files:
             continue
-        result[event_key] = {
+        entry: dict[str, Any] = {
             "files": list(binding.files),
             "volume": binding.volume,
             "cooldown_ms": binding.cooldown_ms,
+            "loop": binding.loop,
+            "allow_overlap": binding.allow_overlap,
+            "playback_rate": binding.playback_rate,
+            "playback_rate_variance": binding.playback_rate_variance,
         }
+        if len(binding.files) > 1 or binding.weights:
+            entry["weights"] = list(binding.effective_weights())
+        result[event_key] = entry
     return result
 
 
@@ -157,10 +254,14 @@ def play_mod_sound_event(
     sound_mappings: Optional[dict[str, str]] = None,
     volume: float = 1.0,
     cooldown_ms: Optional[int] = None,
-    category: AudioCategory = AudioCategory.SFX,
+    category: Optional[AudioCategory] = None,
+    loop: Optional[bool] = None,
+    allow_overlap: Optional[bool] = None,
+    playback_rate: Optional[float] = None,
+    owner_id: Optional[int] = None,
 ) -> bool:
     """
-    Dispatches a mapped mod sound event, declared sound name, or relative `.wav` path.
+    Dispatches a mapped mod sound event, declared sound name, or relative audio path.
     Performs zero disk I/O when audio is disabled or the event is unmapped.
     """
     audio: AudioManager = AudioManager.get()
@@ -180,33 +281,65 @@ def play_mod_sound_event(
     if binding is None:
         binding = bindings.get(key)
     if binding is not None and binding.files:
-        chosen: str = (
-            binding.files[0]
-            if len(binding.files) == 1
-            else random.choice(binding.files)
-        )
+        chosen: Optional[str] = binding.pick_file()
+        if chosen is None:
+            return False
         eff_vol: float = binding.volume * _clamp_volume(volume, default=1.0)
         eff_cooldown: int = (
             binding.cooldown_ms
             if cooldown_ms is None
             else _clamp_cooldown_ms(cooldown_ms)
         )
+        eff_loop: bool = binding.loop if loop is None else bool(loop)
+        eff_overlap: bool = (
+            binding.allow_overlap if allow_overlap is None else bool(allow_overlap)
+        )
+        if playback_rate is not None:
+            eff_rate: float = _clamp_playback_rate(playback_rate)
+        elif binding.playback_rate_variance > 0.0:
+            jitter: float = random.uniform(
+                -binding.playback_rate_variance, binding.playback_rate_variance
+            )
+            eff_rate = _clamp_playback_rate(binding.playback_rate + jitter)
+        else:
+            eff_rate = _clamp_playback_rate(binding.playback_rate)
+        eff_category: AudioCategory = (
+            category
+            if category is not None
+            else (AudioCategory.MUSIC if eff_loop else AudioCategory.SFX)
+        )
         return audio.play_mod_sound(
             mod_dir,
             chosen,
-            category=category,
+            category=eff_category,
             volume=eff_vol,
             cooldown_ms=eff_cooldown,
+            loop=eff_loop,
+            allow_overlap=eff_overlap,
+            playback_rate=eff_rate,
+            owner_id=owner_id,
         )
 
-    if key.endswith(".wav"):
+    if _has_supported_audio_ext(key):
         eff_cooldown = 45 if cooldown_ms is None else _clamp_cooldown_ms(cooldown_ms)
+        eff_loop = bool(loop) if loop is not None else False
+        eff_overlap = True if allow_overlap is None else bool(allow_overlap)
+        eff_rate = _clamp_playback_rate(1.0 if playback_rate is None else playback_rate)
+        eff_category = (
+            category
+            if category is not None
+            else (AudioCategory.MUSIC if eff_loop else AudioCategory.SFX)
+        )
         return audio.play_mod_sound(
             mod_dir,
             cleaned,
-            category=category,
+            category=eff_category,
             volume=_clamp_volume(volume, default=1.0),
             cooldown_ms=eff_cooldown,
+            loop=eff_loop,
+            allow_overlap=eff_overlap,
+            playback_rate=eff_rate,
+            owner_id=owner_id,
         )
 
     return False

@@ -6,7 +6,7 @@ import weakref
 from PySide6.QtWidgets import (
     QWidget, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QStyle, QStyleOption, QToolTip
 )
-from PySide6.QtCore import Qt, QPoint, QEvent, QObject, QRect, QTimer
+from PySide6.QtCore import Qt, QPoint, QEvent, QMetaObject, QObject, QRect, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
 from PySide6.QtCore import QUrl
 from shiboken6 import isValid
@@ -79,8 +79,10 @@ class CustomTitleBar(QWidget):
         if bool(parent.windowFlags() & Qt.WindowType.FramelessWindowHint):
             self._border_overlay = _WindowBorderOverlay(parent)
         parent.installEventFilter(self)
-        SettingsManager.get().settings_changed.connect(
-            self._sync_screenshot_btn_visibility
+        self._settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(
+                self._sync_screenshot_btn_visibility
+            )
         )
         self.destroyed.connect(self._on_destroyed)
 
@@ -282,12 +284,10 @@ class CustomTitleBar(QWidget):
         )
 
     def _on_destroyed(self) -> None:
-        try:
-            SettingsManager.get().settings_changed.disconnect(
-                self._sync_screenshot_btn_visibility
-            )
-        except (RuntimeError, TypeError):
-            pass
+        conn = self._settings_conn
+        if conn is not None:
+            self._settings_conn = None
+            QObject.disconnect(conn)
 
     def _sync_screenshot_btn_visibility(self) -> None:
         if not isValid(self) or not isValid(self.screenshot_btn):

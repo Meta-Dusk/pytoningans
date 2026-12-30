@@ -5,7 +5,7 @@ from .constants import (
     EntityState, BehaviorType, AnimationMeta, AttackType, DeathAnimation, EntityType
 )
 
-CURRENT_CONFIG_VERSION = 13
+CURRENT_CONFIG_VERSION = 14
 
 
 def _default_app_version() -> str:

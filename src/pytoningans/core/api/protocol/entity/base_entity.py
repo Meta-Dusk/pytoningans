@@ -165,11 +165,18 @@ class IBaseEntity(IGraphicsItem, Protocol):
         *,
         volume: float = 1.0,
         cooldown_ms: Optional[int] = None,
+        loop: Optional[bool] = None,
+        allow_overlap: Optional[bool] = None,
+        playback_rate: Optional[float] = None,
     ) -> bool:
         """
-        Plays a mapped mod sound event key (e.g. `'hurt'`) or a relative `.wav`
-        file inside the mod folder (e.g. `'sounds/custom.wav'`).
+        Plays a mapped mod sound event key (e.g. `'hurt'`) or a relative audio
+        file inside the mod folder (e.g. `'sounds/custom.wav'`, `.ogg`, `.mp3`, `.flac`).
         """
+        ...
+
+    def stop_sounds(self) -> None:
+        """Stops any active looping or streamed sounds started by this entity."""
         ...
 
     def destroy(self) -> None:

@@ -1,10 +1,11 @@
 """Audio settings tab for SettingsDialog."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
     QCheckBox,
@@ -30,6 +31,16 @@ if TYPE_CHECKING:
     from ....core.settings import AppSettings
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _VolumeRowWidgets:
+    """Bundle of widgets comprising a labeled volume slider row."""
+
+    label: QLabel
+    slider: QSlider
+    value_label: QLabel
+    layout: QHBoxLayout
+
+
 class AudioTab(BaseSettingsTab):
     """
     Tab exposing optional audio engine, UI click sounds, mixer volumes, and previews.
@@ -41,8 +52,10 @@ class AudioTab(BaseSettingsTab):
         self._preview_buttons: list[QPushButton] = []
         self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
-        SettingsManager.get().settings_changed.connect(
-            self._on_external_settings_changed
+        self._settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(
+                self._on_external_settings_changed
+            )
         )
 
     def _mark_destroyed(self) -> None:
@@ -51,12 +64,10 @@ class AudioTab(BaseSettingsTab):
 
     def cleanup(self) -> None:
         self._alive = False
-        try:
-            SettingsManager.get().settings_changed.disconnect(
-                self._on_external_settings_changed
-            )
-        except (RuntimeError, TypeError):
-            pass
+        conn = self._settings_conn
+        if conn is not None:
+            self._settings_conn = None
+            QObject.disconnect(conn)
 
     def _on_external_settings_changed(self) -> None:
         if not self._alive or not isValid(self) or not isValid(self.audio_muted_cb):
@@ -123,9 +134,7 @@ class AudioTab(BaseSettingsTab):
         mixer_header.setObjectName("SectionHeader")
         layout.addWidget(mixer_header)
 
-        def _make_vol_row(
-            label_text: str,
-        ) -> tuple[QLabel, QSlider, QLabel, QHBoxLayout]:
+        def _make_vol_row(label_text: str) -> _VolumeRowWidgets:
             row = QHBoxLayout()
             row.setSpacing(8)
             lbl = QLabel(label_text)
@@ -141,17 +150,28 @@ class AudioTab(BaseSettingsTab):
             row.addWidget(lbl)
             row.addWidget(slider, stretch=1)
             row.addWidget(val_lbl)
-            return lbl, slider, val_lbl, row
+            return _VolumeRowWidgets(
+                label=lbl,
+                slider=slider,
+                value_label=val_lbl,
+                layout=row,
+            )
 
-        master_lbl, self.master_vol_slider, self.master_vol_val_lbl, master_row = (
-            _make_vol_row("Master Volume:")
-        )
-        ui_lbl, self.ui_vol_slider, self.ui_vol_val_lbl, ui_row = _make_vol_row(
-            "System and UI Volume:"
-        )
-        sfx_lbl, self.sfx_vol_slider, self.sfx_vol_val_lbl, sfx_row = _make_vol_row(
-            "Mod SFX Volume:"
-        )
+        master_row = _make_vol_row("Master Volume:")
+        self.master_vol_slider = master_row.slider
+        self.master_vol_val_lbl = master_row.value_label
+
+        ui_row = _make_vol_row("System and UI Volume:")
+        self.ui_vol_slider = ui_row.slider
+        self.ui_vol_val_lbl = ui_row.value_label
+
+        sfx_row = _make_vol_row("Mod SFX Volume:")
+        self.sfx_vol_slider = sfx_row.slider
+        self.sfx_vol_val_lbl = sfx_row.value_label
+
+        music_row = _make_vol_row("Music Volume:")
+        self.music_vol_slider = music_row.slider
+        self.music_vol_val_lbl = music_row.value_label
 
         voices_row = QHBoxLayout()
         voices_row.setSpacing(8)
@@ -168,16 +188,18 @@ class AudioTab(BaseSettingsTab):
         voices_row.addStretch()
 
         self._mixer_labels: tuple[QLabel, ...] = (
-            master_lbl,
-            ui_lbl,
-            sfx_lbl,
+            master_row.label,
+            ui_row.label,
+            sfx_row.label,
+            music_row.label,
             voices_lbl,
         )
         self._update_mixer_label_widths()
 
-        layout.addLayout(master_row)
-        layout.addLayout(ui_row)
-        layout.addLayout(sfx_row)
+        layout.addLayout(master_row.layout)
+        layout.addLayout(ui_row.layout)
+        layout.addLayout(sfx_row.layout)
+        layout.addLayout(music_row.layout)
         layout.addLayout(voices_row)
 
         layout.addWidget(create_separator())
@@ -187,7 +209,9 @@ class AudioTab(BaseSettingsTab):
         preview_header.setObjectName("SectionHeader")
         layout.addWidget(preview_header)
 
-        def _make_preview_btn(text: str, sound: SystemSound, tooltip: str) -> QPushButton:
+        def _make_preview_btn(
+            text: str, sound: SystemSound, tooltip: str
+        ) -> QPushButton:
             btn = QPushButton(text)
             btn.setToolTip(tooltip)
             mark_silent_click(btn)
@@ -251,6 +275,13 @@ class AudioTab(BaseSettingsTab):
 
         cache_btn_row = QHBoxLayout()
         cache_btn_row.setSpacing(8)
+        self.stop_all_audio_btn = QPushButton("Stop All Sounds")
+        self.stop_all_audio_btn.setToolTip(
+            "Immediately stops all active SFX voices, music loops, and previews."
+        )
+        self.stop_all_audio_btn.clicked.connect(AudioManager.get().stop_all)
+        cache_btn_row.addWidget(self.stop_all_audio_btn)
+
         self.clear_audio_cache_btn = QPushButton("Clear Audio Cache")
         self.clear_audio_cache_btn.setToolTip(
             "Stops playback and releases all cached QSoundEffect voices from memory."
@@ -280,6 +311,7 @@ class AudioTab(BaseSettingsTab):
         self.master_vol_slider.setValue(round(settings.audio_master_volume * 100))
         self.ui_vol_slider.setValue(round(settings.audio_ui_volume * 100))
         self.sfx_vol_slider.setValue(round(settings.audio_sfx_volume * 100))
+        self.music_vol_slider.setValue(round(settings.audio_music_volume * 100))
         self.max_voices_spin.setValue(settings.audio_max_voices)
         self._sync_audio_controls_enabled(settings.enable_audio)
         self._update_mixer_label_widths()
@@ -294,6 +326,7 @@ class AudioTab(BaseSettingsTab):
             "audio_master_volume": round(self.master_vol_slider.value() / 100.0, 2),
             "audio_ui_volume": round(self.ui_vol_slider.value() / 100.0, 2),
             "audio_sfx_volume": round(self.sfx_vol_slider.value() / 100.0, 2),
+            "audio_music_volume": round(self.music_vol_slider.value() / 100.0, 2),
             "audio_max_voices": self.max_voices_spin.value(),
         }
 
@@ -304,7 +337,9 @@ class AudioTab(BaseSettingsTab):
             self.master_vol_slider,
             self.ui_vol_slider,
             self.sfx_vol_slider,
+            self.music_vol_slider,
             self.max_voices_spin,
+            self.stop_all_audio_btn,
             *self._preview_buttons,
         ):
             widget.setEnabled(enabled)

@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Callable, Optional, TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from ...core.audio import AudioManager
 from ...core.logging import LogLevel, LogManager
 from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult, UpdateCheckStatus
@@ -29,7 +30,7 @@ from ..mod_editor.components import CustomSizeGrip
 from ..mod_manager_hub import ModManagerHub
 from ..mod_settings_dialog import ModSettingsDialog
 from ..notifications import NotificationIndicatorWidget, NotificationsDialog
-from ..settings_dialog import SettingsDialog
+from ..settings_dialog import SettingsDialog, SettingsTab
 from ..theme import (
     UiIcon,
     apply_button_icon,
@@ -57,6 +58,10 @@ if TYPE_CHECKING:
     from ...core.entity_manager import EntityManager
 
 
+type PreloadProgressCallback = Callable[[int, int, str], None]
+type _PreloadStep = tuple[str, Callable[[], None]]
+
+# TODO: Refactor the MainMenu to be more modular or have mixins!
 class MainMenu(QWidget):
     """Compact Control Panel with Spawn view, Live summary strip, and Menu dropdown."""
 
@@ -129,6 +134,10 @@ class MainMenu(QWidget):
         self.strip_mute_btn = QPushButton("", summary_frame)
         self.strip_mute_btn.setObjectName("RowBtn")
         self.strip_mute_btn.setFixedSize(26, 22)
+        self.strip_mute_btn.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.strip_mute_btn.customContextMenuRequested.connect(
+            self._show_mute_context_menu
+        )
         mark_silent_click(self.strip_mute_btn)
         self.strip_mute_btn.clicked.connect(self._on_strip_toggle_mute)
         summary_layout.addWidget(self.strip_mute_btn)
@@ -233,7 +242,9 @@ class MainMenu(QWidget):
         self.stats_timer.timeout.connect(self._refresh_live_summary)
         if self.isVisible():
             self.stats_timer.start(500)
-        SettingsManager.get().settings_changed.connect(self._sync_mute_button)
+        self._mute_settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_mute_button)
+        )
         self._sync_mute_button()
         self._refresh_live_summary()
         self._help_shortcut = QShortcut(
@@ -319,6 +330,36 @@ class MainMenu(QWidget):
         sm.update_settings(audio_muted=not sm.settings.audio_muted)
         self._sync_mute_button()
 
+    def _show_mute_context_menu(self, pos: object) -> None:
+        menu = QMenu(self)
+        cfg = SettingsManager.get().settings
+        muted: bool = bool(cfg.audio_muted)
+        mute_act = menu.addAction(
+            get_themed_icon(
+                UiIcon.VOLUME_ON if muted else UiIcon.VOLUME_OFF, size=15
+            ),
+            "Unmute All Audio" if muted else "Mute All Audio",
+        )
+        mute_act.setEnabled(bool(cfg.enable_audio))
+        mute_act.triggered.connect(self._on_strip_toggle_mute)
+
+        stop_act = menu.addAction(
+            get_themed_icon(UiIcon.STOP, size=14), "Stop All Sounds"
+        )
+        stop_act.setEnabled(bool(cfg.enable_audio))
+        stop_act.triggered.connect(AudioManager.get().stop_all)
+
+        menu.addSeparator()
+        audio_cfg_act = menu.addAction(
+            get_themed_icon(UiIcon.SETTINGS, size=15), "Audio Settings..."
+        )
+        audio_cfg_act.triggered.connect(
+            lambda: self.open_settings(tab=SettingsTab.Audio)
+        )
+        menu.exec(
+            self.strip_mute_btn.mapToGlobal(self.strip_mute_btn.rect().bottomLeft())
+        )
+
     def _sync_mute_button(self) -> None:
         if not isValid(self) or not isValid(self.strip_mute_btn):
             return
@@ -336,9 +377,13 @@ class MainMenu(QWidget):
                 "Audio engine disabled (enable in Settings -> Audio)"
             )
         elif muted:
-            self.strip_mute_btn.setToolTip("Unmute audio")
+            self.strip_mute_btn.setToolTip(
+                "Unmute audio (Right-click for audio actions)"
+            )
         else:
-            self.strip_mute_btn.setToolTip("Mute audio")
+            self.strip_mute_btn.setToolTip(
+                "Mute audio (Right-click for audio actions)"
+            )
 
     def _refresh_live_summary(self) -> None:
         self.live_controls_panel.update_stats()
@@ -407,7 +452,7 @@ class MainMenu(QWidget):
 
     def preload_heavy_menus(
         self,
-        on_progress: Optional[Callable[[int, int, str], None]] = None,
+        on_progress: Optional[PreloadProgressCallback] = None,
     ) -> None:
         """Preloads heavy child dialogs hidden during startup for instant menu opens."""
 
@@ -447,7 +492,7 @@ class MainMenu(QWidget):
             dlg._on_initial_load()
             self.browser_dialog = dlg
 
-        steps: tuple[tuple[str, Callable[[], None]], ...] = (
+        steps: tuple[_PreloadStep, ...] = (
             ("Application Settings", _preload_settings),
             ("Mod Settings", _preload_mod_settings),
             ("Mod Manager Hub", _preload_hub),
@@ -549,7 +594,7 @@ class MainMenu(QWidget):
     def _on_mod_settings_destroyed(self) -> None:
         self.mod_settings_dialog = None
 
-    def open_settings(self) -> None:
+    def open_settings(self, *, tab: Optional[SettingsTab] = None) -> None:
         if self.settings_dialog is None:
             def _init_settings(loader: StartupLoadingScreen) -> None:
                 dlg = SettingsDialog(self, defer_initial_load=True)
@@ -572,6 +617,8 @@ class MainMenu(QWidget):
                 _init_settings,
             )
             if self.settings_dialog is not None:
+                if tab is not None:
+                    self.settings_dialog.set_tab(tab)
                 self.settings_dialog.show()
                 self.settings_dialog.raise_()
                 self.settings_dialog.activateWindow()
@@ -579,8 +626,12 @@ class MainMenu(QWidget):
             self.settings_dialog.prepare_for_show()
             self.settings_dialog.audio_tab.refresh_audio_cache_label()
             self.settings_dialog.developer_tab.refresh_storage_labels()
+            if tab is not None:
+                self.settings_dialog.set_tab(tab)
             self.settings_dialog.show()
         else:
+            if tab is not None:
+                self.settings_dialog.set_tab(tab)
             self.settings_dialog.raise_()
             self.settings_dialog.activateWindow()
 
@@ -782,10 +833,10 @@ class MainMenu(QWidget):
         request_application_quit()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        try:
-            SettingsManager.get().settings_changed.disconnect(self._sync_mute_button)
-        except (RuntimeError, TypeError):
-            pass
+        conn = self._mute_settings_conn
+        if conn is not None:
+            self._mute_settings_conn = None
+            QObject.disconnect(conn)
         self.notification_indicator.cleanup()
         super().closeEvent(event)
 

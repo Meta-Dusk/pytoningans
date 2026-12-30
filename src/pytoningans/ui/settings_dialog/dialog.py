@@ -79,6 +79,7 @@ class SettingsDialog(QDialog):
         self.settings_manager: SettingsManager = SettingsManager.get()
         self._is_loading: bool = True
         self._force_close: bool = False
+        self._cleaned_up: bool = False
         self._tab_widgets: list[BaseSettingsTab] = []
         self._setup_ui()
         if not defer_initial_load:
@@ -238,8 +239,10 @@ class SettingsDialog(QDialog):
             self.hide()
             event.ignore()
             return
-        for tab in self._tab_widgets:
-            tab.cleanup()
+        if not self._cleaned_up:
+            self._cleaned_up = True
+            for tab in self._tab_widgets:
+                tab.cleanup()
         super().closeEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:

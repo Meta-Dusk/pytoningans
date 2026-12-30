@@ -22,8 +22,11 @@ class IAudioManager(Protocol):
         category: str = "sfx",
         volume: float = 1.0,
         cooldown_ms: int = 45,
+        loop: bool = False,
+        allow_overlap: bool = True,
+        playback_rate: float = 1.0,
     ) -> bool:
-        """Plays a local `.wav` sound effect if audio is enabled and available."""
+        """Plays a local audio file if audio is enabled and available."""
         ...
 
     def play_system(
@@ -44,10 +47,17 @@ class IAudioManager(Protocol):
         category: str = "sfx",
         volume: float = 1.0,
         cooldown_ms: int = 45,
+        loop: bool = False,
+        allow_overlap: bool = True,
+        playback_rate: float = 1.0,
     ) -> bool:
-        """Plays a mod-owned `.wav` file relative to `mod_dir` safely."""
+        """Plays a mod-owned audio file relative to `mod_dir` safely."""
+        ...
+
+    def stop_owned(self, owner_id: int) -> None:
+        """Stops any active audio streams owned by `owner_id`."""
         ...
 
     def stop_all(self) -> None:
-        """Stops all currently playing sound-effect voices."""
+        """Stops all currently playing sound-effect voices and streams."""
         ...

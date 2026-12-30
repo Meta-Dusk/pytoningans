@@ -1,26 +1,65 @@
 """Optional lazy-loaded QtMultimedia sound-effect manager with bounded LRU pooling."""
 from __future__ import annotations
 
-import os, time
+import ctypes, os, sys, time
 from collections import OrderedDict
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
-from PySide6.QtCore import QObject, QUrl
+from PySide6.QtCore import QMetaObject, QObject, QUrl
 from PySide6.QtWidgets import QApplication
 from shiboken6 import isValid
 
 from ...utils import get_asset_path
 from ..settings import SettingsManager
-from .models import AudioCacheStats, AudioCategory, SystemSound
+from .models import (
+    SUPPORTED_AUDIO_EXTENSIONS,
+    AudioCacheStats,
+    AudioCategory,
+    SystemSound,
+)
 
 if TYPE_CHECKING:
     from ..settings import AppSettings
 
 MAX_CACHED_SOUNDS: int = 32
 MAX_VOICES_PER_SOUND: int = 3
+MAX_MEDIA_PLAYERS: int = 8
 MAX_SOUND_FILE_BYTES: int = 10 * 1024 * 1024
+
+_ffmpeg_log_configured: bool = False
+
+
+def silence_ffmpeg_verbose_logs() -> None:
+    """Sets FFmpeg's `av_log` level to `AV_LOG_FATAL` (8) once per process to suppress stderr spam."""
+    global _ffmpeg_log_configured
+    if _ffmpeg_log_configured:
+        return
+    _ffmpeg_log_configured = True
+
+    search_roots: list[Path] = [Path(sys.executable).parent]
+    try:
+        import PySide6
+
+        search_roots.insert(0, Path(PySide6.__file__).parent)
+    except Exception:
+        pass
+
+    patterns: tuple[str, ...] = ("*avutil*.dll", "libavutil*.so*", "libavutil*.dylib")
+    for root in search_roots:
+        if not root.is_dir():
+            continue
+        for pat in patterns:
+            for candidate in root.glob(pat):
+                try:
+                    lib = ctypes.CDLL(str(candidate))
+                    lib.av_log_set_level.argtypes = [ctypes.c_int]
+                    lib.av_log_set_level.restype = None
+                    lib.av_log_set_level(8)  # AV_LOG_FATAL
+                    return
+                except (OSError, AttributeError, ValueError):
+                    continue
 
 
 @dataclass(slots=True)
@@ -30,6 +69,23 @@ class _CachedSoundEntry:
     voices: list[Any] = field(default_factory=list)
 
 
+type _MediaStreamKey = tuple[str, Optional[int], int]
+type StopListener = Callable[[], None]
+
+
+@dataclass(slots=True)
+class _MediaStreamEntry:
+    path_key: str
+    path: Path
+    file_bytes: int
+    player: Any
+    output: Any
+    category: AudioCategory | str
+    local_volume: float
+    owner_id: Optional[int]
+    loop: bool
+
+# TODO: Refactor AudioManager to either have mixins or be more modular!
 class AudioManager:
     """Lightweight optional WAV playback engine with zero overhead when disabled."""
 
@@ -42,17 +98,26 @@ class AudioManager:
         self._master_volume: float = 0.6
         self._sfx_volume: float = 1.0
         self._ui_volume: float = 1.0
+        self._music_volume: float = 0.8
         self._max_voices: int = 8
 
         self._backend_probed: bool = False
         self._backend_available: bool = False
         self._sound_effect_cls: Optional[type[Any]] = None
         self._media_devices_cls: Optional[type[Any]] = None
+        self._media_player_cls: Optional[type[Any]] = None
+        self._audio_output_cls: Optional[type[Any]] = None
         self._status_enum: Optional[Any] = None
         self._audio_host: Optional[QObject] = None
         self._media_devices: Optional[Any] = None
+        self._audio_outputs_conn: Optional[QMetaObject.Connection] = None
 
         self._cache: OrderedDict[str, _CachedSoundEntry] = OrderedDict()
+        self._media_streams: OrderedDict[_MediaStreamKey, _MediaStreamEntry] = (
+            OrderedDict()
+        )
+        self._stream_seq: int = 0
+        self._stop_listeners: list[StopListener] = []
         self._last_played: dict[str, float] = {}
         self.sync_with_settings()
 
@@ -73,6 +138,18 @@ class AudioManager:
         """True when UI click sounds can play right now."""
         return self._enabled and not self._muted and self._ui_sounds_enabled
 
+    def register_stop_listener(self, callback: StopListener) -> None:
+        """Registers a callback invoked whenever `stop_all()` is called."""
+        if callback not in self._stop_listeners:
+            self._stop_listeners.append(callback)
+
+    def unregister_stop_listener(self, callback: StopListener) -> None:
+        """Removes a previously registered `stop_all()` listener."""
+        try:
+            self._stop_listeners.remove(callback)
+        except ValueError:
+            pass
+
     def sync_with_settings(self, settings: Optional[AppSettings] = None) -> None:
         """Synchronizes runtime flags and mixer volumes from AppSettings."""
         cfg: AppSettings = (
@@ -85,12 +162,21 @@ class AudioManager:
         self._master_volume = max(0.0, min(1.0, float(cfg.audio_master_volume)))
         self._sfx_volume = max(0.0, min(1.0, float(cfg.audio_sfx_volume)))
         self._ui_volume = max(0.0, min(1.0, float(cfg.audio_ui_volume)))
+        self._music_volume = max(0.0, min(1.0, float(cfg.audio_music_volume)))
         self._max_voices = max(1, min(32, int(cfg.audio_max_voices)))
 
-        if not self._enabled and (was_enabled or self._cache):
+        if not self._enabled and (was_enabled or self._cache or self._media_streams):
             self.clear_cache()
         elif self._muted:
             self.stop_all()
+        else:
+            for stream in self._media_streams.values():
+                if not isValid(stream.output):
+                    continue
+                stream.output.setMuted(self._muted)
+                stream.output.setVolume(
+                    self._effective_volume(stream.category, stream.local_volume)
+                )
 
     def _on_audio_outputs_changed(self) -> None:
         """Resets cached voices when Windows audio output devices change."""
@@ -110,7 +196,13 @@ class AudioManager:
             return False
 
         try:
-            from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
+            silence_ffmpeg_verbose_logs()
+            from PySide6.QtMultimedia import (
+                QAudioOutput,
+                QMediaDevices,
+                QMediaPlayer,
+                QSoundEffect,
+            )
 
             if QMediaDevices.defaultAudioOutput().isNull():
                 self._backend_available = False
@@ -118,6 +210,8 @@ class AudioManager:
 
             self._sound_effect_cls = QSoundEffect
             self._media_devices_cls = QMediaDevices
+            self._media_player_cls = QMediaPlayer
+            self._audio_output_cls = QAudioOutput
             self._status_enum = QSoundEffect.Status
 
             app = QApplication.instance()
@@ -125,8 +219,10 @@ class AudioManager:
                 self._audio_host = QObject(app) if app is not None else QObject()
             if self._media_devices is None or not isValid(self._media_devices):
                 self._media_devices = QMediaDevices(self._audio_host)
-                self._media_devices.audioOutputsChanged.connect(
-                    self._on_audio_outputs_changed
+                self._audio_outputs_conn = (
+                    self._media_devices.audioOutputsChanged.connect(
+                        self._on_audio_outputs_changed
+                    )
                 )
 
             self._backend_available = True
@@ -137,9 +233,12 @@ class AudioManager:
 
     def _effective_volume(self, category: AudioCategory | str, volume: float) -> float:
         cat_str: str = str(category).strip().lower()
-        cat_vol: float = (
-            self._sfx_volume if cat_str == AudioCategory.SFX.value else self._ui_volume
-        )
+        if cat_str == AudioCategory.MUSIC.value:
+            cat_vol: float = self._music_volume
+        elif cat_str == AudioCategory.SFX.value:
+            cat_vol = self._sfx_volume
+        else:
+            cat_vol = self._ui_volume
         local_vol: float = max(0.0, min(1.0, float(volume)))
         return max(0.0, min(1.0, self._master_volume * cat_vol * local_vol))
 
@@ -286,24 +385,167 @@ class AudioManager:
         except (RuntimeError, OSError):
             return None
 
-    def _acquire_voice(self, key: str, path: Path, file_bytes: int) -> Optional[Any]:
+    @staticmethod
+    def _dispose_media_stream(entry: _MediaStreamEntry) -> None:
+        try:
+            if isValid(entry.player):
+                entry.player.stop()
+                entry.player.deleteLater()
+        except RuntimeError:
+            pass
+        try:
+            if isValid(entry.output):
+                entry.output.deleteLater()
+        except RuntimeError:
+            pass
+
+    def _is_stream_playing(self, entry: _MediaStreamEntry) -> bool:
+        if self._media_player_cls is None or not isValid(entry.player):
+            return False
+        try:
+            media_player_state = self._media_player_cls.PlaybackState.PlayingState
+            return (
+                entry.player.playbackState() == media_player_state
+            )
+        except RuntimeError:
+            return False
+
+    def _play_media_stream(
+        self,
+        key: str,
+        resolved: Path,
+        file_bytes: int,
+        *,
+        category: AudioCategory | str,
+        local_volume: float,
+        eff_vol: float,
+        loop: bool,
+        allow_overlap: bool,
+        playback_rate: float,
+        owner_id: Optional[int],
+    ) -> bool:
+        if self._media_player_cls is None or self._audio_output_cls is None:
+            return False
+
+        reuse_key: Optional[_MediaStreamKey] = None
+        if not allow_overlap or loop:
+            for skey, s_entry in self._media_streams.items():
+                if s_entry.path_key != key or s_entry.owner_id != owner_id:
+                    continue
+                reuse_key = skey
+                break
+        else:
+            for skey, s_entry in self._media_streams.items():
+                if s_entry.path_key != key or self._is_stream_playing(s_entry):
+                    continue
+                reuse_key = skey
+                break
+
+        entry: Optional[_MediaStreamEntry] = None
+        if reuse_key is not None:
+            self._media_streams.move_to_end(reuse_key)
+            entry = self._media_streams[reuse_key]
+            if not isValid(entry.player) or not isValid(entry.output):
+                self._dispose_media_stream(entry)
+                self._media_streams.pop(reuse_key, None)
+                entry = None
+
+        if entry is None:
+            while len(self._media_streams) >= MAX_MEDIA_PLAYERS:
+                evict_key: Optional[_MediaStreamKey] = None
+                for cand_key, cand_entry in self._media_streams.items():
+                    if not self._is_stream_playing(cand_entry):
+                        evict_key = cand_key
+                        break
+                if evict_key is None:
+                    evict_key = next(iter(self._media_streams.keys()))
+                old_entry = self._media_streams.pop(evict_key)
+                self._dispose_media_stream(old_entry)
+
+            parent: Optional[QObject] = (
+                self._audio_host
+                if self._audio_host is not None and isValid(self._audio_host)
+                else None
+            )
+            player = self._media_player_cls(parent)
+            output = self._audio_output_cls(parent)
+            if self._media_devices_cls is not None:
+                default_dev = self._media_devices_cls.defaultAudioOutput()
+                if not default_dev.isNull():
+                    output.setDevice(default_dev)
+            player.setAudioOutput(output)
+            player.setSource(QUrl.fromLocalFile(str(resolved)))
+            self._stream_seq += 1
+            new_key = (key, owner_id, self._stream_seq)
+            entry = _MediaStreamEntry(
+                path_key=key,
+                path=resolved,
+                file_bytes=file_bytes,
+                player=player,
+                output=output,
+                category=category,
+                local_volume=local_volume,
+                owner_id=owner_id,
+                loop=loop,
+            )
+            self._media_streams[new_key] = entry
+
+        try:
+            entry.category = category
+            entry.local_volume = local_volume
+            entry.loop = loop
+            entry.output.setMuted(False)
+            entry.output.setVolume(eff_vol)
+            loop_mode = (
+                self._media_player_cls.Loops.Infinite
+                if loop
+                else self._media_player_cls.Loops.Once
+            )
+            entry.player.setLoops(loop_mode)
+            entry.player.setPlaybackRate(playback_rate)
+            entry.player.stop()
+            entry.player.setPosition(0)
+            entry.player.play()
+            return True
+        except RuntimeError:
+            return False
+
+    def _acquire_voice(
+        self,
+        key: str,
+        path: Path,
+        file_bytes: int,
+        *,
+        allow_overlap: bool = True,
+    ) -> Optional[Any]:
         entry: Optional[_CachedSoundEntry] = self._cache.get(key)
         if entry is not None:
             self._cache.move_to_end(key)
             self._prune_bad_voices(entry)
-            for voice in entry.voices:
-                if self._is_status_loading(voice):
-                    continue
-                if not self._safe_is_playing(voice):
-                    return voice
-            if len(entry.voices) >= MAX_VOICES_PER_SOUND:
-                # Steal oldest non-loading voice so playback never permanently stalls
-                for idx, voice in enumerate(entry.voices):
+            if not allow_overlap:
+                for voice in entry.voices:
+                    if (
+                        not self._is_status_loading(voice) and
+                        self._safe_is_playing(voice)
+                    ):
+                        return voice
+                for voice in entry.voices:
                     if not self._is_status_loading(voice):
-                        stolen = entry.voices.pop(idx)
-                        entry.voices.append(stolen)
-                        return stolen
-                return None
+                        return voice
+            else:
+                for voice in entry.voices:
+                    if self._is_status_loading(voice):
+                        continue
+                    if not self._safe_is_playing(voice):
+                        return voice
+                if len(entry.voices) >= MAX_VOICES_PER_SOUND:
+                    # Steal oldest non-loading voice so playback never permanently stalls
+                    for idx, voice in enumerate(entry.voices):
+                        if not self._is_status_loading(voice):
+                            stolen = entry.voices.pop(idx)
+                            entry.voices.append(stolen)
+                            return stolen
+                    return None
         else:
             self._evict_lru_if_needed(keep_key=key)
             entry = _CachedSoundEntry(path=path, file_bytes=file_bytes)
@@ -326,8 +568,12 @@ class AudioManager:
         category: AudioCategory | str = AudioCategory.SFX,
         volume: float = 1.0,
         cooldown_ms: int = 45,
+        loop: bool = False,
+        allow_overlap: bool = True,
+        playback_rate: float = 1.0,
+        owner_id: Optional[int] = None,
     ) -> bool:
-        """Plays a validated local `.wav` sound effect if enabled and within limits."""
+        """Plays a validated local audio file if enabled and within limits."""
         if not self._enabled or self._muted:
             return False
 
@@ -336,7 +582,8 @@ class AudioManager:
             return False
 
         sound_path: Path = Path(path)
-        if sound_path.suffix.lower() != ".wav" or not sound_path.is_file():
+        suffix: str = sound_path.suffix.lower()
+        if suffix not in SUPPORTED_AUDIO_EXTENSIONS or not sound_path.is_file():
             return False
 
         try:
@@ -348,6 +595,7 @@ class AudioManager:
         if file_bytes <= 0 or file_bytes > MAX_SOUND_FILE_BYTES:
             return False
 
+        rate: float = max(0.25, min(2.5, float(playback_rate)))
         key: str = str(resolved).lower()
         now: float = time.monotonic()
         if cooldown_ms > 0:
@@ -358,7 +606,29 @@ class AudioManager:
         if not self._ensure_backend():
             return False
 
-        voice = self._acquire_voice(key, resolved, file_bytes)
+        use_media_stream: bool = (
+            suffix != ".wav" or loop or abs(rate - 1.0) >= 0.01
+        )
+        if use_media_stream:
+            ok: bool = self._play_media_stream(
+                key,
+                resolved,
+                file_bytes,
+                category=category,
+                local_volume=volume,
+                eff_vol=eff_vol,
+                loop=loop,
+                allow_overlap=allow_overlap,
+                playback_rate=rate,
+                owner_id=owner_id,
+            )
+            if ok:
+                self._last_played[key] = now
+            return ok
+
+        voice = self._acquire_voice(
+            key, resolved, file_bytes, allow_overlap=allow_overlap
+        )
         if voice is None:
             return False
 
@@ -424,8 +694,12 @@ class AudioManager:
         category: AudioCategory | str = AudioCategory.SFX,
         volume: float = 1.0,
         cooldown_ms: int = 45,
+        loop: bool = False,
+        allow_overlap: bool = True,
+        playback_rate: float = 1.0,
+        owner_id: Optional[int] = None,
     ) -> bool:
-        """Plays a mod-owned `.wav` sound after enforcing directory boundary safety."""
+        """Plays a mod-owned audio file after enforcing directory boundary safety."""
         rel: str = sound_rel_path.strip()
         if not rel:
             return False
@@ -441,10 +715,27 @@ class AudioManager:
             category=category,
             volume=volume,
             cooldown_ms=cooldown_ms,
+            loop=loop,
+            allow_overlap=allow_overlap,
+            playback_rate=playback_rate,
+            owner_id=owner_id,
         )
 
+    def stop_owned(self, owner_id: int) -> None:
+        """Stops and releases any active media streams owned by `owner_id`."""
+        to_remove = [
+            skey
+            for skey, entry in self._media_streams.items()
+            if entry.owner_id == owner_id
+        ]
+        for skey in to_remove:
+            entry = self._media_streams.pop(skey)
+            self._dispose_media_stream(entry)
+
     def stop_all(self) -> None:
-        """Immediately stops all active pooled sound-effect voices."""
+        """
+        Immediately stops all active SFX voices, media streams, and preview listeners.
+        """
         for entry in self._cache.values():
             for voice in entry.voices:
                 try:
@@ -452,20 +743,37 @@ class AudioManager:
                     voice.stop()
                 except RuntimeError:
                     continue
+        for stream in self._media_streams.values():
+            try:
+                if isValid(stream.player):
+                    stream.player.stop()
+            except RuntimeError:
+                continue
+        for cb in list(self._stop_listeners):
+            try:
+                cb()
+            except Exception:
+                continue
 
     def clear_cache(self) -> tuple[int, int]:
-        """Stops and releases all cached QSoundEffect voices. Returns `(sounds, bytes)`."""
-        cleared_sounds: int = len(self._cache)
-        freed_bytes: int = sum(entry.file_bytes for entry in self._cache.values())
+        """Stops and releases all cached audio voices and streams. Returns `(sounds, bytes)`."""
+        cleared_sounds: int = len(self._cache) + len(self._media_streams)
+        freed_bytes: int = (
+            sum(entry.file_bytes for entry in self._cache.values())
+            + sum(stream.file_bytes for stream in self._media_streams.values())
+        )
         for entry in self._cache.values():
             self._dispose_voices(entry.voices)
         self._cache.clear()
+        for stream in self._media_streams.values():
+            self._dispose_media_stream(stream)
+        self._media_streams.clear()
         self._last_played.clear()
         return cleared_sounds, freed_bytes
 
     def get_cache_stats(self) -> AudioCacheStats:
         """Returns current runtime cache occupancy and active voice telemetry."""
-        pooled_voices: int = 0
+        pooled_voices: int = len(self._media_streams)
         active_voices: int = 0
         estimated_bytes: int = 0
         for entry in self._cache.values():
@@ -474,10 +782,14 @@ class AudioManager:
             for voice in entry.voices:
                 if self._safe_is_playing(voice):
                     active_voices += 1
+        for stream in self._media_streams.values():
+            estimated_bytes += stream.file_bytes
+            if self._is_stream_playing(stream):
+                active_voices += 1
         return AudioCacheStats(
             enabled=self._enabled,
             backend_available=self._backend_available,
-            cached_sounds=len(self._cache),
+            cached_sounds=len(self._cache) + len(self._media_streams),
             pooled_voices=pooled_voices,
             active_voices=active_voices,
             estimated_bytes=estimated_bytes,
@@ -487,12 +799,10 @@ class AudioManager:
         """Cleanly stops playback and releases cached audio resources on app exit."""
         self.clear_cache()
         if self._media_devices is not None and isValid(self._media_devices):
-            try:
-                self._media_devices.audioOutputsChanged.disconnect(
-                    self._on_audio_outputs_changed
-                )
-            except (RuntimeError, TypeError):
-                pass
+            conn = self._audio_outputs_conn
+            if conn is not None:
+                self._audio_outputs_conn = None
+                QObject.disconnect(conn)
             self._media_devices.deleteLater()
         self._media_devices = None
         if self._audio_host is not None and isValid(self._audio_host):
@@ -500,6 +810,8 @@ class AudioManager:
         self._audio_host = None
         self._sound_effect_cls = None
         self._media_devices_cls = None
+        self._media_player_cls = None
+        self._audio_output_cls = None
         self._status_enum = None
         self._backend_probed = False
         self._backend_available = False

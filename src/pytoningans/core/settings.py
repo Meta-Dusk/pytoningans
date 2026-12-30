@@ -73,6 +73,7 @@ class AppSettings:
     audio_master_volume: float = 0.6
     audio_sfx_volume: float = 1.0
     audio_ui_volume: float = 1.0
+    audio_music_volume: float = 0.8
     audio_max_voices: int = 8
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
@@ -156,6 +157,9 @@ class SettingsManager(QObject):
                 ),
                 audio_ui_volume=self._clamp_volume(
                     data.get("audio_ui_volume", 1.0), default=1.0
+                ),
+                audio_music_volume=self._clamp_volume(
+                    data.get("audio_music_volume", 0.8), default=0.8
                 ),
                 audio_max_voices=self._clamp_audio_voices(
                     data.get("audio_max_voices", 8)
@@ -318,6 +322,7 @@ class SettingsManager(QObject):
         audio_master_volume: Optional[float] = None,
         audio_sfx_volume: Optional[float] = None,
         audio_ui_volume: Optional[float] = None,
+        audio_music_volume: Optional[float] = None,
         audio_max_voices: Optional[int] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
@@ -526,6 +531,11 @@ class SettingsManager(QObject):
             clamped_ui: float = self._clamp_volume(audio_ui_volume, default=1.0)
             if self.settings.audio_ui_volume != clamped_ui:
                 self.settings.audio_ui_volume = clamped_ui
+                changed = True
+        if audio_music_volume is not None:
+            clamped_music: float = self._clamp_volume(audio_music_volume, default=0.8)
+            if self.settings.audio_music_volume != clamped_music:
+                self.settings.audio_music_volume = clamped_music
                 changed = True
         if audio_max_voices is not None:
             clamped_voices: int = self._clamp_audio_voices(audio_max_voices)
