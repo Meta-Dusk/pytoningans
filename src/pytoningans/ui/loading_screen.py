@@ -4,8 +4,22 @@ from __future__ import annotations
 import os
 from typing import TYPE_CHECKING, Callable, Optional
 
-from PySide6.QtCore import QEasingCurve, QEventLoop, Qt, QVariantAnimation
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEventLoop,
+    QRectF,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+)
+from PySide6.QtGui import (
+    QColor,
+    QGuiApplication,
+    QLinearGradient,
+    QPainter,
+    QPainterPath,
+    QPen,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFrame,
@@ -19,13 +33,114 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from ..core.constants import APP_CONFIG
+from ..core.settings import SettingsManager
 from ..utils import get_app_version, get_main_icon
 from .theme import get_active_palette
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
-    from PySide6.QtGui import QKeyEvent, QMouseEvent, QScreen
+    from PySide6.QtGui import (
+        QHideEvent, QKeyEvent, QMouseEvent, QPaintEvent, QScreen, QShowEvent
+    )
     from .theme import ThemePalette
+
+
+class _ShimmerProgressBar(QProgressBar):
+    """Themed progress bar with a subtle sweeping shimmer highlight."""
+
+    def __init__(self, parent: Optional[QWidget] = None) -> None:
+        super().__init__(parent)
+        self._shimmer_pos: float = 0.0
+        self._shimmer_timer: QTimer = QTimer(self)
+        self._shimmer_timer.setInterval(33)
+        self._shimmer_timer.timeout.connect(self._tick_shimmer)
+
+    def advance_shimmer(self, step: float = 0.07) -> None:
+        """Advances the shimmer position and triggers a repaint."""
+        self._shimmer_pos = (self._shimmer_pos + step) % 1.0
+        self.update()
+
+    def _tick_shimmer(self) -> None:
+        if not self.isVisible():
+            self._shimmer_timer.stop()
+            return
+        self.advance_shimmer(0.035)
+
+    def _should_animate(self) -> bool:
+        return (
+            os.environ.get("QT_QPA_PLATFORM", "").strip().lower() != "offscreen"
+            and SettingsManager.get().settings.enable_ui_animations
+        )
+
+    def start_shimmer(self) -> None:
+        if self._should_animate() and not self._shimmer_timer.isActive():
+            self._shimmer_timer.start()
+
+    def stop_shimmer(self) -> None:
+        if self._shimmer_timer.isActive():
+            self._shimmer_timer.stop()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.start_shimmer()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self.stop_shimmer()
+        super().hideEvent(event)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        pal: ThemePalette = get_active_palette()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            radius: float = min(4.0, rect.height() / 2.0)
+
+            clip_path = QPainterPath()
+            clip_path.addRoundedRect(rect, radius, radius)
+
+            # Track background
+            painter.fillPath(clip_path, QColor(pal.input_bg))
+
+            # Active fill (determinate or bouncing marquee)
+            painter.setClipPath(clip_path)
+            accent = QColor(pal.accent)
+            if self.maximum() == 0:
+                seg_w: float = rect.width() * 0.32
+                travel: float = rect.width() + seg_w
+                seg_x: float = rect.left() - seg_w + (self._shimmer_pos * travel)
+                fill_rect = QRectF(seg_x, rect.top(), seg_w, rect.height())
+            else:
+                span: int = max(1, self.maximum() - self.minimum())
+                ratio: float = max(0.0, min(1.0, (self.value() - self.minimum()) / span))
+                fill_rect = QRectF(
+                    rect.left(), rect.top(), rect.width() * ratio, rect.height()
+                )
+
+            if fill_rect.width() > 0.5:
+                fill_path = QPainterPath()
+                fill_path.addRoundedRect(fill_rect, radius, radius)
+                painter.fillPath(fill_path, accent)
+
+                # Diagonal sweeping shimmer highlight across active fill
+                sweep_w: float = max(24.0, rect.width() * 0.28)
+                sweep_x: float = (
+                    rect.left() - sweep_w + self._shimmer_pos * (rect.width() + sweep_w)
+                )
+                grad = QLinearGradient(
+                    sweep_x, rect.top(), sweep_x + sweep_w, rect.bottom()
+                )
+                grad.setColorAt(0.0, QColor(255, 255, 255, 0))
+                grad.setColorAt(0.5, QColor(255, 255, 255, 95))
+                grad.setColorAt(1.0, QColor(255, 255, 255, 0))
+                painter.setClipPath(fill_path)
+                painter.fillRect(fill_rect, grad)
+
+            painter.setClipping(False)
+            painter.setPen(QPen(QColor(pal.table_border), 1.0))
+            painter.drawRoundedRect(rect, radius, radius)
+        finally:
+            painter.end()
 
 
 class StartupLoadingScreen(QWidget):
@@ -130,22 +245,11 @@ class StartupLoadingScreen(QWidget):
         bar_row = QHBoxLayout()
         bar_row.setSpacing(8)
 
-        self.progress_bar = QProgressBar()
+        self.progress_bar = _ShimmerProgressBar()
         self.progress_bar.setRange(0, 100)
         self.progress_bar.setValue(0)
         self.progress_bar.setTextVisible(False)
         self.progress_bar.setFixedHeight(8)
-        self.progress_bar.setStyleSheet(
-            f"QProgressBar {{"
-            f"  background-color: {pal.input_bg};"
-            f"  border: 1px solid {pal.table_border};"
-            f"  border-radius: 4px;"
-            f"}}"
-            f"QProgressBar::chunk {{"
-            f"  background-color: {pal.accent};"
-            f"  border-radius: 3px;"
-            f"}}"
-        )
         bar_row.addWidget(self.progress_bar, stretch=1)
 
         self.percent_label = QLabel("0%")
@@ -390,6 +494,7 @@ class StartupLoadingScreen(QWidget):
             self.percent_label.show()
         clamped: int = max(0, min(100, int(value)))
         self.progress_bar.setValue(clamped)
+        self.progress_bar.advance_shimmer(0.07)
         self.percent_label.setText(f"{clamped}%")
         self.status_label.setText(status)
         self.detail_label.setText(detail)
@@ -398,6 +503,7 @@ class StartupLoadingScreen(QWidget):
     def finish(self) -> None:
         """Closes and hides the splash screen cleanly."""
         self.skip_intro()
+        self.progress_bar.stop_shimmer()
         self.hide()
         self.close()
 

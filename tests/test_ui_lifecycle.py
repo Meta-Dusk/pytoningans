@@ -183,11 +183,18 @@ def test_startup_intro_and_ui_motion_filter_safe_offscreen(
         splash.play_intro(duration_ms=250)
         splash.skip_intro()
         assert splash._stack.currentWidget() is splash._loading_page
+        before = splash.progress_bar._shimmer_pos
+        splash.set_progress(45, "Loading...", "Shimmer check")
+        assert splash.progress_bar._shimmer_pos != before
+        splash.grab()  # determinate shimmer paintEvent
+        splash.set_indeterminate("Working...")
+        splash.grab()  # indeterminate marquee shimmer paintEvent
         splash.play_outro(duration_ms=250, on_finished=lambda: outro_calls.append(1))
         splash.skip_outro()
         assert outro_calls == [1]
     finally:
         splash.finish()
+        assert splash.progress_bar._shimmer_timer.isActive() is False
         splash.deleteLater()
 
     motion = UiMotionFilter(qapp)
