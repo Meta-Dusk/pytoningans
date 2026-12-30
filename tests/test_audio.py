@@ -4,16 +4,19 @@ from __future__ import annotations
 from typing import Any
 
 import random
+import wave
 
 from pytoningans.core.audio import (
     SUPPORTED_AUDIO_EXTENSIONS,
     AudioCategory,
     AudioManager,
     ModSoundBinding,
+    SystemSound,
     parse_mod_sounds,
     serialize_mod_sounds,
 )
 from pytoningans.core.settings import SettingsManager
+from pytoningans.utils import get_asset_path
 
 
 def test_supported_audio_extensions_and_music_category() -> None:
@@ -105,3 +108,28 @@ def test_audio_manager_sync_stop_listeners_and_shutdown(
     finally:
         mgr.unregister_stop_listener(_on_stop)
         mgr.sync_with_settings(isolated_settings.settings)
+
+
+def test_action_sound_assets_and_play_ui_action(
+    isolated_settings: SettingsManager,
+) -> None:
+    for sound in (
+        SystemSound.ACTION_CREATE,
+        SystemSound.ACTION_EDIT,
+        SystemSound.ACTION_DELETE,
+    ):
+        wav_path = get_asset_path(f"assets/audio/{sound.value}.wav")
+        assert wav_path.is_file()
+        with wave.open(str(wav_path), "rb") as wf:
+            assert wf.getnchannels() == 1
+            assert wf.getsampwidth() == 2
+            assert wf.getnframes() > 0
+
+    mgr = AudioManager.get()
+    isolated_settings.update_settings(enable_ui_sounds=False)
+    mgr.sync_with_settings(isolated_settings.settings)
+    assert mgr.play_ui_action(SystemSound.ACTION_CREATE) is False
+
+    isolated_settings.update_settings(enable_ui_sounds=True, audio_muted=True)
+    mgr.sync_with_settings(isolated_settings.settings)
+    assert mgr.play_ui_action(SystemSound.ACTION_DELETE) is False

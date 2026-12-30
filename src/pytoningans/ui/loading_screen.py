@@ -42,6 +42,9 @@ class StartupLoadingScreen(QWidget):
         self._intro_loop: Optional[QEventLoop] = None
         self._intro_anim: Optional[QVariantAnimation] = None
         self._intro_active: bool = False
+        self._outro_active: bool = False
+        self._outro_anim: Optional[QVariantAnimation] = None
+        self._outro_done_cb: Optional[Callable[[], None]] = None
         self.setWindowFlags(
             Qt.WindowType.FramelessWindowHint |
             Qt.WindowType.SplashScreen |
@@ -275,23 +278,101 @@ class StartupLoadingScreen(QWidget):
             self.setWindowOpacity(1.0)
             self._stack.setCurrentWidget(self._loading_page)
 
+    def _finish_outro(self) -> None:
+        cb: Optional[Callable[[], None]] = self._outro_done_cb
+        self._outro_done_cb = None
+        self._outro_active = False
+        self._outro_anim = None
+        if isValid(self):
+            self.hide()
+            self.close()
+        if cb is not None:
+            cb()
+
+    def play_outro(
+        self,
+        *,
+        duration_ms: int = 850,
+        on_finished: Optional[Callable[[], None]] = None,
+    ) -> None:
+        """Plays a non-blocking farewell logo fade-out, invoking `on_finished` once."""
+        self._outro_done_cb = on_finished
+        if os.environ.get("QT_QPA_PLATFORM", "").strip().lower() == "offscreen":
+            self._finish_outro()
+            return
+
+        self._outro_active = True
+        self._stack.setCurrentWidget(self._intro_page)
+        self.intro_version_label.setText("Shutting down...")
+        self.intro_skip_label.setText("Click anywhere to skip")
+        base_icon = get_main_icon()
+        self.intro_icon_label.setPixmap(base_icon.pixmap(76, 76))
+        self.setWindowOpacity(1.0)
+        self.show()
+        self.raise_()
+
+        anim = QVariantAnimation(self)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setDuration(max(250, int(duration_ms)))
+        settle_curve = QEasingCurve(QEasingCurve.Type.OutQuad)
+        fade_curve = QEasingCurve(QEasingCurve.Type.InCubic)
+
+        def _on_value(raw_val: object) -> None:
+            if not self._outro_active or not isValid(self):
+                return
+            t: float = float(raw_val) if isinstance(raw_val, (int, float)) else 1.0
+            if t <= 0.45:
+                sub: float = t / 0.45
+                size: int = round(76 - 8 * settle_curve.valueForProgress(sub))
+                self.setWindowOpacity(1.0)
+            else:
+                sub = min(1.0, (t - 0.45) / 0.55)
+                eased: float = fade_curve.valueForProgress(sub)
+                self.setWindowOpacity(max(0.0, 1.0 - eased))
+                size = round(68 - 20 * eased)
+            self.intro_icon_label.setPixmap(base_icon.pixmap(max(24, size), max(24, size)))
+
+        anim.valueChanged.connect(_on_value)
+        anim.finished.connect(self._finish_outro)
+        self._outro_anim = anim
+        anim.start()
+
+    def skip_outro(self) -> None:
+        """Immediately completes the shutdown outro and triggers its callback once."""
+        if not self._outro_active and self._outro_done_cb is None:
+            return
+        self._outro_active = False
+        if self._outro_anim is not None:
+            self._outro_anim.stop()
+        self._finish_outro()
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if self._intro_active:
             self.skip_intro()
             event.accept()
             return
+        if self._outro_active:
+            self.skip_outro()
+            event.accept()
+            return
         super().mousePressEvent(event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if self._intro_active and event.key() in (
+        if event.key() in (
             Qt.Key.Key_Escape,
             Qt.Key.Key_Space,
             Qt.Key.Key_Return,
             Qt.Key.Key_Enter,
         ):
-            self.skip_intro()
-            event.accept()
-            return
+            if self._intro_active:
+                self.skip_intro()
+                event.accept()
+                return
+            if self._outro_active:
+                self.skip_outro()
+                event.accept()
+                return
         super().keyPressEvent(event)
 
     def set_indeterminate(self, status: str, detail: str = "") -> None:
@@ -319,9 +400,6 @@ class StartupLoadingScreen(QWidget):
         self.skip_intro()
         self.hide()
         self.close()
-
-
-AppLoadingScreen = StartupLoadingScreen
 
 
 def run_with_loading(

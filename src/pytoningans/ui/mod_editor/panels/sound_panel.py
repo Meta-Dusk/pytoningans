@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ....core.audio import AudioManager
+from ....core.audio import AudioManager, SystemSound
 from ....core.constants import EntityType
 from ...theme import UiIcon, apply_button_icon
 from ..components import CollapsibleSection
@@ -531,6 +531,7 @@ class SoundPanel(BasePanel):
                 f"Sound '{clean}' already exists or is invalid.",
             )
             return
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         self._refresh_all(select_name=clean)
 
     def _on_rename_sound(self) -> None:
@@ -550,6 +551,7 @@ class SoundPanel(BasePanel):
                 self, "Rename Sound", f"Could not rename to '{new_name}'."
             )
             return
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
         self._refresh_all(select_name=new_name)
 
     def _on_delete_sound(self) -> None:
@@ -566,6 +568,7 @@ class SoundPanel(BasePanel):
         if reply != QMessageBox.StandardButton.Yes:
             return
         self.controller.delete_sound(name)
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
         self._refresh_all()
 
     def _on_import_wav(self) -> None:

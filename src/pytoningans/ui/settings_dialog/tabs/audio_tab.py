@@ -261,6 +261,29 @@ class AudioTab(BaseSettingsTab):
         preview_row_2.addStretch()
         layout.addLayout(preview_row_2)
 
+        preview_row_3 = QHBoxLayout()
+        preview_row_3.setSpacing(8)
+        self.test_create_btn = _make_preview_btn(
+            "Test Create",
+            SystemSound.ACTION_CREATE,
+            "Plays the cue used when creating a mod, animation, or sound.",
+        )
+        self.test_edit_btn = _make_preview_btn(
+            "Test Edit / Save",
+            SystemSound.ACTION_EDIT,
+            "Plays the cue used when saving or renaming items.",
+        )
+        self.test_delete_btn = _make_preview_btn(
+            "Test Delete",
+            SystemSound.ACTION_DELETE,
+            "Plays the cue used when deleting a mod, animation, or sound.",
+        )
+        preview_row_3.addWidget(self.test_create_btn)
+        preview_row_3.addWidget(self.test_edit_btn)
+        preview_row_3.addWidget(self.test_delete_btn)
+        preview_row_3.addStretch()
+        layout.addLayout(preview_row_3)
+
         layout.addWidget(create_separator())
 
         # Audio Cache and Assets

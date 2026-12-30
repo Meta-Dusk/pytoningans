@@ -158,7 +158,15 @@ def test_settings_dialog_splits_combat_and_graphics_tabs(
         assert dlg.tabs.tabText(SettingsTab.Graphics) == "Graphics"
         assert hasattr(dlg.graphics_tab, "run_benchmark_btn")
         assert hasattr(dlg.graphics_tab, "startup_anim_cb")
+        assert hasattr(dlg.graphics_tab, "shutdown_anim_cb")
         assert hasattr(dlg.graphics_tab, "ui_animations_cb")
+        assert hasattr(dlg.audio_tab, "test_create_btn")
+        assert hasattr(dlg.audio_tab, "test_edit_btn")
+        assert hasattr(dlg.audio_tab, "test_delete_btn")
+        sheet = qapp.styleSheet()
+        assert "QPushButton#TitleBarBtn:hover" in sheet
+        assert "QPushButton#TitleBarBtn:pressed" in sheet
+        assert "background-color:" in sheet.split("QPushButton#TitleBarBtn:hover", 1)[1].split("}", 1)[0]
     finally:
         dlg.force_close()
         dlg.deleteLater()
@@ -170,10 +178,14 @@ def test_startup_intro_and_ui_motion_filter_safe_offscreen(
     isolated_settings: SettingsManager,
 ) -> None:
     splash = StartupLoadingScreen()
+    outro_calls: list[int] = []
     try:
         splash.play_intro(duration_ms=250)
         splash.skip_intro()
         assert splash._stack.currentWidget() is splash._loading_page
+        splash.play_outro(duration_ms=250, on_finished=lambda: outro_calls.append(1))
+        splash.skip_outro()
+        assert outro_calls == [1]
     finally:
         splash.finish()
         splash.deleteLater()

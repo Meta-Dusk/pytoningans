@@ -34,13 +34,16 @@ def test_animation_settings_defaults_and_toggle(
     isolated_settings: SettingsManager
 ) -> None:
     assert isolated_settings.settings.enable_startup_animation is True
+    assert isolated_settings.settings.enable_shutdown_animation is True
     assert isolated_settings.settings.enable_ui_animations is True
     isolated_settings.update_settings(
         enable_startup_animation=False,
+        enable_shutdown_animation=False,
         enable_ui_animations=False,
     )
     reloaded = SettingsManager()
     assert reloaded.settings.enable_startup_animation is False
+    assert reloaded.settings.enable_shutdown_animation is False
     assert reloaded.settings.enable_ui_animations is False
 
 

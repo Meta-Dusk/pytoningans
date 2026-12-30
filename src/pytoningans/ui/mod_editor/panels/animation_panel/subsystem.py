@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import QPoint, QRect, Qt, QTimer, Signal
 
+from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.constants import (
     EntityState, AnimationMeta, EntityType, StructureState, ItemState
 )
@@ -447,6 +448,7 @@ class AnimationSubsystem(BasePanel):
                 f"Animation '{name.strip()}' already exists or is invalid."
             )
             return
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         self._refresh_state_dropdown(selected_state=name.strip())
 
     def _on_rename_animation(self) -> None:
@@ -464,6 +466,7 @@ class AnimationSubsystem(BasePanel):
                 f"Animation '{new_name.strip()}' already exists or is invalid."
             )
             return
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
         self._refresh_state_dropdown(selected_state=new_name.strip())
 
     def _on_delete_animation(self) -> None:
@@ -483,6 +486,7 @@ class AnimationSubsystem(BasePanel):
         )
         if reply == QMessageBox.StandardButton.Yes:
             if self.controller.delete_animation(name):
+                AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
                 self._refresh_state_dropdown()
 
     def _on_global_edited(self, *_) -> None:

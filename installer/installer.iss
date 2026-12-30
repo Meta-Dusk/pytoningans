@@ -50,7 +50,7 @@ Type: filesandordirs; Name: "{userdocs}\{#MyAppName}\logs"; Tasks: freshinstall
 Type: filesandordirs; Name: "{userdocs}\{#MyAppName}\avatars"; Tasks: freshinstall
 
 [Types]
-Name: "full"; Description: "Full installation (App + Modding API + Offline Docs)"
+Name: "full"; Description: "Full installation (App + Modding API + Offline Docs + Sample Modpacks)"
 Name: "compact"; Description: "Compact installation (Core App Only)"
 Name: "custom"; Description: "Custom installation"; Flags: iscustom
 
@@ -60,6 +60,9 @@ Name: "core"; Description: "Core Engine Files"; Types: full compact custom; Flag
 
 ; Optional local Modding API package for IDE autocomplete
 Name: "mods\api"; Description: "Local Modding API Package (Documents/PyToNingans/mods/api)"; Types: full
+
+; Optional offline sample modpacks bundled at build time from installer/sample_mods.json
+Name: "mods\samples"; Description: "Sample Modpacks (Documents/PyToNingans/mods)"; Types: full
 
 ; Optional offline documentation bundle (can also be downloaded/removed in-app)
 Name: "docs"; Description: "Offline Documentation (Documents/PyToNingans/docs)"; Types: full
@@ -73,6 +76,9 @@ Source: "..\src\pytoningans\core\api\*"; DestDir: "{app}\PyToNingans.dist\assets
 
 ; Modding API
 Source: "..\src\pytoningans\core\api\*"; DestDir: "{userdocs}\{#MyAppName}\mods\api"; Excludes: "__pycache__,*.pyc"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall; Components: mods\api
+
+; Optional Sample Modpacks
+Source: "..\build_samples\*"; DestDir: "{userdocs}\{#MyAppName}\mods"; Flags: ignoreversion recursesubdirs createallsubdirs uninsneveruninstall skipifsourcedoesntexist; Components: mods\samples
 
 ; Offline Documentation
 Source: "..\docs\*"; DestDir: "{userdocs}\{#MyAppName}\docs"; Excludes: "stylesheets\*,assets\favicon.ico,assets\logo.png"; Flags: ignoreversion recursesubdirs createallsubdirs; Components: docs

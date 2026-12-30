@@ -95,7 +95,7 @@ flowchart LR
     style N fill:#26a69a,color:#fff
 ```
 
-Anyway, hope you'll like this game about having desktop critters roam around! You can refer to the documentation website
+Anyway, hope you'll like this _app_ about having desktop critters roam around! You can refer to the documentation website
 in the about section of this repo to the right, or you can just go here: [PyToNingans Documentation](https://meta-dusk.github.io/pytoningans/)
 
 ---

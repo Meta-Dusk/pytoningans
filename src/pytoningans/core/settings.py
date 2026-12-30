@@ -68,6 +68,7 @@ class AppSettings:
     max_items: int = 0
     preload_menus_on_startup: bool = False
     enable_startup_animation: bool = True
+    enable_shutdown_animation: bool = True
     enable_ui_animations: bool = True
     enable_audio: bool = True
     audio_muted: bool = False
@@ -150,6 +151,9 @@ class SettingsManager(QObject):
                 ),
                 enable_startup_animation=bool(
                     data.get("enable_startup_animation", True)
+                ),
+                enable_shutdown_animation=bool(
+                    data.get("enable_shutdown_animation", True)
                 ),
                 enable_ui_animations=bool(
                     data.get("enable_ui_animations", True)
@@ -325,6 +329,7 @@ class SettingsManager(QObject):
         max_items: Optional[int] = None,
         preload_menus_on_startup: Optional[bool] = None,
         enable_startup_animation: Optional[bool] = None,
+        enable_shutdown_animation: Optional[bool] = None,
         enable_ui_animations: Optional[bool] = None,
         enable_audio: Optional[bool] = None,
         audio_muted: Optional[bool] = None,
@@ -520,6 +525,12 @@ class SettingsManager(QObject):
             self.settings.enable_startup_animation != enable_startup_animation
         ):
             self.settings.enable_startup_animation = enable_startup_animation
+            changed = True
+        if (
+            enable_shutdown_animation is not None and
+            self.settings.enable_shutdown_animation != enable_shutdown_animation
+        ):
+            self.settings.enable_shutdown_animation = enable_shutdown_animation
             changed = True
         if (
             enable_ui_animations is not None and

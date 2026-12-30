@@ -15,8 +15,9 @@ if TYPE_CHECKING:
 
 RESTART_EXIT_CODE: int = 75
 _RESTART_CHILD_ENV: str = "_PYTONINGANS_RESTART_CHILD"
-_SHUTDOWN_CHIME_DELAY_MS: int = 620
+_SHUTDOWN_CHIME_DELAY_MS: int = 850
 _quit_requested: bool = False
+_shutdown_splash: Optional[object] = None
 
 _PYTHON_NAMES: frozenset[str] = frozenset(
     {"python", "python3", "python.exe", "pythonw.exe", "python3.exe"}
@@ -70,17 +71,31 @@ def request_application_quit() -> bool:
         _close_all_top_level_widgets(app)
 
     from ..core.audio import AudioManager, SystemSound
+    from ..core.settings import SettingsManager
 
     played: bool = AudioManager.get().play_system(
         SystemSound.SHUTDOWN_CHIME, cooldown_ms=0
     )
 
     def _finish_quit() -> None:
-        global _quit_requested
+        global _quit_requested, _shutdown_splash
+        _shutdown_splash = None
         _quit_requested = False
         app.quit()
 
-    QTimer.singleShot(_SHUTDOWN_CHIME_DELAY_MS if played else 0, _finish_quit)
+    show_outro: bool = (
+        SettingsManager.get().settings.enable_shutdown_animation and
+        os.environ.get("QT_QPA_PLATFORM", "").strip().lower() != "offscreen"
+    )
+    if show_outro:
+        global _shutdown_splash
+        from ..ui.loading_screen import StartupLoadingScreen
+
+        splash = StartupLoadingScreen()
+        _shutdown_splash = splash
+        splash.play_outro(duration_ms=_SHUTDOWN_CHIME_DELAY_MS, on_finished=_finish_quit)
+    else:
+        QTimer.singleShot(_SHUTDOWN_CHIME_DELAY_MS if played else 0, _finish_quit)
     return True
 
 

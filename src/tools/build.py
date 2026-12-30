@@ -11,6 +11,8 @@ from .logger import Log, PrintBadge
 ROOT_DIR: Path = Path(__file__).resolve().parent.parent.parent
 SPEC_FILE: Path = ROOT_DIR / "pysidedeploy.spec"
 INSTALLER_SCRIPT: Path = ROOT_DIR / "installer" / "installer.iss"
+SAMPLE_MANIFEST: Path = ROOT_DIR / "installer" / "sample_mods.json"
+SAMPLE_STAGE_DIR: Path = ROOT_DIR / "build_samples"
 
 
 def resolve_iscc_path() -> Optional[Path]:
@@ -84,6 +86,7 @@ def print_summary(
 def clean_build_artifacts() -> None:
     artifact_dirs: list[Path] = [
         ROOT_DIR / "build",
+        ROOT_DIR / "build_samples",
         ROOT_DIR / "deployment",
     ]
     artifact_files: list[Path] = [
@@ -200,6 +203,18 @@ def run_deploy(mode: str) -> None:
         print(f"Copied {src_config.name} to {dest_config}")
 
 
+def stage_installer_samples() -> None:
+    """Stages optional sample modpacks declared in `installer/sample_mods.json`."""
+    from .sample_mods import stage_sample_mods
+
+    result = stage_sample_mods(SAMPLE_MANIFEST, SAMPLE_STAGE_DIR)
+    if result.staged:
+        PrintBadge.success()
+        print(f"Staged {len(result.staged)} sample modpack(s): {', '.join(result.staged)}")
+    elif not result.errors:
+        Log.info("No sample modpacks configured in installer/sample_mods.json.")
+
+
 def run_inno_setup(suffix: str) -> None:
     iscc_path: Optional[Path] = resolve_iscc_path()
     if iscc_path is None:
@@ -274,6 +289,8 @@ def main() -> None:
         if target == "both":
             with track_step("🚀 BUILDING APP (RELEASE)", timings):
                 run_deploy("release")
+            with track_step("🎁 STAGING SAMPLE MODPACKS", timings):
+                stage_installer_samples()
             with track_step("📦 PACKAGING INSTALLER (RELEASE)", timings):
                 run_inno_setup("")
 
@@ -284,6 +301,8 @@ def main() -> None:
         else:
             with track_step(f"🚀 BUILDING APP ({target.upper()})", timings):
                 run_deploy(target)
+            with track_step("🎁 STAGING SAMPLE MODPACKS", timings):
+                stage_installer_samples()
             suffix: str = "" if target == "release" else "-with-console"
             with track_step(f"📦 PACKAGING INSTALLER ({target.upper()})", timings):
                 run_inno_setup(suffix)

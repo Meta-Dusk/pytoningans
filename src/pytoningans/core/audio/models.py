@@ -31,6 +31,9 @@ class SystemSound(StrEnum):
     NOTIFICATION_BELL = "notification_bell"
     WARNING_CHIME = "warning_chime"
     UI_CLICK = "ui_click"
+    ACTION_CREATE = "action_create"
+    ACTION_DELETE = "action_delete"
+    ACTION_EDIT = "action_edit"
 
 
 @unique

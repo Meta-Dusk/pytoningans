@@ -1,0 +1,5 @@
+{
+  "schema_version": 1,
+  "description": "Optional GitHub mod/modpack repositories bundled into the offline installer under Documents/PyToNingans/mods.",
+  "samples": []
+}

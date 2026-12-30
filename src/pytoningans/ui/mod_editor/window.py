@@ -11,6 +11,7 @@ from PySide6.QtCore import Qt, Signal, QUrl, QTimer
 from PySide6.QtGui import QGuiApplication, QDesktopServices
 
 
+from ...core.audio import AudioManager, SystemSound
 from ...core.mod_manager import (
     ModManager, CURRENT_CONFIG_VERSION, get_mod_type_display, resolve_mod_path
 )
@@ -611,6 +612,7 @@ class ModEditorWindow(QWidget):
         
         self.mods_updated.emit()
         self._update_discord_presence()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
         if show_confirmation:
             QMessageBox.information(self, "Success", f"Saved configuration for {mod_folder}!")
             

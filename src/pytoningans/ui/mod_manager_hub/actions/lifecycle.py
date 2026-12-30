@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, Optional
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QDialog, QInputDialog, QMessageBox
 
+from ....core.audio import AudioManager, SystemSound
 from ....core.mod_manager import (
     ModPackRegistry,
     delete_mod_or_pack,
@@ -60,6 +61,7 @@ def _rename_pack(hub: ModManagerHub, folder: CatalogFolderInfo) -> None:
         manifest_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
         ModPackRegistry.clear()
         hub.mod_manager.invalidate_mod_list_cache()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
         refresh_hub_after_change(hub)
     except Exception as e:
         QMessageBox.critical(hub, "Rename Failed", f"Could not rename modpack: {e}")
@@ -83,6 +85,7 @@ def _rename_mod(hub: ModManagerHub, entry: ModEntryInfo) -> None:
         data["name"] = cleaned
         cfg_path.write_text(json.dumps(data, indent=4), encoding="utf-8")
         hub.mod_manager.invalidate_mod_list_cache()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
         refresh_hub_after_change(hub, select_mod_id=entry.mod_id)
     except Exception as e:
         QMessageBox.critical(hub, "Rename Failed", f"Could not rename mod: {e}")
@@ -167,6 +170,7 @@ def toggle_selected_enabled(hub: ModManagerHub) -> None:
         settings_mgr.set_pack_disabled(entry.pack_id, False)
         settings_mgr.set_mod_disabled(entry.mod_id, False)
         hub.mod_manager.invalidate_mod_list_cache()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
         refresh_hub_after_change(hub, select_mod_id=entry.mod_id)
         prompt_restart_for_toggle(hub, pack_label, "enabling")
         return
@@ -311,6 +315,7 @@ def create_mod(hub: ModManagerHub) -> None:
     dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
     result: int = dialog.exec()
     if result == QDialog.DialogCode.Accepted:
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         refresh_hub_after_change(hub)
         if dialog.is_pack_creation:
             QMessageBox.information(
@@ -353,6 +358,7 @@ def delete_pack_folder(hub: ModManagerHub, folder: CatalogFolderInfo) -> None:
     cur_pack: Optional[CatalogFolderInfo] = hub.catalog_table.get_current_pack_folder()
     if cur_pack is not None and cur_pack.pack_id == folder.pack_id:
         hub.catalog_table.exit_folder()
+    AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
     refresh_hub_after_change(hub)
 
 
@@ -463,4 +469,5 @@ def delete_selected(hub: ModManagerHub) -> None:
         )
         if cur_pack is not None and cur_pack.pack_id == target.deleted_pack_id:
             hub.catalog_table.exit_folder()
+    AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
     refresh_hub_after_change(hub)

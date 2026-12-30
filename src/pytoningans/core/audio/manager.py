@@ -686,6 +686,26 @@ class AudioManager:
             cooldown_ms=cooldown_ms,
         )
 
+    def play_ui_action(
+        self,
+        sound: SystemSound,
+        *,
+        volume: float = 0.8,
+        cooldown_ms: int = 70,
+    ) -> bool:
+        """
+        Plays a contextual UI action cue (create/edit/delete) if UI sounds are enabled.
+        """
+        if not self.is_ui_sounds_enabled:
+            return False
+        wav_path: Path = get_asset_path(f"assets/audio/{sound.value}.wav")
+        return self.play_file(
+            wav_path,
+            category=AudioCategory.UI,
+            volume=volume,
+            cooldown_ms=cooldown_ms,
+        )
+
     def play_mod_sound(
         self,
         mod_dir: Path | str,

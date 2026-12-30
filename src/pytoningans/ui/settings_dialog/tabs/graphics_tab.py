@@ -68,6 +68,14 @@ class GraphicsTab(BaseSettingsTab):
         self.startup_anim_cb.toggled.connect(self._on_control_changed)
         layout.addWidget(self.startup_anim_cb)
 
+        self.shutdown_anim_cb = QCheckBox("Enable Shutdown Logo Animation")
+        self.shutdown_anim_cb.setToolTip(
+            "Displays a brief farewell logo splash while the shutdown chime finishes "
+            "playing before exiting. Click anywhere during the outro to skip."
+        )
+        self.shutdown_anim_cb.toggled.connect(self._on_control_changed)
+        layout.addWidget(self.shutdown_anim_cb)
+
         self.ui_animations_cb = QCheckBox(
             "Enable UI Micro-Animations (button squish and dialog fades)"
         )
@@ -185,6 +193,7 @@ class GraphicsTab(BaseSettingsTab):
         self._is_loading = True
         self.particles_in_front_of_ui_cb.setChecked(settings.particles_in_front_of_ui)
         self.startup_anim_cb.setChecked(settings.enable_startup_animation)
+        self.shutdown_anim_cb.setChecked(settings.enable_shutdown_animation)
         self.ui_animations_cb.setChecked(settings.enable_ui_animations)
         self.max_entities_spin.setValue(settings.max_entities)
         self.max_structures_spin.setValue(settings.max_structures)
@@ -196,6 +205,7 @@ class GraphicsTab(BaseSettingsTab):
         return {
             "particles_in_front_of_ui": self.particles_in_front_of_ui_cb.isChecked(),
             "enable_startup_animation": self.startup_anim_cb.isChecked(),
+            "enable_shutdown_animation": self.shutdown_anim_cb.isChecked(),
             "enable_ui_animations": self.ui_animations_cb.isChecked(),
             "max_entities": self.max_entities_spin.value(),
             "max_structures": self.max_structures_spin.value(),
