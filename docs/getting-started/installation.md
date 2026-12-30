@@ -34,6 +34,15 @@ that easy :)
 The Inno Setup installer also bundles a clean local copy of the `api/` modding package so modders get
 full autocomplete and type hints out of the box when opening `Documents/PyToNingans/mods` in an editor.
 
+### Installer Components & Types
+
+During setup, you can pick an installation type (**Full installation**, **Compact installation**, or **Custom installation**) and customize optional components:
+
+- **Core Engine Files** *(required)*: The PyToNingans desktop application and runtime assets.
+- **Local Modding API Package**: Clean copy of the Qt-free `api/` package installed to `Documents/PyToNingans/mods/api` for IDE autocomplete.
+- **Sample Modpacks**: Optional sample modpacks installed to `Documents/PyToNingans/mods` when configured at build time via `installer/sample_mods.json`.
+- **Offline Documentation**: Local Markdown documentation bundle installed to `Documents/PyToNingans/docs` (can also be downloaded or removed later inside the app via **Control Panel → Menu → Help and Docs**).
+
 ---
 
 ## Updates

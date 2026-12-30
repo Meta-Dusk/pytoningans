@@ -21,6 +21,8 @@ Below is the folder structure of the application's data (example). You can find 
 ```text
 PyToNingans/
 ├───avatars/...
+├───cache/...
+├───docs/...
 ├───logs/
 │   ├───latest.log
 │   └───crash_YYYY-MM-DD_HH-MM-SS.log
@@ -43,6 +45,7 @@ PyToNingans/
 │       │   └───test_item/...
 │       └───structures/
 │           └───test_struc/...
+├───screenshots/...
 ├───creator_roles_cache.json
 └───settings.json
 ```
@@ -50,6 +53,14 @@ PyToNingans/
 === ":material-folder: `avatars/`"
     These are where user profile avatars are stored if there are any.
     You can delete these, as these are just downloaded for performance.
+
+=== ":material-folder: `cache/`"
+    Stores cached thumbnails, downloaded avatars, update installers, and catalog metadata.
+    Can be cleared safely from **Settings → Developer → Clear App Cache**.
+
+=== ":material-folder: `docs/`"
+    Optional offline documentation bundle viewed via **Control Panel → Menu → Help and Docs** (`F1`).
+    Can be installed via the setup wizard, downloaded in-app, or deleted anytime to save space.
 
 === ":material-folder: `logs/`"
     Stores session logs (`latest.log` and rotated archive files) plus separate
@@ -59,6 +70,9 @@ PyToNingans/
     These are where your mods and modpacks are found. The root folder is where
     the :material-code-json: `config.json` and :material-image: `sprite_sheet.png` are found.
     The name of this root folder is the mod's identifier.
+
+=== ":material-folder: `screenshots/`"
+    Output folder for the optional window screenshot tool enabled in **Settings → Developer**.
 
 === ":material-folder: `api/`"
     This folder contains all of the methods, declarations, and types that you can use to
@@ -81,7 +95,8 @@ mods/
 │   ├───animations.py
 │   ├───behavior.py
 │   ├───config.json
-│   └───sprite_sheet.png
+│   ├───sprite_sheet.png
+│   └───sounds/... (optional)
 ├───just_teto/
 │   ├───animations.py
 │   ├───behavior.py

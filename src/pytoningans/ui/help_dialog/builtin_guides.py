@@ -84,23 +84,29 @@ PyToNingans is an **offline-first** desktop entities platform with custom mods, 
 
 ## Desktop Environment Physics
 
-- **Window Collision:** Entities and items can stand, walk, and land on non-maximized desktop windows. Choose between **Accurate** (clips occluded areas) and **Unoccluded Windows Only** in **Settings → Combat and Visuals**.
+- **Window Collision:** Entities and items can stand, walk, and land on non-maximized desktop windows. Choose between **Accurate** (clips occluded areas) and **Unoccluded Windows Only** in **Settings → Combat**.
 - **Taskbar Physics:** Rising auto-hide or docked taskbars can push up and bounce grounded objects near the screen edge.
 - **Avoid Desktop Windows:** Toggle on the *Spawn* tab to prevent objects from spawning inside active windows.
 
 ## Combat Indicators
 
-Customize health bar visibility (`Show On Damage Only`, `Always Visible`, or `Hidden`), auto-hide delay, floating damage numbers, impact shake, HP labels, and particle layering in **Settings → Combat and Visuals**.
+Customize health bar visibility (`Show On Damage Only`, `Always Visible`, or `Hidden`), auto-hide delay, floating damage numbers, impact shake, and HP labels in **Settings → Combat**.
 
-## Performance and Spawn Limits
+## Graphics, Animations and Spawn Limits
 
-To keep your desktop responsive, you can set hard caps in **Settings → Combat and Visuals → Performance and Spawn Limits**:
+Open **Settings → Graphics** to configure particle layering, skippable startup/shutdown logo animations, subtle UI micro-animations, startup menu preloading, and **Run System Benchmark...** (isolated 5-50 entity test with one-click recommended presets).
+
+To keep your desktop responsive, set per-type hard caps:
 
 - **Max Living Entities** (`0` = Unlimited)
 - **Max Structures** (`0` = Unlimited)
 - **Max Items** (`0` = Unlimited)
 
 When a cap is reached, spawning stops cleanly and displays a warning banner in the Control Panel.
+
+## Audio and Quick Mute
+
+Configure the optional audio engine, UI click sounds, independent mixer channels, system sound previews, and audio cache in **Settings → Audio**. You can also mute or stop all active sounds quickly using the speaker button on the Control Panel live status strip.
 """,
         ),
         HelpTopic(
@@ -146,6 +152,11 @@ The **Mod Editor** provides live sprite preview, grid slicing, grouped state-to-
 - **Grouping Tags:** Select text (like a kaomoji) and press `Ctrl+G` to wrap or unwrap `<g>...</g>` so it stays together during speech bubble wrapping. Press `Ctrl+Shift+G` to strip tags.
 - **Live Preview & Kaomoji:** Use the built-in snippet menu and live preview box to verify how dialogue tokens will wrap before saving (`Ctrl+Enter`).
 - **Privacy-Safe Window Triggers:** Add trigger aliases using the offline preset dropdown (Coding, Browsers, Chat/Gaming, Art/Media, Productivity). Window title matching happens locally on your PC and is never uploaded.
+
+## Sound Effects and Unsaved Changes
+
+- **Sound Effects Panel:** Declare reusable `.wav`, `.ogg`, `.mp3`, or `.flac` sounds, map them to built-in hooks (`spawn`, `click`, `drag`, `attack`, `hurt`, etc.), tune looping, overlap, playback speed/variance, and per-file weights, and test them with the seekable audio preview bar.
+- **Unsaved-Changes Tracking:** Any pending edits show `*` in the window title and an **Unsaved** pill badge, prompting **Save / Discard / Cancel** before closing or switching mods.
 """,
         ),
         HelpTopic(

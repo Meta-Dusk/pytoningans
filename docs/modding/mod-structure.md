@@ -16,7 +16,9 @@ mods/
     ├── animations.py (auto-generated)
     ├── behavior.py (optional)
     ├── config.json
-    └── sprite_sheet.png
+    ├── sprite_sheet.png
+    └── sounds/ (optional)
+        └── hello.wav
 ```
 
 > Do note that the file names below needs to be exactly the same!
@@ -44,7 +46,7 @@ mods/
 
 ## The `config.json` Manifest
 
-Below is a simplified example matching the current schema (`v12`):
+Below is a simplified example matching the current schema (`v14`):
 
 ```json
 {
@@ -54,8 +56,8 @@ Below is a simplified example matching the current schema (`v12`):
   "tags": ["friendly"],
   "dependencies": ["basketball_stuff>=1.0.0"],
   "optional_dependencies": ["festivities~=1.0"],
-  "version": 12,
-  "app_version": "0.12.2",
+  "version": 14,
+  "app_version": "0.15.0",
   "columns": 4,
   "rows": 4,
   "scale": 1.0,
@@ -91,6 +93,21 @@ Below is a simplified example matching the current schema (`v12`):
   },
   "state_animations": {
     "idle": "idle"
+  },
+  "sounds": {
+    "spawn_chime": {
+      "files": ["sounds/hello.wav", "sounds/rare_hello.ogg"],
+      "weights": [10.0, 1.0],
+      "volume": 0.9,
+      "cooldown_ms": 80,
+      "loop": false,
+      "allow_overlap": true,
+      "playback_rate": 1.0,
+      "playback_rate_variance": 0.05
+    }
+  },
+  "sound_mappings": {
+    "spawn": "spawn_chime"
   }
 }
 ```
@@ -100,7 +117,7 @@ Below is a simplified example matching the current schema (`v12`):
 ## Config & App Versioning
 
 PyToNingans tracks compatibility with both the numeric config schema (`version`, defined by
-`CURRENT_CONFIG_VERSION = 12`) and the target app version (`app_version`, e.g. `"0.12.2"`).
+`CURRENT_CONFIG_VERSION = 14`) and the target app version (`app_version`, e.g. `"0.15.0"`).
 
 * If a mod or modpack targets an older schema or lacks `app_version`, the app flags it with an
   outdated/legacy warning badge.
@@ -154,10 +171,33 @@ exposed under `Triggers` in `animations.py`.
 Wrap kaomoji or phrases in `<g>...</g>` or `<nobr>...</nobr>` inside dialogue strings to prevent mid-token
 line breaks in speech bubbles (for example, `<g>φ(゜▽゜*)♪</g>`).
 
+### Mod Sound Effects & Audio Hooks (`sounds` & `sound_mappings`)
+
+Mods can declare reusable audio definitions under `sounds` and bind them to built-in lifecycle hooks
+under `sound_mappings` (or trigger them directly from `behavior.py` / `pack.py`):
+
+* **Supported Formats**: `.wav` *(recommended for lowest latency)*, `.ogg`, `.mp3`, and `.flac`.
+* **Built-In `ModSoundEvent` Hooks**: `spawn`, `click`, `drag`, `interact`, `attack`, `hurt`, `death`,
+  `revive`, `use`, `pickup`, `drop`, and `bounce`.
+* **Per-Sound Options**:
+  * `files`: One or more relative audio paths inside the mod folder.
+  * `weights`: Relative random-selection weights aligned with `files` (e.g. `[10.0, 1.0]` makes the first file 10× more likely).
+  * `volume` (`0.0`–`1.0`) and `cooldown_ms` (`0`–`60000`).
+  * `loop`: Loops playback via the **Music** mixer channel.
+  * `allow_overlap`: When `true`, repeated triggers layer overlapping voices; when `false`, playback restarts cleanly.
+  * `playback_rate` (`0.25`–`2.50`) and `playback_rate_variance` (`0.0`–`0.50`) for pitch/speed variety.
+* **Script Usage**: Call `entity.play_sound("spawn_chime")` (or a relative path like `"sounds/custom.wav"`),
+  `entity.stop_sounds()`, or use `world.audio` (`IAudioManager`) for direct playback control.
+
 ### Mod Editor & Mod Manager Hub
 
-* The **Mod Editor** organizes editing into 4 tabs (**General and Sprites**, **Animations and Hitboxes**, **Behavior and Physics**, and **Dialogue and Tags**).
-* The **Mod Manager Hub** lets you **enable or disable** installed mods (with a restart prompt when needed), **transfer** standalone mods into or out of modpacks, and displays a startup loading screen while scanning large mod libraries.
+* The **Mod Editor** organizes editing into 4 tabs (**General**, **Animations**, **Physics**, and **Behavior and Scripts**).
+  * **Live Preview & Frame Readout**: Switch seamlessly between Live Mode (with real-time frame/FPS readout) and Manual Mode stopped on the exact same frame.
+  * **Grouped State → Animation Mapping**: Clean collapsible state mapping inside **Animations**.
+  * **Reworked Dialogue Editor**: Includes `<g>...</g>` grouping tags (`Ctrl+G` / `Ctrl+Shift+G`), live wrapping preview, and offline preset window triggers.
+  * **Sound Effects Panel**: Declare sounds, bind `ModSoundEvent` hooks, tweak weights/speed/loop/overlap, and test with the unified seekable audio preview bar.
+  * **Unsaved-Changes Tracking**: Displays `*` in the window title and an `Unsaved` pill badge, prompting **Save / Discard / Cancel** before closing or switching mods.
+* The **Mod Manager Hub** lets you **enable or disable** installed mods (plus **Enable All** / **Disable All** bulk actions), **transfer** standalone mods into or out of modpacks, browse icon-tagged right-click context menus, and displays a smooth loading screen while scanning large libraries.
 
 ### Force Upgrading Configs
 

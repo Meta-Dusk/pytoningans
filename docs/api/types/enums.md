@@ -32,6 +32,10 @@
     options:
         heading_level: 3
 
+::: pytoningans.core.api.ModSoundEvent
+    options:
+        heading_level: 3
+
 ::: pytoningans.core.api.HitboxType
     options:
         heading_level: 3

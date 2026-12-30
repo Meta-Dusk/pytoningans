@@ -79,6 +79,25 @@ Open your browser at `http://127.0.0.1:8000/` to browse with instant live reload
 
 ---
 
+## Testing & Code Quality
+
+PyToNingans includes an automated unit test suite under `tests/` running in an isolated temporary directory with Qt offscreen rendering:
+
+```powershell
+# Run the pytest suite
+uv run pytest
+
+# Static type checking
+uv check
+
+# Lint checks
+uv run ruff check --select F,E9 src tests
+```
+
+GitHub Actions (`.github/workflows/ci.yml`) automatically runs `ruff`, `uv check`, and `pytest` on `windows-latest` for pushes and pull requests targeting `experimental` and `stable`.
+
+---
+
 ## Hosting Your Own Database
 
 If ever you don't want to connect to the Supabase database that the app by default connects to, you can just
@@ -118,7 +137,10 @@ build, I can however, provide you the main gist of how the installer is made for
 The installer is made possible with [Inno Setup Compiler](https://jrsoftware.org/isinfo.php). You can just look it up,
 and see how to setup this software, and how you can start making installers for your projects.
 This project does have an installer script, that is visible in the :material-folder: `installer/` directory,
-and you may refer to that as a script guide.
+and you may refer to that as a script guide. When running `src/tools/build.py`, optional sample modpacks
+listed in `installer/sample_mods.json` are fetched safely via `src/tools/sample_mods.py` and staged into
+`build_samples/` for the installer. `installer/installer.iss` exposes selectable components for the
+**Local Modding API**, **Sample Modpacks**, and **Offline Documentation** (all included in **Full installation**).
 
 ---
 
