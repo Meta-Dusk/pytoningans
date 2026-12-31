@@ -77,6 +77,13 @@ uv run --group docs mkdocs serve
 
 Open your browser at `http://127.0.0.1:8000/` to browse with instant live reloading.
 
+To assemble and preview the combined showcase website (`website/` at `/`) together with the strict MkDocs build (at `/docs/`):
+
+```powershell
+uv run --group docs python src/tools/build_site.py --out site_preview
+uv run python -m http.server -d site_preview 8000
+```
+
 ---
 
 ## Testing & Code Quality

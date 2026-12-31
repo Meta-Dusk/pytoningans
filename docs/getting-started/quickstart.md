@@ -18,6 +18,4 @@ When PyToNingans launches, the compact tabbed **Control Panel** appears so you c
 * **Spawn Tab**: Filter by category, pick a target monitor, select a mod via the **Browse** picker (or refresh the list), review any legacy/outdated compatibility warnings, choose a spawn area or **Avoid Desktop Windows**, set a count, and spawn with **Spawn Random** or **Place with Cursor**.
 * **Live Controls Tab**: Manage per-category actions (**Kill All**, **Revive All**, **Close All**), adjust **Time Control** (Pause/Resume, Step Frame, and speed multiplier from `0.25x` to `2.0x`), or trigger global cleanup (**Clear All Entities** for living entities, **Clear All Objects** for items and structures, and **Clear All** for everything).
 
-![PyToNingans Control Panel v0.8.6](../assets/images/pyto_control_panel.png)
-
-_Note: Screenshot from an earlier version (v0.8.6) — pending updated capture._
+![PyToNingans Control Panel](../assets/images/control-panel.png)

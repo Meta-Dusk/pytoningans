@@ -210,7 +210,7 @@ class HelpDialog(QDialog):
 
         footer_row = QHBoxLayout()
         footer_hint = QLabel(
-            "Online docs: https://meta-dusk.github.io/pytoningans/",
+            f"Online docs: {DOCS_SITE_URL}",
             content,
         )
         footer_hint.setObjectName("HelperText")

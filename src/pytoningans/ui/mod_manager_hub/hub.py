@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from ...core.mod_manager import ModEntryInfo, ModManager
     from ..main_menu import MainMenu
     from ..mod_catalog import CatalogFolderInfo
+    from ..sprite_editor import SpriteEditorWindow
 
 
 class ModManagerHub(QWidget):
@@ -43,6 +44,7 @@ class ModManagerHub(QWidget):
         self.main_menu: MainMenu = main_menu
         self.mod_manager: ModManager = main_menu.manager.mod_manager
         self.editor_window: Optional[ModEditorWindow] = None
+        self.sprite_editor_window: Optional[SpriteEditorWindow] = None
         self._force_close: bool = False
         self._is_dirty: bool = False
 
@@ -147,6 +149,14 @@ class ModManagerHub(QWidget):
         apply_button_icon(self.collections_btn, UiIcon.FLAT_LIST, size=13)
         self.collections_btn.clicked.connect(self._on_collections_clicked)
         btn_layout.addWidget(self.collections_btn)
+
+        self.sprite_editor_btn = QPushButton("Sprite Editor")
+        self.sprite_editor_btn.setToolTip(
+            "Open the Sprite Editor for the selected mod (or standalone workspace)"
+        )
+        apply_button_icon(self.sprite_editor_btn, UiIcon.FILE_IMAGE, size=13)
+        self.sprite_editor_btn.clicked.connect(self._on_open_sprite_editor_clicked)
+        btn_layout.addWidget(self.sprite_editor_btn)
 
         lib_pair_row = QHBoxLayout()
         lib_pair_row.setContentsMargins(0, 0, 0, 0)
@@ -521,6 +531,29 @@ class ModManagerHub(QWidget):
     def _on_disable_all_clicked(self) -> None:
         actions.disable_all_mods(self)
 
+    def _on_open_sprite_editor_clicked(self) -> None:
+        from ..sprite_editor import SpriteEditorWindow
+
+        win = self.sprite_editor_window
+        if not isinstance(win, SpriteEditorWindow) or not isValid(win):
+            win = SpriteEditorWindow()
+            win.sheet_saved.connect(self._on_sprite_editor_saved)
+            self.sprite_editor_window = win
+        selected_id: Optional[str] = self._get_selected_folder()
+        if selected_id:
+            if not win.load_mod(self.mod_manager, selected_id):
+                return
+        else:
+            win.open_standalone()
+        win.show()
+        win.raise_()
+        win.activateWindow()
+
+    def _on_sprite_editor_saved(self, _mod_id: str, _cols: int, _rows: int) -> None:
+        clear_mod_preview_cache()
+        self._refresh_list(force_refresh=True)
+        self.mods_updated.emit()
+
     def mark_dirty(self) -> None:
         """Marks cached catalog stale so it refreshes on next show."""
         self._is_dirty = True
@@ -547,6 +580,10 @@ class ModManagerHub(QWidget):
     def force_close(self) -> None:
         """Performs permanent shutdown of the cached hub window."""
         self._force_close = True
+        if self.sprite_editor_window is not None and isValid(self.sprite_editor_window):
+            self.sprite_editor_window.force_close()
+            self.sprite_editor_window.deleteLater()
+            self.sprite_editor_window = None
         if self.editor_window is not None and isValid(self.editor_window):
             self.editor_window.force_close()
             self.editor_window.deleteLater()
@@ -559,6 +596,10 @@ class ModManagerHub(QWidget):
             self.hide()
             event.ignore()
             return
+        if self.sprite_editor_window is not None and isValid(self.sprite_editor_window):
+            self.sprite_editor_window.force_close()
+            self.sprite_editor_window.deleteLater()
+            self.sprite_editor_window = None
         if self.editor_window is not None and isValid(self.editor_window):
             self.editor_window.force_close()
             self.editor_window.deleteLater()

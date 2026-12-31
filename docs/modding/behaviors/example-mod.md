@@ -13,9 +13,7 @@ All entities can have custom behavior, but for this example, it'll show the livi
 For items, you'd expect an :material-tab: `Item Custom Behavior` collapsible section instead,
 and the same goes for `Structures`.
 
-![Behavior AI Options](../../assets/images/pyto_behavior_ai_options.png)
-
-_Note: Screenshot from an earlier UI layout — pending updated capture._
+![Behavior AI Options](../../assets/images/behavior-ai-options.png)
 
 ---
 

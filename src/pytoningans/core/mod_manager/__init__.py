@@ -109,6 +109,40 @@ from .collections import (
     ModCollectionManager,
 )
 
+from .sprite_ops import (
+    MAX_CELL_PADDING_PX,
+    MAX_SPRITE_SHEET_DIM,
+    CellAlignment,
+    CombineLayoutMode,
+    CombineRowMapping,
+    CombineSheetResult,
+    CombineSheetSpec,
+    CombineSourceSheet,
+    SheetTransformResult,
+    combine_sprite_sheets,
+    pad_or_crop_cells,
+    save_sheet_image,
+    scale_sheet_image,
+    transform_sheet_cells,
+    trim_and_normalize_cells,
+)
+
+from .pixel_ops import (
+    MAX_BRUSH_SIZE,
+    BrushShape,
+    DrawTool,
+    PixelBrushSpec,
+    bresenham_points,
+    draw_line_shape,
+    draw_rect_shape,
+    flood_fill,
+    get_cell_rect,
+    paint_brush_stamp,
+    paint_stroke,
+    replace_color,
+    sample_pixel,
+)
+
 __all__ = [
     # Core
     "ModManager",
@@ -203,4 +237,36 @@ __all__ = [
     "CollectionStatusReport",
     "ModCollection",
     "ModCollectionManager",
+
+    # Sprite Sheet Operations
+    "MAX_CELL_PADDING_PX",
+    "MAX_SPRITE_SHEET_DIM",
+    "CellAlignment",
+    "CombineLayoutMode",
+    "CombineRowMapping",
+    "CombineSheetResult",
+    "CombineSheetSpec",
+    "CombineSourceSheet",
+    "SheetTransformResult",
+    "combine_sprite_sheets",
+    "pad_or_crop_cells",
+    "save_sheet_image",
+    "scale_sheet_image",
+    "transform_sheet_cells",
+    "trim_and_normalize_cells",
+
+    # Pixel Operations
+    "MAX_BRUSH_SIZE",
+    "BrushShape",
+    "DrawTool",
+    "PixelBrushSpec",
+    "bresenham_points",
+    "draw_line_shape",
+    "draw_rect_shape",
+    "flood_fill",
+    "get_cell_rect",
+    "paint_brush_stamp",
+    "paint_stroke",
+    "replace_color",
+    "sample_pixel",
 ]
