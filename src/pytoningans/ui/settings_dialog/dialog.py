@@ -182,35 +182,20 @@ class SettingsDialog(QDialog):
 
     def _apply_initial_size(self) -> None:
         """
-        Sizes the dialog once on open so compact tabs render fully without
-        scrolling while taller tabs (like Developer) scroll cleanly inside
+        Sizes the dialog once on open to match the Profile tab's natural
+        dimensions so taller tabs (Graphics, Developer) scroll cleanly inside
         their QScrollArea. Switching tabs never resizes the dialog.
         """
-        compact_tabs: tuple[BaseSettingsTab, ...] = (
-            self.profile_tab,
-            self.combat_tab,
-            self.graphics_tab,
-            self.discord_tab,
-            self.updates_tab,
-        )
-        max_compact_h: int = 0
-        for tab in compact_tabs:
-            hint: QSize = tab.sizeHint()
-            max_compact_h = max(max_compact_h, hint.height())
-
-        max_tab_w: int = max(
-            (tab.minimumSizeHint().width() for tab in self._tab_widgets),
-            default=0,
-        )
+        profile_hint: QSize = self.profile_tab.sizeHint()
         tab_bar_w: int = self.tabs.tabBar().sizeHint().width()
-        target_w: int = max(780, tab_bar_w + 56, max_tab_w + 90)
-        target_h: int = max(620, max_compact_h + 170)
+        target_w: int = max(760, tab_bar_w + 56, profile_hint.width() + 72)
+        target_h: int = max(560, profile_hint.height() + 150)
 
         screen: Optional[QScreen] = QGuiApplication.primaryScreen()
         if screen is not None:
             avail_geom: QRect = screen.availableGeometry()
             target_w = min(target_w, int(avail_geom.width() * 0.85))
-            target_h = min(target_h, int(avail_geom.height() * 0.85))
+            target_h = min(target_h, int(avail_geom.height() * 0.82))
 
         self.setMinimumSize(min(target_w, 680), 440)
         self.resize(target_w, target_h)

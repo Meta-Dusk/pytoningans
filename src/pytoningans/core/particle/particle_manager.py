@@ -3,14 +3,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 from dataclasses import replace
 
+from PySide6.QtCore import QObject
+
 from .particle_emitter import ParticleEmitter
 from .procedural_graphics import ProceduralGraphics
 from .animated_particle import AnimatedParticle
 from .particle import Particle
+from ..api import DotShape, GlowCircleShape, SquareShape
 from ..constants import RenderLayer
+from ..hardware_accel import BatchedParticleField, evaluate_accel_status
 from ..settings import SettingsManager
 
 if TYPE_CHECKING:
+    from PySide6.QtCore import QMetaObject
     from PySide6.QtGui import QPixmap
     from PySide6.QtWidgets import QGraphicsScene, QGraphicsItem
     from ..entity.base_entity import BaseEntity
@@ -22,11 +27,77 @@ if TYPE_CHECKING:
 class ParticleManager:
     """Manages active particles and emitters, handling updates and scene cleanup."""
 
-    def __init__(self, scene: QGraphicsScene):
+    def __init__(
+        self,
+        scene: QGraphicsScene,
+        batched_field: Optional[BatchedParticleField] = None,
+    ):
         self.scene = scene
+        self.batched_field: Optional[BatchedParticleField] = batched_field
         self.active_particles: list[Particle] = []
         self.active_emitters: list[ParticleEmitter] = []
-        SettingsManager.get().settings_changed.connect(self.sync_particle_z_values)
+        self._settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self.sync_particle_z_values)
+        )
+
+    def cleanup(self) -> None:
+        """Clears active particles/emitters and disconnects settings signals."""
+        self.clear_all()
+        conn: Optional[QMetaObject.Connection] = self._settings_conn
+        if conn is not None:
+            self._settings_conn = None
+            QObject.disconnect(conn)
+
+    def can_use_batched_emitter(self, cfg: ParticleEmitterConfig) -> bool:
+        """
+        True when Smart Auto acceleration is engaged and `cfg` fits the batched path.
+        """
+        if (
+            self.batched_field is None or
+            cfg.local_space or
+            cfg.on_particle_spawn_emitter is not None or
+            cfg.collide_entities or
+            cfg.on_hit_window is not None or
+            cfg.on_hit_entity is not None or
+            cfg.on_expire is not None or
+            not isinstance(cfg.pixmap, (DotShape, SquareShape, GlowCircleShape))
+        ):
+            return False
+        total_particles: int = len(self.active_particles) + self.batched_field.count
+        return evaluate_accel_status(total_particles).engaged
+
+    def spawn_batched_from_emitter(
+        self,
+        cfg: ParticleEmitterConfig,
+        pos: Pos2D,
+        velocity: Pos2D,
+        lifetime: float,
+    ) -> bool:
+        """Appends a simple procedural emitter particle into `self.batched_field`."""
+        if self.batched_field is None:
+            return False
+        shape = cfg.pixmap
+        if isinstance(shape, DotShape):
+            radius: float = float(max(1, shape.radius))
+            raw_color = shape.color
+        elif isinstance(shape, SquareShape):
+            radius = max(1.0, float(shape.size) * 0.5)
+            raw_color = shape.color
+        elif isinstance(shape, GlowCircleShape):
+            radius = float(max(1, shape.radius))
+            raw_color = shape.core_color
+        else:
+            return False
+        qcolor = ProceduralGraphics.to_qcolor(raw_color)
+        return self.batched_field.add_particle(
+            pos.x,
+            pos.y,
+            velocity.x,
+            velocity.y,
+            radius=radius,
+            lifetime=lifetime,
+            color=qcolor,
+        )
 
     @staticmethod
     def get_particle_z_value() -> float:

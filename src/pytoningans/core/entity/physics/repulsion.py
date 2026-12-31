@@ -56,41 +56,57 @@ def apply_soft_repulsion(
     can_fly: bool = entity.mod_manager.can_fly
     push_scale: float = current_move_speed * 1.5
 
-    all_entities: list[BaseStructure | Entity] = (
-        entity.world.active_entities + entity.world.active_structures
-    )
-
-    for other in all_entities:
-        is_other_dead: bool = getattr(other, "is_dead", False)
-        if other is entity or is_other_dead:
-            continue
-        if (
-            other.mod_manager is not None and
-            other.mod_manager.solid_collision
+    spatial_centers = entity.world._frame_spatial_centers
+    if spatial_centers is not None:
+        for other, other_cx, other_cy in spatial_centers.query_radius(
+            my_cx, my_cy, min_dist
         ):
-            continue
+            if other is entity:
+                continue
+            dx: float = my_cx - other_cx
+            dy: float = my_cy - other_cy
+            dist_sq: float = dx * dx + dy * dy
+            if 0.0 < dist_sq < min_dist_sq:
+                dist: float = math.sqrt(dist_sq)
+                force: float = ((min_dist - dist) / min_dist) * push_scale
+                repel_x += (dx / dist) * force
+                if can_fly:
+                    repel_y += (dy / dist) * force
+    else:
+        all_entities: list[BaseStructure | Entity] = (
+            entity.world.active_entities + entity.world.active_structures
+        )
+        for other in all_entities:
+            is_other_dead: bool = getattr(other, "is_dead", False)
+            if other is entity or is_other_dead:
+                continue
+            if (
+                other.mod_manager is not None and
+                other.mod_manager.solid_collision
+            ):
+                continue
 
-        if frame_centers is not None and other in frame_centers:
-            other_cx, other_cy = frame_centers[other]
-        elif centers is not None and other in centers:
-            oc: QPointF = centers[other]
-            other_cx, other_cy = oc.x(), oc.y()
-        else:
-            other_hb: QRect = get_compound_body_bounds(other)
-            other_cx = other.x() + other_hb.x() + other_hb.width() * 0.5
-            other_cy = other.y() + other_hb.y() + other_hb.height() * 0.5
+            if frame_centers is not None and other in frame_centers:
+                other_cx, other_cy = frame_centers[other]
+            elif centers is not None and other in centers:
+                oc: QPointF = centers[other]
+                other_cx, other_cy = oc.x(), oc.y()
+            else:
+                other_hb: QRect = get_compound_body_bounds(other)
+                other_cx = other.x() + other_hb.x() + other_hb.width() * 0.5
+                other_cy = other.y() + other_hb.y() + other_hb.height() * 0.5
 
-        dx: float = my_cx - other_cx
-        dy: float = my_cy - other_cy
-        dist_sq: float = dx * dx + dy * dy
+            dx = my_cx - other_cx
+            dy = my_cy - other_cy
+            dist_sq = dx * dx + dy * dy
 
-        if 0.0 < dist_sq < min_dist_sq:
-            dist: float = math.sqrt(dist_sq)
-            force: float = ((min_dist - dist) / min_dist) * push_scale
-            repel_x += (dx / dist) * force
+            if 0.0 < dist_sq < min_dist_sq:
+                dist = math.sqrt(dist_sq)
+                force = ((min_dist - dist) / min_dist) * push_scale
+                repel_x += (dx / dist) * force
 
-            if can_fly:
-                repel_y += (dy / dist) * force
+                if can_fly:
+                    repel_y += (dy / dist) * force
 
     if repel_x != 0.0 or repel_y != 0.0:
         new_x: float = entity.x() + repel_x

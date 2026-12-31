@@ -8,15 +8,21 @@ from typing import TYPE_CHECKING, Any, Callable, Union, cast, Optional
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
 
-from ..api import DotShape, GlowCircleShape, RingShape, SquareShape
+from ..api import Colors, DotShape, GlowCircleShape, RingShape, SquareShape
 
 if TYPE_CHECKING:
+    from ..api import ColorType
     from .types import PixmapTypes, QtColor
+
+
+type ResolvableColor = Union[ColorType, QtColor, tuple[int, ...], int]
 
 
 def _color_cache_key(color: Any) -> Any:
     if isinstance(color, QColor):
         return ("qcolor", color.rgba())
+    if isinstance(color, Colors):
+        return ("colors", int(color.value))
     if isinstance(color, (str, int, tuple)):
         return color
     return str(color)
@@ -50,18 +56,39 @@ class ProceduralGraphics:
         return pixmap
 
     @staticmethod
-    def _to_qcolor(color: Union[QtColor, tuple[int, ...], int]) -> QColor:
+    def to_qcolor(color: ResolvableColor) -> QColor:
+        """
+        Converts any supported API, Qt, tuple, hex, or rgba()-capable color
+        into a QColor.
+        """
         if isinstance(color, QColor):
             return color
+        if isinstance(color, Qt.GlobalColor):
+            return QColor(color)
+        if isinstance(color, Colors):
+            return QColor(Qt.GlobalColor(color.value))
         if isinstance(color, tuple):
-            return QColor(*color)
-        return QColor(color)
+            if len(color) == 3:
+                return QColor(color[0], color[1], color[2])
+            if len(color) == 4:
+                return QColor(color[0], color[1], color[2], color[3])
+            return QColor(str(color))
+        if isinstance(color, str):
+            return QColor(color)
+        if isinstance(color, int):
+            return QColor(color)
+        rgba_fn: object = getattr(color, "rgba", None)
+        if callable(rgba_fn):
+            rgba_val: object = rgba_fn()
+            if isinstance(rgba_val, int):
+                return QColor.fromRgba(rgba_val)
+        return QColor(str(color))
 
     @staticmethod
     def create_dot(radius: int, color: QtColor) -> QPixmap:
         """Generates a solid anti-aliased circular dot pixmap."""
         radius = max(1, int(radius))
-        qcolor: QColor = ProceduralGraphics._to_qcolor(color)
+        qcolor: QColor = ProceduralGraphics.to_qcolor(color)
         diameter: int = radius * 2
 
         pixmap = QPixmap(diameter, diameter)
@@ -80,7 +107,7 @@ class ProceduralGraphics:
     def create_square(size: int, color: QtColor) -> QPixmap:
         """Generates a solid square pixmap."""
         size = max(1, int(size))
-        qcolor: QColor = ProceduralGraphics._to_qcolor(color)
+        qcolor: QColor = ProceduralGraphics.to_qcolor(color)
 
         pixmap = QPixmap(size, size)
         pixmap.fill(Qt.GlobalColor.transparent)
@@ -97,7 +124,7 @@ class ProceduralGraphics:
         """Generates an anti-aliased hollow ring pixmap."""
         radius = max(1, int(radius))
         thickness = max(1, int(thickness))
-        qcolor: QColor = ProceduralGraphics._to_qcolor(color)
+        qcolor: QColor = ProceduralGraphics.to_qcolor(color)
         diameter: int = radius * 2
 
         pixmap = QPixmap(diameter, diameter)
@@ -126,8 +153,8 @@ class ProceduralGraphics:
     ) -> QPixmap:
         """Generates a radial gradient glowing circular particle texture."""
         radius = max(1, int(radius))
-        core_clr: QColor = ProceduralGraphics._to_qcolor(core_color)
-        outer_clr: QColor = ProceduralGraphics._to_qcolor(outer_color)
+        core_clr: QColor = ProceduralGraphics.to_qcolor(core_color)
+        outer_clr: QColor = ProceduralGraphics.to_qcolor(outer_color)
         diameter: int = radius * 2
 
         pixmap = QPixmap(diameter, diameter)

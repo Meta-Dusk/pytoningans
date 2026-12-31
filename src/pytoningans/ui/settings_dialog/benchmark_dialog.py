@@ -1,12 +1,11 @@
 """Interactive System Performance Benchmark dialog for Settings -> Graphics."""
 from __future__ import annotations
 
-import os
-import time
-from typing import Optional
+import os, time
+from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QCloseEvent, QColor, QGuiApplication, QResizeEvent
 from PySide6.QtWidgets import (
     QDialog,
     QFrame,
@@ -23,18 +22,27 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from ...core.benchmark import (
+    DEFAULT_ACCEL_ENTITY_COUNT,
+    DEFAULT_ACCEL_PARTICLE_COUNT,
     DEFAULT_BENCHMARK_COUNTS,
     DEFAULT_TICKS_PER_STAGE,
+    AccelComparisonResult,
     BenchmarkRecommendation,
     BenchmarkReport,
     BenchmarkStageResult,
     recommend_from_stages,
     run_benchmark_stage,
+    run_entity_accel_comparison,
+    run_particle_accel_comparison,
 )
 from ...core.settings import SettingsManager
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import get_active_palette
 from ..title_bar import CustomTitleBar
+
+if TYPE_CHECKING:
+    from PySide6.QtGui import QScreen
+    from ..theme import ThemePalette
 
 
 def _rating_for_ms(avg_ms: float) -> tuple[str, str]:
@@ -49,7 +57,7 @@ def _rating_for_ms(avg_ms: float) -> tuple[str, str]:
 
 
 class SystemBenchmarkDialog(QDialog):
-    """Runs an isolated synthetic simulation test and applies recommended caps."""
+    """Runs an isolated synthetic simulation stress-test and acceleration comparison."""
 
     recommendations_applied = Signal()
 
@@ -59,14 +67,16 @@ class SystemBenchmarkDialog(QDialog):
         self._cancelled: bool = False
         self._stage_idx: int = 0
         self._stages: list[BenchmarkStageResult] = []
+        self._comparisons: list[AccelComparisonResult] = []
         self._started_at: float = 0.0
         self._report: Optional[BenchmarkReport] = None
+        self._total_steps: int = len(DEFAULT_BENCHMARK_COUNTS) + 2
         self._setup_ui()
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
-        self.setMinimumSize(560, 540)
-        self.resize(660, 620)
+        self.setMinimumSize(620, 620)
+        self.resize(720, 720)
 
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
@@ -83,9 +93,10 @@ class SystemBenchmarkDialog(QDialog):
         layout.setSpacing(10)
 
         intro = QLabel(
-            f"Runs an isolated off-screen simulation test across "
-            f"{DEFAULT_BENCHMARK_COUNTS[0]}–{DEFAULT_BENCHMARK_COUNTS[-1]} synthetic entities "
-            f"to recommend safe spawn limits and visual toggles. "
+            f"Stress-tests {DEFAULT_BENCHMARK_COUNTS[0]}-{DEFAULT_BENCHMARK_COUNTS[-1]} "
+            f"synthetic entities off-screen and compares standard vs accelerated "
+            f"pipelines ({DEFAULT_ACCEL_ENTITY_COUNT} entities, "
+            f"{DEFAULT_ACCEL_PARTICLE_COUNT} particles). "
             f"Active desktop entities are not affected. "
             f"(Detected CPU threads: {os.cpu_count() or 1})"
         )
@@ -98,7 +109,7 @@ class SystemBenchmarkDialog(QDialog):
         layout.addWidget(self.status_lbl)
 
         self.progress_bar = QProgressBar()
-        self.progress_bar.setRange(0, len(DEFAULT_BENCHMARK_COUNTS))
+        self.progress_bar.setRange(0, self._total_steps)
         self.progress_bar.setValue(0)
         self.progress_bar.setFixedHeight(10)
         self.progress_bar.setTextVisible(False)
@@ -117,7 +128,27 @@ class SystemBenchmarkDialog(QDialog):
         self.results_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.results_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
         self.results_table.setMinimumHeight(210)
-        layout.addWidget(self.results_table, stretch=1)
+        layout.addWidget(self.results_table, stretch=2)
+
+        accel_lbl = QLabel("Acceleration Impact Comparison:")
+        accel_lbl.setObjectName("SectionHeader")
+        layout.addWidget(accel_lbl)
+
+        self.accel_table = QTableWidget(0, 4)
+        self.accel_table.setHorizontalHeaderLabels(
+            ["Workload", "Standard", "Accelerated", "Speedup"]
+        )
+        a_header = self.accel_table.horizontalHeader()
+        if a_header is not None:
+            a_header.setSectionResizeMode(QHeaderView.ResizeMode.Stretch)
+        a_vheader = self.accel_table.verticalHeader()
+        if a_vheader is not None:
+            a_vheader.setVisible(False)
+        self.accel_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
+        self.accel_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
+        self.accel_table.setMinimumHeight(96)
+        self.accel_table.setMaximumHeight(130)
+        layout.addWidget(self.accel_table, stretch=1)
 
         pal = get_active_palette()
         self.rec_card = QFrame()
@@ -140,7 +171,7 @@ class SystemBenchmarkDialog(QDialog):
         rec_layout.addLayout(rec_top)
 
         self.rec_summary_lbl = QLabel(
-            "Click Run Benchmark to measure your system's simulation headroom."
+            "Click Run Benchmark to measure your system's simulation headroom and acceleration gains."
         )
         self.rec_summary_lbl.setObjectName("HelperText")
         self.rec_summary_lbl.setWordWrap(True)
@@ -184,18 +215,28 @@ class SystemBenchmarkDialog(QDialog):
         )
 
     def _expand_to_fit_results(self) -> None:
-        header = self.results_table.horizontalHeader()
+        header: QHeaderView = self.results_table.horizontalHeader()
         header_h: int = header.height() if header is not None else 28
         rows_h: int = sum(
             self.results_table.rowHeight(r)
             for r in range(self.results_table.rowCount())
         )
         table_needed: int = max(210, header_h + rows_h + 6)
-        delta_h: int = table_needed - self.results_table.height()
+        delta_h: int = max(0, table_needed - self.results_table.height())
+
+        a_header: QHeaderView = self.accel_table.horizontalHeader()
+        a_header_h: int = a_header.height() if a_header is not None else 26
+        a_rows_h: int = sum(
+            self.accel_table.rowHeight(r)
+            for r in range(self.accel_table.rowCount())
+        )
+        accel_needed: int = max(96, a_header_h + a_rows_h + 6)
+        delta_h += max(0, accel_needed - self.accel_table.height())
+
         if delta_h <= 0:
             return
         target_h: int = self.height() + delta_h
-        screen = QGuiApplication.primaryScreen()
+        screen: Optional[QScreen] = QGuiApplication.primaryScreen()
         if screen is not None:
             target_h = min(target_h, int(screen.availableGeometry().height() * 0.85))
         if target_h > self.height():
@@ -203,41 +244,68 @@ class SystemBenchmarkDialog(QDialog):
             self._position_grip()
 
     def start_benchmark(self) -> None:
-        """Begins running the incremental benchmark stages."""
+        """Begins running the incremental entity and acceleration benchmark stages."""
         if self._running:
             return
         self._running = True
         self._cancelled = False
         self._stage_idx = 0
         self._stages = []
+        self._comparisons = []
         self._report = None
         self._started_at = time.perf_counter()
         self.results_table.setRowCount(0)
+        self.accel_table.setRowCount(0)
         self.progress_bar.setValue(0)
         self.run_btn.setEnabled(False)
         self.apply_btn.setEnabled(False)
         self.tier_badge.setText("Running...")
         self.rec_values_lbl.hide()
-        self.status_lbl.setText("Preparing benchmark...")
+        self.status_lbl.setText("Preparing stress-test benchmark...")
         QTimer.singleShot(20, self._run_next_stage)
 
     def _run_next_stage(self) -> None:
         if self._cancelled or not isValid(self):
             self._running = False
             return
-        if self._stage_idx >= len(DEFAULT_BENCHMARK_COUNTS):
+
+        entity_stage_count: int = len(DEFAULT_BENCHMARK_COUNTS)
+        if self._stage_idx < entity_stage_count:
+            count: int = DEFAULT_BENCHMARK_COUNTS[self._stage_idx]
+            self.status_lbl.setText(
+                f"Testing {count} entities ({self._stage_idx + 1}/{self._total_steps})..."
+            )
+            stage_ticks: int = (
+                12 if count >= 500 else DEFAULT_TICKS_PER_STAGE
+            )
+            result: BenchmarkStageResult = run_benchmark_stage(
+                count,
+                ticks=stage_ticks,
+                use_spatial_hash=(count >= 200),
+            )
+            self._stages.append(result)
+            self._append_stage_row(result)
+        elif self._stage_idx == entity_stage_count:
+            self.status_lbl.setText(
+                f"Comparing {DEFAULT_ACCEL_ENTITY_COUNT} "
+                "entities: Scalar vs Spatial Hash "
+                f"({self._stage_idx + 1}/{self._total_steps})..."
+            )
+            comp = run_entity_accel_comparison(DEFAULT_ACCEL_ENTITY_COUNT)
+            self._comparisons.append(comp)
+            self._append_comparison_row(comp)
+        elif self._stage_idx == entity_stage_count + 1:
+            self.status_lbl.setText(
+                f"Comparing {DEFAULT_ACCEL_PARTICLE_COUNT} particles: QGraphics vs Batched "
+                f"({self._stage_idx + 1}/{self._total_steps})..."
+            )
+            comp = run_particle_accel_comparison(DEFAULT_ACCEL_PARTICLE_COUNT)
+            self._comparisons.append(comp)
+            self._append_comparison_row(comp)
+        else:
             self._finish_benchmark()
             return
 
-        count: int = DEFAULT_BENCHMARK_COUNTS[self._stage_idx]
-        self.status_lbl.setText(
-            f"Testing {count} entities ({self._stage_idx + 1}/{len(DEFAULT_BENCHMARK_COUNTS)})..."
-        )
-        result: BenchmarkStageResult = run_benchmark_stage(
-            count, ticks=DEFAULT_TICKS_PER_STAGE
-        )
-        self._stages.append(result)
-        self._append_stage_row(result)
         self._stage_idx += 1
         self.progress_bar.setValue(self._stage_idx)
         QTimer.singleShot(20, self._run_next_stage)
@@ -246,8 +314,13 @@ class SystemBenchmarkDialog(QDialog):
         row: int = self.results_table.rowCount()
         self.results_table.insertRow(row)
         rating, color_hex = _rating_for_ms(stage.avg_tick_ms)
+        ent_label: str = (
+            f"{stage.entity_count} (Hash)"
+            if stage.used_spatial_hash
+            else str(stage.entity_count)
+        )
         values: tuple[str, ...] = (
-            str(stage.entity_count),
+            ent_label,
             f"{stage.avg_tick_ms:.2f} ms",
             f"{stage.p95_tick_ms:.2f} ms",
             f"{stage.estimated_fps:.1f}",
@@ -260,6 +333,32 @@ class SystemBenchmarkDialog(QDialog):
                 item.setForeground(QColor(color_hex))
             self.results_table.setItem(row, col, item)
 
+    def _append_comparison_row(self, comp: AccelComparisonResult) -> None:
+        row: int = self.accel_table.rowCount()
+        self.accel_table.insertRow(row)
+        pal: ThemePalette = get_active_palette()
+        speedup_color: str = (
+            pal.badge_success_text
+            if comp.speedup_factor >= 1.25
+            else (
+                pal.badge_info_text
+                if comp.speedup_factor >= 1.0
+                else pal.badge_warning_text
+            )
+        )
+        values: tuple[str, ...] = (
+            comp.label,
+            f"{comp.standard_avg_ms:.2f} ms ({comp.standard_fps:.0f} FPS)",
+            f"{comp.accelerated_avg_ms:.2f} ms ({comp.accelerated_fps:.0f} FPS)",
+            f"{comp.speedup_factor:.2f}x",
+        )
+        for col, text in enumerate(values):
+            item = QTableWidgetItem(text)
+            item.setTextAlignment(Qt.AlignmentFlag.AlignCenter)
+            if col == 3:
+                item.setForeground(QColor(speedup_color))
+            self.accel_table.setItem(row, col, item)
+
     def _finish_benchmark(self) -> None:
         rec: BenchmarkRecommendation = recommend_from_stages(self._stages)
         elapsed: float = round(time.perf_counter() - self._started_at, 3)
@@ -268,6 +367,7 @@ class SystemBenchmarkDialog(QDialog):
             stages=tuple(self._stages),
             recommendation=rec,
             total_elapsed_s=elapsed,
+            comparisons=tuple(self._comparisons),
         )
         self._display_report(self._report)
         self._running = False
@@ -277,7 +377,7 @@ class SystemBenchmarkDialog(QDialog):
 
     def _display_report(self, report: BenchmarkReport) -> None:
         rec = report.recommendation
-        pal = get_active_palette()
+        pal: ThemePalette = get_active_palette()
         tier_colors: dict[str, str] = {
             "Ultra": pal.badge_success_text,
             "High": pal.badge_info_text,
@@ -291,11 +391,13 @@ class SystemBenchmarkDialog(QDialog):
             f"color: {badge_color}; font-weight: bold; padding: 1px 8px;"
         )
         self.rec_summary_lbl.setText(rec.summary)
-        ent_txt = "Unlimited" if rec.max_entities == 0 else str(rec.max_entities)
-        str_txt = "Unlimited" if rec.max_structures == 0 else str(rec.max_structures)
-        itm_txt = "Unlimited" if rec.max_items == 0 else str(rec.max_items)
-        preload_txt = "On" if rec.preload_menus_on_startup else "Off"
-        anim_txt = "On" if rec.enable_ui_animations else "Off"
+        ent_txt: str = "Unlimited" if rec.max_entities == 0 else str(rec.max_entities)
+        str_txt: str = (
+            "Unlimited" if rec.max_structures == 0 else str(rec.max_structures)
+        )
+        itm_txt: str = "Unlimited" if rec.max_items == 0 else str(rec.max_items)
+        preload_txt: str = "On" if rec.preload_menus_on_startup else "Off"
+        anim_txt: str = "On" if rec.enable_ui_animations else "Off"
         self.rec_values_lbl.setText(
             f"Entities: {ent_txt}  •  Structures: {str_txt}  •  Items: {itm_txt}  •  "
             f"Preload Menus: {preload_txt}  •  UI Animations: {anim_txt}"
@@ -309,7 +411,10 @@ class SystemBenchmarkDialog(QDialog):
         self.results_table.setRowCount(0)
         for stage in report.stages:
             self._append_stage_row(stage)
-        self.progress_bar.setValue(len(DEFAULT_BENCHMARK_COUNTS))
+        self.accel_table.setRowCount(0)
+        for comp in report.comparisons:
+            self._append_comparison_row(comp)
+        self.progress_bar.setValue(self._total_steps)
         self._display_report(report)
         self.apply_btn.setEnabled(True)
 
@@ -329,11 +434,11 @@ class SystemBenchmarkDialog(QDialog):
         self.status_lbl.setText(f"Applied '{rec.tier}' recommendations to Settings.")
         return True
 
-    def resizeEvent(self, event) -> None:  # type: ignore[override]
+    def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self._position_grip()
 
-    def closeEvent(self, event) -> None:  # type: ignore[override]
+    def closeEvent(self, event: QCloseEvent) -> None:
         self._cancelled = True
         self._running = False
         super().closeEvent(event)

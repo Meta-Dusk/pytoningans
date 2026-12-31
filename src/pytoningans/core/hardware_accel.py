@@ -10,7 +10,7 @@ from enum import StrEnum, unique
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter
+from PySide6.QtGui import QColor, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsItem
 
 from .settings import HardwareAccelerationMode, SettingsManager
@@ -303,8 +303,32 @@ class BatchedParticleField:
         return n
 
 
+_DOT_SPRITE_CACHE: dict[tuple[int, int], QPixmap] = {}
+_MAX_DOT_SPRITE_CACHE: int = 128
+
+
+def _get_dot_pixmap(argb: int, radius_px: int) -> QPixmap:
+    key: tuple[int, int] = (argb, radius_px)
+    cached: Optional[QPixmap] = _DOT_SPRITE_CACHE.get(key)
+    if cached is not None:
+        return cached
+    if len(_DOT_SPRITE_CACHE) >= _MAX_DOT_SPRITE_CACHE:
+        _DOT_SPRITE_CACHE.clear()
+    diameter: int = max(2, radius_px * 2)
+    pix = QPixmap(diameter, diameter)
+    pix.fill(Qt.GlobalColor.transparent)
+    p = QPainter(pix)
+    p.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(QColor.fromRgba(argb))
+    p.drawEllipse(0, 0, diameter, diameter)
+    p.end()
+    _DOT_SPRITE_CACHE[key] = pix
+    return pix
+
+
 class BatchedFieldItem(QGraphicsItem):
-    """Single-item painter rendering all particles in a `BatchedParticleField`."""
+    """Single-item painter blitting cached dot pixmaps for a `BatchedParticleField`."""
 
     def __init__(
         self,
@@ -340,16 +364,116 @@ class BatchedFieldItem(QGraphicsItem):
         max_lifetimes: array.array[float] = self.field.max_lifetimes
         colors_argb: array.array[int] = self.field.colors_argb
 
-        painter.setPen(Qt.PenStyle.NoPen)
-        color = QColor()
+        dp = painter.drawPixmap
+        last_key: tuple[int, int] = (-1, -1)
+        last_pix: Optional[QPixmap] = None
+        last_opacity: float = 1.0
+
         for i in range(n):
-            color.setRgba(colors_argb[i])
+            argb: int = colors_argb[i]
+            r_int: int = max(1, int(round(radii[i])))
+            key: tuple[int, int] = (argb, r_int)
+            if key != last_key:
+                last_key = key
+                last_pix = _get_dot_pixmap(argb, r_int)
             ratio: float = lifetimes[i] / max(0.01, max_lifetimes[i])
-            if ratio < 0.35:
-                color.setAlphaF(max(0.0, (ratio / 0.35) * color.alphaF()))
-            r: float = radii[i]
-            painter.setBrush(color)
-            painter.drawEllipse(QRectF(xs[i] - r, ys[i] - r, r * 2.0, r * 2.0))
+            opacity: float = round(max(0.0, ratio / 0.35), 1) if ratio < 0.35 else 1.0
+            if opacity != last_opacity:
+                painter.setOpacity(opacity)
+                last_opacity = opacity
+            if last_pix is not None:
+                dp(int(xs[i] - r_int), int(ys[i] - r_int), last_pix)
+
+        if last_opacity != 1.0:
+            painter.setOpacity(1.0)
+
+
+class SpatialHashGrid[T]:
+    """Uniform spatial hash grid for fast O(N) broad-phase proximity and rect queries."""
+
+    def __init__(self, *, cell_size: float = 128.0) -> None:
+        self.cell_size: float = max(8.0, float(cell_size))
+        self._inv_cell: float = 1.0 / self.cell_size
+        self._cells: dict[tuple[int, int], list[T]] = {}
+
+    def clear(self) -> None:
+        self._cells.clear()
+
+    def insert_point(self, item: T, x: float, y: float) -> None:
+        key: tuple[int, int] = (
+            math.floor(x * self._inv_cell),
+            math.floor(y * self._inv_cell),
+        )
+        bucket: Optional[list[T]] = self._cells.get(key)
+        if bucket is None:
+            self._cells[key] = [item]
+        else:
+            bucket.append(item)
+
+    def query_radius(self, x: float, y: float, radius: float) -> list[T]:
+        inv: float = self._inv_cell
+        min_cx: int = math.floor((x - radius) * inv)
+        max_cx: int = math.floor((x + radius) * inv)
+        min_cy: int = math.floor((y - radius) * inv)
+        max_cy: int = math.floor((y + radius) * inv)
+        results: list[T] = []
+        cells = self._cells
+        for cx in range(min_cx, max_cx + 1):
+            for cy in range(min_cy, max_cy + 1):
+                bucket = cells.get((cx, cy))
+                if bucket is not None:
+                    results.extend(bucket)
+        return results
+
+    def insert_rect(
+        self,
+        item: T,
+        left: float,
+        top: float,
+        right: float,
+        bottom: float,
+    ) -> None:
+        inv: float = self._inv_cell
+        min_cx: int = math.floor(left * inv)
+        max_cx: int = math.floor(right * inv)
+        min_cy: int = math.floor(top * inv)
+        max_cy: int = math.floor(bottom * inv)
+        cells = self._cells
+        for cx in range(min_cx, max_cx + 1):
+            for cy in range(min_cy, max_cy + 1):
+                key: tuple[int, int] = (cx, cy)
+                bucket = cells.get(key)
+                if bucket is None:
+                    cells[key] = [item]
+                else:
+                    bucket.append(item)
+
+    def query_rect(
+        self,
+        left: float,
+        top: float,
+        right: float,
+        bottom: float,
+    ) -> list[T]:
+        inv: float = self._inv_cell
+        min_cx: int = math.floor(left * inv)
+        max_cx: int = math.floor(right * inv)
+        min_cy: int = math.floor(top * inv)
+        max_cy: int = math.floor(bottom * inv)
+        results: list[T] = []
+        seen: set[int] = set()
+        cells = self._cells
+        for cx in range(min_cx, max_cx + 1):
+            for cy in range(min_cy, max_cy + 1):
+                bucket = cells.get((cx, cy))
+                if bucket is None:
+                    continue
+                for item in bucket:
+                    item_id: int = id(item)
+                    if item_id not in seen:
+                        seen.add(item_id)
+                        results.append(item)
+        return results
 
 
 __all__ = [
@@ -358,6 +482,7 @@ __all__ = [
     "BatchedParticleField",
     "HardwareAccelCapabilities",
     "HardwareAccelStatus",
+    "SpatialHashGrid",
     "evaluate_accel_status",
     "probe_hardware_capabilities",
 ]

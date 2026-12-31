@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import QDialog, QWidget
 
@@ -39,6 +39,7 @@ class ModBrowserDialogBase(QDialog):
     settings_manager: SettingsManager
     _active_workers: list[Any]
     _force_close: bool
+    _initial_load_started: bool
     _render_generation: int
     _pending_render_items: list[CommunityModItem]
     _pending_render_installed: int
@@ -79,13 +80,15 @@ class ModBrowserDialogBase(QDialog):
         )
 
     def prepare_for_show(self) -> None:
-        """Restores RPC context when re-showing the cached Mod Browser dialog."""
+        """Restores RPC context and triggers deferred initial load on first open."""
         DiscordRPCManager.get().push_context(
             "mod_browser",
             details="Browsing Mods",
             state="Just Browsing",
             widget=self,
         )
+        if not self._initial_load_started:
+            QTimer.singleShot(0, self._dlg()._on_initial_load)
 
     def force_close(self) -> None:
         """Permanently closes the cached Mod Browser without destroying live workers."""

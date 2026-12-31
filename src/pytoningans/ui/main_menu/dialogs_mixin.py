@@ -102,7 +102,6 @@ class _MainMenuDialogsMixin:
                 self.manager.mod_manager, main_menu=menu, defer_initial_load=True
             )
             dlg.mods_updated.connect(self._on_external_mods_updated)
-            dlg._on_initial_load()
             self.browser_dialog = dlg
 
         return (

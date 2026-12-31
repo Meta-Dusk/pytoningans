@@ -72,6 +72,27 @@ class AuthSessionStore:
         self.is_offline: bool = False
         self.last_expiry_reason: Optional[str] = None
         self._last_touch_save_at: float = 0.0
+        self._refresh_lock: threading.RLock = threading.RLock()
+        self._refresh_token_loaded: bool = False
+
+    def _ensure_refresh_token_loaded(self) -> str:
+        """Lazily reads the refresh token from OS Keychain on first cloud access."""
+        session: Optional[AuthSession] = self.current_session
+        if session is None or is_local_session(session):
+            return ""
+        if not self._refresh_token_loaded:
+            try:
+                stored: str = (
+                    keyring.get_password(
+                        KEYRING_SERVICE_NAME, KEYRING_ACCOUNT_NAME
+                    ) or ""
+                )
+            except Exception as e:
+                logger.warning(f"Failed to read refresh token from OS Keychain: {e}")
+                stored = ""
+            session.refresh_token = stored
+            self._refresh_token_loaded = True
+        return session.refresh_token
 
     # ------------------------------------------------------------------
     # Expiration policy helpers
@@ -165,17 +186,17 @@ class AuthSessionStore:
             return
 
         try:
-            data: dict[str, Any] = json.loads(self._session_path.read_text(encoding="utf-8"))
+            data: dict[str, Any] = json.loads(
+                self._session_path.read_text(encoding="utf-8")
+            )
             user: UserProfile = self._build_user_from_session_data(data.get("user", {}))
-
-            stored_refresh_token = keyring.get_password(
-                KEYRING_SERVICE_NAME, KEYRING_ACCOUNT_NAME
-            ) or ""
 
             now: float = time.time()
             raw_signed_in = data.get("signed_in_at")
             migrated_legacy: bool = raw_signed_in is None
-            signed_in_at: float = float(raw_signed_in) if raw_signed_in is not None else now
+            signed_in_at: float = (
+                float(raw_signed_in) if raw_signed_in is not None else now
+            )
             last_active_at: float = float(data.get("last_active_at", signed_in_at))
             remember_me: bool = bool(data.get("remember_me", False))
             session_expires_at: float = float(
@@ -184,7 +205,7 @@ class AuthSessionStore:
 
             self.current_session = AuthSession(
                 access_token="",  #? Populated lazily on demand when within valid window
-                refresh_token=stored_refresh_token,
+                refresh_token="",  #? Loaded lazily from OS Keychain on first cloud call
                 user=user,
                 expires_at=float(data.get("expires_at", 0.0)),
                 signed_in_at=signed_in_at,
@@ -192,20 +213,23 @@ class AuthSessionStore:
                 session_expires_at=session_expires_at,
                 remember_me=remember_me,
             )
+            self._refresh_token_loaded = is_local_session(self.current_session)
 
             is_expired, reason = self.check_session_expiry(now=now)
             if is_expired:
-                self._expire_session(reason or "Your session has expired. Please sign in again.")
+                self._expire_session(
+                    reason or "Your session has expired. Please sign in again."
+                )
                 return
 
             if migrated_legacy and not is_local_session(self.current_session):
                 self._save_metadata_only()
 
             if on_refresh is not None and (
-                self.current_session.refresh_token
-                and not is_local_session(self.current_session)
-                and self.current_session.access_token
-                and now >= self.current_session.expires_at - 60
+                self.current_session.refresh_token and
+                not is_local_session(self.current_session) and
+                self.current_session.access_token and
+                now >= self.current_session.expires_at - 60
             ):
                 threading.Thread(target=on_refresh, daemon=True).start()
         except Exception as e:
@@ -219,6 +243,7 @@ class AuthSessionStore:
         Persists the short refresh token to the OS Keychain and user metadata to disk.
         """
         if self.current_session is None:
+            self._refresh_token_loaded = True
             if self._session_path.exists():
                 try:
                     self._session_path.unlink()
@@ -239,6 +264,7 @@ class AuthSessionStore:
                     KEYRING_ACCOUNT_NAME,
                     self.current_session.refresh_token,
                 )
+                self._refresh_token_loaded = True
 
             self._save_metadata_only()
             self._last_touch_save_at = time.time()
@@ -256,63 +282,64 @@ class AuthSessionStore:
         Refreshes the access token using the current refresh token against Supabase Auth.
         Enforces local session expiration policy and preserves the original hard deadline.
         """
-        if (
-            self.current_session is None or
-            not self._config.is_cloud_configured or
-            is_local_session(self.current_session) or
-            not self.current_session.refresh_token
-        ):
-            return False
+        with self._refresh_lock:
+            if (
+                self.current_session is None or
+                not self._config.is_cloud_configured or
+                is_local_session(self.current_session)
+            ):
+                return False
 
-        is_expired, reason = self.check_session_expiry()
-        if is_expired:
-            self._expire_session(reason or "Your session has expired. Please sign in again.")
-            return False
+            refresh_token: str = self._ensure_refresh_token_loaded()
+            if not refresh_token:
+                return False
 
-        endpoint: str = self._config.auth_endpoint("/auth/v1/token?grant_type=refresh_token")
-        payload: bytes = json.dumps(
-            {"refresh_token": self.current_session.refresh_token}
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            endpoint, data=payload, headers=self._config.build_headers(), method="POST"
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=10) as resp:
-                data: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
-                new_access_token: str = data.get("access_token", "")
-                if new_access_token:
-                    now: float = time.time()
-                    self.current_session.access_token = new_access_token
-                    self.current_session.refresh_token = data.get(
-                        "refresh_token", self.current_session.refresh_token
+            is_expired, reason = self.check_session_expiry()
+            if is_expired:
+                self._expire_session(reason or "Your session has expired. Please sign in again.")
+                return False
+
+            endpoint: str = self._config.auth_endpoint("/auth/v1/token?grant_type=refresh_token")
+            payload: bytes = json.dumps({"refresh_token": refresh_token}).encode("utf-8")
+            req = urllib.request.Request(
+                endpoint, data=payload, headers=self._config.build_headers(), method="POST"
+            )
+            try:
+                with urllib.request.urlopen(req, timeout=10) as resp:
+                    data: dict[str, Any] = json.loads(resp.read().decode("utf-8"))
+                    new_access_token: str = data.get("access_token", "")
+                    if new_access_token:
+                        now: float = time.time()
+                        self.current_session.access_token = new_access_token
+                        self.current_session.refresh_token = data.get(
+                            "refresh_token", self.current_session.refresh_token
+                        )
+                        self.current_session.expires_at = now + int(data.get("expires_in", 3600))
+                        self.current_session.last_active_at = now
+                        #? signed_in_at, session_expires_at, and remember_me stay intact
+                        self.save()
+                        return True
+            except urllib.error.HTTPError as err:
+                # 400 / 401: Refresh token invalid or revoked -> perform full logout + notify UI
+                if err.code in (400, 401):
+                    self._expire_session(
+                        "Your session expired or was revoked on the server. Please sign in again."
                     )
-                    self.current_session.expires_at = now + int(data.get("expires_in", 3600))
-                    self.current_session.last_active_at = now
-                    #? signed_in_at, session_expires_at, and remember_me stay intact
-                    self.save()
-                    return True
-                
-        except urllib.error.HTTPError as err:
-            # 400 / 401: Refresh token invalid or revoked -> perform full logout + notify UI
-            if err.code in (400, 401):
-                self._expire_session(
-                    "Your session expired or was revoked on the server. Please sign in again."
-                )
-            else:
+                else:
+                    self.is_offline = True
+            except (urllib.error.URLError, TimeoutError, OSError) as err:
+                # Network connection error -> retain session for offline mode
+                err_msg: str = f"Network unavailable during token refresh ({err}). Operating offline."
+                logger.info(err_msg)
+                print(err_msg)
                 self.is_offline = True
-        except (urllib.error.URLError, TimeoutError, OSError) as err:
-            # Network connection error -> retain session for offline mode
-            err_msg: str = f"Network unavailable during token refresh ({err}). Operating offline."
-            logger.info(err_msg)
-            print(err_msg)
-            self.is_offline = True
-        except Exception as e:
-            err_msg: str = f"Unexpected error during refresh: {e}"
-            logger.error(err_msg)
-            print(err_msg)
-            self.is_offline = True
-            
-        return False
+            except Exception as e:
+                err_msg: str = f"Unexpected error during refresh: {e}"
+                logger.error(err_msg)
+                print(err_msg)
+                self.is_offline = True
+
+            return False
 
     def verify_with_server(self) -> bool:
         """
@@ -347,28 +374,31 @@ class AuthSessionStore:
 
     def ensure_valid(self) -> bool:
         """
-        Checks session expiry first, records activity, and refreshes the JWT only if it is
-        missing or expires within 60 seconds.
+        Checks session expiry first, records activity, and refreshes the JWT
+        only if it is missing or expires within 60 seconds.
         """
-        if (
-            self.current_session is None or
-            is_local_session(self.current_session) or
-            not self._config.is_cloud_configured
-        ):
+        with self._refresh_lock:
+            if (
+                self.current_session is None or
+                is_local_session(self.current_session) or
+                not self._config.is_cloud_configured
+            ):
+                return True
+
+            is_expired, reason = self.check_session_expiry()
+            if is_expired:
+                self._expire_session(
+                    reason or "Your session has expired. Please sign in again."
+                )
+                return False
+
+            self.touch_activity()
+            if (
+                not self.current_session.access_token or
+                time.time() >= self.current_session.expires_at - 60
+            ):
+                return self.refresh()
             return True
-
-        is_expired, reason = self.check_session_expiry()
-        if is_expired:
-            self._expire_session(reason or "Your session has expired. Please sign in again.")
-            return False
-
-        self.touch_activity()
-        if (
-            not self.current_session.access_token
-            or time.time() >= self.current_session.expires_at - 60
-        ):
-            return self.refresh()
-        return True
 
     # ------------------------------------------------------------------
     # Session data deserialization

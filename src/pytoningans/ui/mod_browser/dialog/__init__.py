@@ -61,6 +61,7 @@ class ModBrowserDialog(
         self.settings_manager = SettingsManager.get()
         self._active_workers = []
         self._force_close = False
+        self._initial_load_started = False
         self._render_generation = 0
         self._pending_render_items = []
         self._pending_render_installed = 0
@@ -106,6 +107,9 @@ class ModBrowserDialog(
 
     def _on_initial_load(self) -> None:
         """Starts initial catalog sync and admin check after the window is shown."""
+        if self._initial_load_started:
+            return
+        self._initial_load_started = True
         self._update_admin_verify_visibility()
         self._refresh_catalog()
 

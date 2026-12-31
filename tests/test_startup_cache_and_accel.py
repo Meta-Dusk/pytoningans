@@ -6,17 +6,29 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from PySide6.QtCore import QRect
+from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QColor, QImage, QPixmap
-from PySide6.QtWidgets import QApplication, QInputDialog, QMessageBox
+from PySide6.QtWidgets import QApplication, QGraphicsScene, QInputDialog, QMessageBox
 
+from pytoningans.core.api import Colors, DotShape, Pos2D
 from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.hardware_accel import (
     AccelBackendKind,
     BatchedParticleField,
+    SpatialHashGrid,
     evaluate_accel_status,
     probe_hardware_capabilities,
 )
+from pytoningans.core.particle.particle_emitter import ParticleEmitter
+from pytoningans.core.particle.particle_manager import ParticleManager
+from pytoningans.core.particle.procedural_graphics import ProceduralGraphics
+from pytoningans.core.particle.types import ParticleEmitterConfig
+from pytoningans.ui.mod_browser.auth.config import AuthConfig
+from pytoningans.ui.mod_browser.auth.session import AuthSessionStore
+from pytoningans.ui.mod_editor.panels.animation_panel.preview_panel import (
+    AnimationPreviewPanel,
+)
+from pytoningans.ui.settings_dialog.dialog import SettingsDialog
 from pytoningans.core.mod_manager import discovery
 from pytoningans.core.mod_manager.discovery import (
     ModEntryInfo,
@@ -275,3 +287,167 @@ def test_crud_system_sound_cues_fire_on_modder_panels(qapp: QApplication) -> Non
     hb_group.deleteLater()
     dlg_panel.deleteLater()
     qapp.processEvents()
+
+
+def test_spatial_hash_grid_point_and_rect_queries() -> None:
+    grid = SpatialHashGrid[str](cell_size=64.0)
+    grid.insert_point("near", 10.0, 10.0)
+    grid.insert_point("far", 500.0, 500.0)
+    nearby = grid.query_radius(15.0, 15.0, 32.0)
+    assert "near" in nearby
+    assert "far" not in nearby
+
+    rect_grid = SpatialHashGrid[tuple[str, int]](cell_size=64.0)
+    box = ("big", 1)
+    rect_grid.insert_rect(box, 0.0, 0.0, 200.0, 200.0)
+    hits: list[tuple[str, int]] = rect_grid.query_rect(10.0, 10.0, 180.0, 180.0)
+    assert hits == [box]
+
+
+def test_auth_session_load_defers_keyring_read(tmp_path: Path) -> None:
+    session_path: Path = tmp_path / "auth_session.json"
+    now: float = 1_800_000_000.0
+    session_path.write_text(
+        json.dumps(
+            {
+                "expires_at": now - 10,
+                "signed_in_at": now - 100,
+                "last_active_at": now - 10,
+                "session_expires_at": now + 86400 * 10,
+                "remember_me": True,
+                "user": {
+                    "id": "uuid-cloud-user",
+                    "username": "CloudTester",
+                    "email": "c@example.com",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    cfg = AuthConfig()
+    cfg.supabase_url = "https://example.supabase.co"
+    cfg.supabase_pub_key = "pub-key"
+
+    with patch(
+        "pytoningans.ui.mod_browser.auth.session.keyring.get_password",
+        side_effect=AssertionError("keyring must not be queried on startup load"),
+    ):
+        store = AuthSessionStore(cfg)
+        store._session_path = session_path
+        with (
+            patch("pytoningans.ui.mod_browser.auth.session.time.time", return_value=now)
+        ):
+            store.load()
+        assert store.current_session is not None
+        assert store.current_session.refresh_token == ""
+        assert store._refresh_token_loaded is False
+
+    with patch(
+        "pytoningans.ui.mod_browser.auth.session.keyring.get_password",
+        return_value="lazy-refresh-token",
+    ) as mock_get:
+        token: str = store._ensure_refresh_token_loaded()
+        assert token == "lazy-refresh-token"
+        assert mock_get.call_count == 1
+        assert store._ensure_refresh_token_loaded() == "lazy-refresh-token"
+        assert mock_get.call_count == 1
+
+
+def test_settings_dialog_size_tracks_profile_tab(
+    qapp: QApplication, isolated_settings: SettingsManager
+) -> None:
+    dlg = SettingsDialog()
+    try:
+        profile_h: int = dlg.profile_tab.sizeHint().height()
+        assert dlg.height() <= max(560, profile_h + 160)
+    finally:
+        dlg.force_close()
+        dlg.deleteLater()
+        qapp.processEvents()
+
+
+def test_preview_panel_expand_and_restore(qapp: QApplication) -> None:
+    panel = AnimationPreviewPanel()
+    try:
+        assert panel.is_expanded() is False
+        panel.set_expanded(True, expanded_height=480)
+        assert panel.is_expanded() is True
+        assert panel.preview_label.height() == 480
+        assert "Compact" in panel.expand_btn.text()
+        panel.set_preview_height(220)
+        assert panel.is_expanded() is False
+        assert panel.preview_label.height() == 220
+        assert "Expand" in panel.expand_btn.text()
+    finally:
+        panel.deleteLater()
+        qapp.processEvents()
+
+
+def test_particle_emitter_routes_to_batched_field_when_accel_engaged(
+    qapp: QApplication, isolated_settings: SettingsManager
+) -> None:
+    isolated_settings.update_settings(
+        hardware_acceleration_mode=HardwareAccelerationMode.ALWAYS
+    )
+    scene = QGraphicsScene(0, 0, 400, 300)
+    field = BatchedParticleField(max_particles=200)
+    pm = ParticleManager(scene, batched_field=field)
+    cfg = ParticleEmitterConfig(
+        pixmap=DotShape(radius=4, color="#60a5fa"),
+        pos=Pos2D(50.0, 50.0),
+        rate=100.0,
+        duration=1.0,
+    )
+    assert pm.can_use_batched_emitter(cfg) is True
+    emitter = ParticleEmitter(pm, cfg)
+    emitter.update(0.1)
+    assert field.count == 10
+    assert len(pm.active_particles) == 0
+    scene.clear()
+    scene.deleteLater()
+
+
+def test_to_qcolor_and_batched_emitter_color_inputs(
+    qapp: QApplication,
+) -> None:
+    class _DuckColor:
+        def rgba(self) -> int:
+            return 0x80112233
+
+    duck = _DuckColor()
+    assert ProceduralGraphics.to_qcolor(QColor(1, 2, 3, 255)).rgba() == 0xFF010203
+    assert ProceduralGraphics.to_qcolor(Qt.GlobalColor.green) == QColor(
+        Qt.GlobalColor.green
+    )
+    assert ProceduralGraphics.to_qcolor(Colors.red).name() == "#ff0000"
+    assert ProceduralGraphics.to_qcolor((10, 20, 30)).rgba() == QColor(10, 20, 30).rgba()
+    assert (
+        ProceduralGraphics.to_qcolor((10, 20, 30, 128)).rgba()
+        == QColor(10, 20, 30, 128).rgba()
+    )
+    assert ProceduralGraphics.to_qcolor("#60a5fa").name() == "#60a5fa"
+    assert ProceduralGraphics.to_qcolor(duck).rgba() == 0x80112233  # type: ignore[arg-type]
+
+    scene = QGraphicsScene(0, 0, 200, 200)
+    field = BatchedParticleField(max_particles=20)
+    pm = ParticleManager(scene, batched_field=field)
+    samples: list[tuple[Any, int]] = [
+        (QColor(1, 2, 3, 255), 0xFF010203),
+        (Qt.GlobalColor.green, QColor(Qt.GlobalColor.green).rgba()),
+        (Colors.red, QColor(Qt.GlobalColor.red).rgba()),
+        ((10, 20, 30), QColor(10, 20, 30).rgba()),
+        ((10, 20, 30, 128), QColor(10, 20, 30, 128).rgba()),
+        ("#60a5fa", QColor("#60a5fa").rgba()),
+        (duck, 0x80112233),
+    ]
+    try:
+        for idx, (raw_color, expected_argb) in enumerate(samples):
+            cfg = ParticleEmitterConfig(pixmap=DotShape(radius=3, color=raw_color))
+            assert pm.spawn_batched_from_emitter(
+                cfg, Pos2D(10.0, 10.0), Pos2D(0.0, 0.0), 1.0
+            )
+            assert field.colors_argb[idx] == expected_argb
+    finally:
+        pm.cleanup()
+        scene.clear()
+        scene.deleteLater()

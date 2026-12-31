@@ -59,7 +59,28 @@ class ParticleEmitter:
             spawn_count = int(self.emission_accumulator)
             if spawn_count > 0:
                 self.emission_accumulator -= spawn_count
-                self.burst(spawn_count)
+                if self.manager.can_use_batched_emitter(self.config):
+                    cfg = self.config
+                    for _ in range(spawn_count):
+                        offset = Pos2D()
+                        if cfg.spawn_radius > 0.0:
+                            angle: float = random.uniform(0, 2 * math.pi)
+                            dist: float = random.uniform(0, cfg.spawn_radius)
+                            offset = Pos2D(
+                                math.cos(angle) * dist,
+                                math.sin(angle) * dist,
+                            )
+                        spawn_pos = self.pos + offset
+                        vel = Pos2D(
+                            random.uniform(*cfg.velocity_x_range),
+                            random.uniform(*cfg.velocity_y_range),
+                        )
+                        life = random.uniform(*cfg.lifetime_range)
+                        self.manager.spawn_batched_from_emitter(
+                            cfg, spawn_pos, vel, life
+                        )
+                else:
+                    self.burst(spawn_count)
 
     def burst(self, count: int) -> list[Particle]:
         spawned_particles: list[Particle] = []

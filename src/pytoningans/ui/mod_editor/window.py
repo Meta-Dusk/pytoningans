@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QScrollArea, QFrame, QSplitter,
     QMessageBox, QLabel, QLineEdit, QTabWidget
 )
-from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtCore import QEvent, Qt, Signal, QTimer
 from PySide6.QtGui import QGuiApplication
 from shiboken6 import isValid
 
@@ -61,6 +61,8 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         self._pending_load_warning: Optional[tuple[str, str]] = None
         self._force_close: bool = False
         self._has_unsaved_changes: bool = False
+        self._was_maximized: bool = False
+        self._pre_maximize_preview_height: Optional[int] = None
         self._dirty_check_timer: QTimer = QTimer(self)
         self._dirty_check_timer.setInterval(250)
         self._dirty_check_timer.timeout.connect(self._refresh_unsaved_indicator)
@@ -632,6 +634,28 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         geom.moveCenter(screen.availableGeometry().center())
         self.move(geom.topLeft())
     
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            is_max: bool = bool(self.windowState() & Qt.WindowState.WindowMaximized)
+            if is_max and not self._was_maximized:
+                cur_h: int = self.anim_sys.preview_label.height()
+                self._pre_maximize_preview_height = cur_h
+                target_h: int = max(420, min(620, int(self.height() * 0.50)))
+                if cur_h < target_h:
+                    self.anim_sys.preview_panel.set_expanded(
+                        True, expanded_height=target_h
+                    )
+            elif not is_max and self._was_maximized:
+                restore_h: int = (
+                    self._pre_maximize_preview_height
+                    if self._pre_maximize_preview_height is not None
+                    else 220
+                )
+                self.anim_sys.preview_panel.set_preview_height(restore_h)
+                self._pre_maximize_preview_height = None
+            self._was_maximized = is_max
+
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         # Move the grip to the absolute bottom-right corner

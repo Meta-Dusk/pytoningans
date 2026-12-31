@@ -17,6 +17,7 @@ from .hardware_accel import (
     BatchedFieldItem,
     BatchedParticleField,
     HardwareAccelStatus,
+    SpatialHashGrid,
     evaluate_accel_status,
 )
 from .vision_worker import HTCLIENT, HTTRANSPARENT
@@ -147,6 +148,12 @@ class WorldOverlay(QMainWindow):
         self._frame_aabbs: Optional[
             dict[BaseEntity, tuple[float, float, float, float]]
         ] = None
+        self._frame_spatial_centers: Optional[
+            SpatialHashGrid[tuple[BaseEntity, float, float]]
+        ] = None
+        self._frame_spatial_solids: Optional[
+            SpatialHashGrid[tuple[BaseEntity, QRect]]
+        ] = None
         
         flags: Qt.WindowType = (
             Qt.WindowType.FramelessWindowHint | 
@@ -169,8 +176,10 @@ class WorldOverlay(QMainWindow):
         self.capture_item.setZValue(RenderLayer.CAPTURE_BACKING)
         self.capture_item.setVisible(False)
         
-        self.particle_manager = ParticleManager(self.scene)
         self.batched_field = BatchedParticleField()
+        self.particle_manager = ParticleManager(
+            self.scene, batched_field=self.batched_field
+        )
         self._batched_field_item = BatchedFieldItem(self.batched_field)
         self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
         self._batched_field_item.setVisible(False)
@@ -254,6 +263,7 @@ class WorldOverlay(QMainWindow):
         if conn is not None:
             self._accel_settings_conn = None
             QObject.disconnect(conn)
+        self.particle_manager.cleanup()
         super().closeEvent(event)
 
     def _apply_screen_geometry(self) -> None:
@@ -529,6 +539,14 @@ class WorldOverlay(QMainWindow):
         frame_solids: list[tuple[BaseEntity, QRect]] = []
         centers_qpt: dict[BaseEntity, QPointF] = {}
 
+        use_spatial: bool = self._accel_status.engaged
+        spatial_centers: Optional[SpatialHashGrid[tuple[BaseEntity, float, float]]] = (
+            SpatialHashGrid(cell_size=128.0) if use_spatial else None
+        )
+        spatial_solids: Optional[SpatialHashGrid[tuple[BaseEntity, QRect]]] = (
+            SpatialHashGrid(cell_size=128.0) if use_spatial else None
+        )
+
         for obj in all_objs:
             ox: float = obj.x()
             oy: float = obj.y()
@@ -540,29 +558,45 @@ class WorldOverlay(QMainWindow):
             frame_aabbs[obj] = obj._compute_union_aabb_world()
 
             mm: Optional[ModManager] = obj.mod_manager
+            is_solid: bool = bool(mm is not None and mm.solid_collision)
             if (
-                mm is not None and
-                mm.solid_collision and
+                spatial_centers is not None
+                and not is_solid
+                and not getattr(obj, "is_dead", False)
+            ):
+                spatial_centers.insert_point((obj, cx, cy), cx, cy)
+
+            if (
+                is_solid and
                 not obj.is_dragged and
                 not getattr(obj, "is_dead", False) and
                 not getattr(obj, "is_held", False)
             ):
                 for lhb in get_body_hitboxes_local(obj):
                     if lhb.width() <= 0 or lhb.height() <= 0: continue
-                    frame_solids.append((
-                        obj,
-                        QRect(
-                            int(round(ox + lhb.x())),
-                            int(round(oy + lhb.y())),
-                            lhb.width(),
-                            lhb.height(),
-                        ),
-                    ))
+                    world_rect = QRect(
+                        int(round(ox + lhb.x())),
+                        int(round(oy + lhb.y())),
+                        lhb.width(),
+                        lhb.height(),
+                    )
+                    entry: tuple[BaseEntity, QRect] = (obj, world_rect)
+                    frame_solids.append(entry)
+                    if spatial_solids is not None:
+                        spatial_solids.insert_rect(
+                            entry,
+                            float(world_rect.left()),
+                            float(world_rect.top()),
+                            float(world_rect.right()),
+                            float(world_rect.bottom()),
+                        )
 
         self._frame_all_objects = all_objs
         self._frame_centers = frame_centers
         self._frame_aabbs = frame_aabbs
         self._frame_solid_colliders = frame_solids
+        self._frame_spatial_centers = spatial_centers
+        self._frame_spatial_solids = spatial_solids
         return centers_qpt
 
     def update_systems(self, dt: int) -> None:
@@ -592,6 +626,8 @@ class WorldOverlay(QMainWindow):
             self._frame_solid_colliders = None
             self._frame_centers = None
             self._frame_aabbs = None
+            self._frame_spatial_centers = None
+            self._frame_spatial_solids = None
 
         # Tick particles, emitters, and projectile collisions
         if (
