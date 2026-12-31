@@ -109,6 +109,24 @@ from .collections import (
     ModCollectionManager,
 )
 
+from .sprite_ops import (
+    MAX_CELL_PADDING_PX,
+    MAX_SPRITE_SHEET_DIM,
+    CellAlignment,
+    CombineLayoutMode,
+    CombineRowMapping,
+    CombineSheetResult,
+    CombineSheetSpec,
+    CombineSourceSheet,
+    SheetTransformResult,
+    combine_sprite_sheets,
+    pad_or_crop_cells,
+    save_sheet_image,
+    scale_sheet_image,
+    transform_sheet_cells,
+    trim_and_normalize_cells,
+)
+
 __all__ = [
     # Core
     "ModManager",
@@ -203,4 +221,21 @@ __all__ = [
     "CollectionStatusReport",
     "ModCollection",
     "ModCollectionManager",
+
+    # Sprite Sheet Operations
+    "MAX_CELL_PADDING_PX",
+    "MAX_SPRITE_SHEET_DIM",
+    "CellAlignment",
+    "CombineLayoutMode",
+    "CombineRowMapping",
+    "CombineSheetResult",
+    "CombineSheetSpec",
+    "CombineSourceSheet",
+    "SheetTransformResult",
+    "combine_sprite_sheets",
+    "pad_or_crop_cells",
+    "save_sheet_image",
+    "scale_sheet_image",
+    "transform_sheet_cells",
+    "trim_and_normalize_cells",
 ]

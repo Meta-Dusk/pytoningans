@@ -9,6 +9,7 @@ from PySide6.QtWidgets import (
 )
 from PySide6.QtCore import Qt, Signal, QUrl, QTimer
 from PySide6.QtGui import QGuiApplication, QDesktopServices
+from shiboken6 import isValid
 
 
 from ...core.audio import AudioManager, SystemSound
@@ -20,7 +21,7 @@ from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
 
 from ...ui.title_bar import CustomTitleBar
-from ...ui.theme import repolish
+from ...ui.theme import UiIcon, apply_button_icon, repolish
 from ...ui.mod_editor.components import CollapsibleSection, CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
 from ...ui.mod_editor.resize_dialog import ResizeSpriteDialog
@@ -35,8 +36,9 @@ if TYPE_CHECKING:
     from PySide6.QtCore import QRect
     from PySide6.QtGui import QScreen, QCloseEvent, QResizeEvent
     from ...core.mod_manager import ModPack
+    from ..sprite_editor import SpriteEditorWindow
 
-
+# TODO: Refactor ModEditorWindow to be more modular or have mixins
 class ModEditorWindow(QWidget):
     mods_updated = Signal()
     switch_mod_requested = Signal()
@@ -55,6 +57,7 @@ class ModEditorWindow(QWidget):
         self.controller = ModEditorController(mod_manager)
         self._current_loaded_mod: Optional[str] = None
         self._initial_mod: Optional[str] = initial_mod
+        self.sprite_editor_window: Optional[SpriteEditorWindow] = None
         self._on_request_switch_mod: Optional[Callable[[], None]] = on_request_switch_mod
         self._pending_load_warning: Optional[tuple[str, str]] = None
         self._force_close: bool = False
@@ -341,8 +344,14 @@ class ModEditorWindow(QWidget):
         sheet_layout = QHBoxLayout()
         self.change_sheet_btn = QPushButton("Replace Sprite Sheet")
         self.resize_sheet_btn = QPushButton("Resize Sprite Sheet")
+        self.open_sprite_editor_btn = QPushButton("Sprite Editor")
+        self.open_sprite_editor_btn.setToolTip(
+            "Open the dedicated Sprite Editor to combine sheets, trim, pad, or flip frames"
+        )
+        apply_button_icon(self.open_sprite_editor_btn, UiIcon.FILE_IMAGE, size=13)
         sheet_layout.addWidget(self.change_sheet_btn)
         sheet_layout.addWidget(self.resize_sheet_btn)
+        sheet_layout.addWidget(self.open_sprite_editor_btn)
         sheet_layout.addStretch()
         self.left_layout.addLayout(sheet_layout)
 
@@ -449,6 +458,7 @@ class ModEditorWindow(QWidget):
         self.open_folder_btn.clicked.connect(self._on_open_folder_clicked)
         self.change_sheet_btn.clicked.connect(self._on_change_sheet_clicked)
         self.resize_sheet_btn.clicked.connect(self._on_resize_sheet_clicked)
+        self.open_sprite_editor_btn.clicked.connect(self._on_open_sprite_editor_clicked)
         self.behavior_stats.attack_range_changed.connect(
             self.physics_panel.refresh_attack_range
         )
@@ -691,6 +701,9 @@ class ModEditorWindow(QWidget):
             return
         DiscordRPCManager.get().pop_context("mod_editor")
         self._dirty_check_timer.stop()
+        if self.sprite_editor_window is not None and isValid(self.sprite_editor_window):
+            self.sprite_editor_window.force_close()
+            self.sprite_editor_window = None
         if self.anim_sys is not None and self.anim_sys._preview_timer:
             self.anim_sys._preview_timer.stop()
         self.sound_panel.preview_bar.cleanup()
@@ -778,3 +791,36 @@ class ModEditorWindow(QWidget):
             )
         else:
             QMessageBox.warning(self, "Error", "Failed to resize sprite sheet.")
+
+    def _on_open_sprite_editor_clicked(self) -> None:
+        mod_folder: Optional[str] = self._current_loaded_mod
+        if mod_folder is None:
+            return
+        from ..sprite_editor import SpriteEditorWindow
+
+        if self._has_unsaved_changes:
+            reply = QMessageBox.question(
+                self,
+                "Unsaved Config Changes",
+                "You have unsaved Mod Editor changes. Save them before opening the "
+                "Sprite Editor so grid updates stay in sync?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            )
+            if reply == QMessageBox.StandardButton.Yes:
+                self._save_changes(show_confirmation=False)
+
+        win = self.sprite_editor_window
+        if not isinstance(win, SpriteEditorWindow) or not isValid(win):
+            win = SpriteEditorWindow()
+            win.sheet_saved.connect(self._on_sprite_editor_saved)
+            self.sprite_editor_window = win
+        if win.load_mod(self.controller.manager, mod_folder):
+            win.show()
+            win.raise_()
+            win.activateWindow()
+
+    def _on_sprite_editor_saved(self, mod_id: str, _cols: int, _rows: int) -> None:
+        if self._current_loaded_mod == mod_id:
+            self._current_loaded_mod = None
+            self._on_mod_changed(mod_id)
+        self.mods_updated.emit()

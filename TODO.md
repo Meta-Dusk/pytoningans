@@ -23,7 +23,7 @@ but around medium effort required.
 
 - [P4] Make a website just for hosting the downloads (this will be the alternative for downloading the app, but its download link will just use GitHub as the download mirror). This website will contain a much more stylized approach on showcasing the app (for people who don't want to use GitHub).
 - [P6] Make a GitHub banner for the repo.
-- [P6] Maybe transfer some features into a new window: the `Sprite Editor`.
+- [P6] Add per-pixel drawing and editing tools to the `Sprite Editor` window (Batch 2).
 
 ### [P6] Immersive Conversations Modpack
 
@@ -52,4 +52,4 @@ None for now.
 
 ## Mod Editor Improvements
 
-- [P6] Add method to combine multiple sprite sheets, to lessen burden on the modder (this could be in the new sprite editor window if ever implemented).
+None for now.

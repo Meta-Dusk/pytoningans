@@ -50,7 +50,7 @@ class ResizeSpriteDialog(QDialog):
         self._syncing: bool = False
 
         self.setWindowTitle("Resize Sprite" if is_static else "Resize Sprite Sheet")
-        self.setMinimumWidth(380)
+        self.setMinimumWidth(440)
         self._build_ui()
         self._connect_signals()
         self._update_preview_label()
@@ -83,8 +83,10 @@ class ResizeSpriteDialog(QDialog):
         self.preset_buttons: list[QPushButton] = []
         for pct in (50, 200, 300, 400):
             btn = QPushButton(f"{pct}%")
-            btn.setFixedWidth(48)
-            btn.clicked.connect(lambda _=False, p=float(pct): self.scale_spin.setValue(p))
+            btn.setObjectName("RowBtn")
+            btn.clicked.connect(
+                lambda _=False, p=float(pct): self.scale_spin.setValue(p)
+            )
             scale_row.addWidget(btn)
             self.preset_buttons.append(btn)
         form.addRow("Scale:", scale_row)

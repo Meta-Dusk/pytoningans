@@ -127,6 +127,10 @@ def _populate_entry_menu(
         get_themed_icon(UiIcon.EDIT, size=16), "Edit in Mod Editor"
     )
     edit_act.triggered.connect(hub._on_edit_clicked)
+    sprite_act = menu.addAction(
+        get_themed_icon(UiIcon.FILE_IMAGE, size=16), "Open in Sprite Editor"
+    )
+    sprite_act.triggered.connect(hub._on_open_sprite_editor_clicked)
     rename_act = menu.addAction(
         get_themed_icon(UiIcon.EDIT, size=16), "Rename Mod..."
     )
