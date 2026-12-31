@@ -32,6 +32,13 @@ class ScreenshotSaveMode(StrEnum):
     ASK_SAVE_AS = "ask_save_as"
 
 
+@unique
+class HardwareAccelerationMode(StrEnum):
+    AUTO = "auto"
+    OFF = "off"
+    ALWAYS = "always"
+
+
 @dataclass(slots=True, kw_only=True)
 class AppSettings:
     """Global user preferences and application configuration settings."""
@@ -67,6 +74,8 @@ class AppSettings:
     max_structures: int = 0
     max_items: int = 0
     preload_menus_on_startup: bool = False
+    hardware_acceleration_mode: str = HardwareAccelerationMode.AUTO
+    hardware_accel_threshold: int = 250
     enable_startup_animation: bool = True
     enable_shutdown_animation: bool = True
     enable_ui_animations: bool = True
@@ -149,6 +158,15 @@ class SettingsManager(QObject):
                 preload_menus_on_startup=bool(
                     data.get("preload_menus_on_startup", False)
                 ),
+                hardware_acceleration_mode=self._normalize_hw_accel_mode(
+                    data.get(
+                        "hardware_acceleration_mode",
+                        HardwareAccelerationMode.AUTO,
+                    )
+                ),
+                hardware_accel_threshold=self._clamp_hw_accel_threshold(
+                    data.get("hardware_accel_threshold", 250)
+                ),
                 enable_startup_animation=bool(
                     data.get("enable_startup_animation", True)
                 ),
@@ -229,6 +247,20 @@ class SettingsManager(QObject):
         if entity_type == "item":
             return self.settings.max_items
         return self.settings.max_entities
+
+    @staticmethod
+    def _normalize_hw_accel_mode(raw: Any) -> str:
+        valid: set[str] = {m.value for m in HardwareAccelerationMode}
+        val: str = str(raw or "").strip().lower()
+        return val if val in valid else HardwareAccelerationMode.AUTO
+
+    @staticmethod
+    def _clamp_hw_accel_threshold(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 250
+        return max(50, min(5000, value))
 
     @staticmethod
     def _normalize_screenshot_mode(raw: Any) -> str:
@@ -328,6 +360,8 @@ class SettingsManager(QObject):
         max_structures: Optional[int] = None,
         max_items: Optional[int] = None,
         preload_menus_on_startup: Optional[bool] = None,
+        hardware_acceleration_mode: Optional[str] = None,
+        hardware_accel_threshold: Optional[int] = None,
         enable_startup_animation: Optional[bool] = None,
         enable_shutdown_animation: Optional[bool] = None,
         enable_ui_animations: Optional[bool] = None,
@@ -520,6 +554,16 @@ class SettingsManager(QObject):
         ):
             self.settings.preload_menus_on_startup = preload_menus_on_startup
             changed = True
+        if hardware_acceleration_mode is not None:
+            norm_hw: str = self._normalize_hw_accel_mode(hardware_acceleration_mode)
+            if self.settings.hardware_acceleration_mode != norm_hw:
+                self.settings.hardware_acceleration_mode = norm_hw
+                changed = True
+        if hardware_accel_threshold is not None:
+            clamped_hw: int = self._clamp_hw_accel_threshold(hardware_accel_threshold)
+            if self.settings.hardware_accel_threshold != clamped_hw:
+                self.settings.hardware_accel_threshold = clamped_hw
+                changed = True
         if (
             enable_startup_animation is not None and
             self.settings.enable_startup_animation != enable_startup_animation

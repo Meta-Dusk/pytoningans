@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ....core.audio import AudioManager, SystemSound
 from ...theme import UiIcon, apply_button_icon
 from ..components import CollapsibleSection, create_info_widget
 from ..dialogs import DialogueLineDialog, TriggerDialog
@@ -311,6 +312,7 @@ class DialoguePanel(BasePanel):
         self._save_dialogue_state()
         self._apply_plain_filter(self.plain_filter_input.text())
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove_plain_dialogue(self) -> None:
         current_row: int = self.plain_dialogue_list.currentRow()
@@ -318,6 +320,7 @@ class DialoguePanel(BasePanel):
         self.plain_dialogue_list.takeItem(current_row)
         self._save_dialogue_state()
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_edit_plain_dialogue(self) -> None:
         current_item: Optional[QListWidgetItem] = self.plain_dialogue_list.currentItem()
@@ -332,6 +335,7 @@ class DialoguePanel(BasePanel):
         current_item.setText(text)
         self._save_dialogue_state()
         self._apply_plain_filter(self.plain_filter_input.text())
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _save_dialogue_state(self) -> None:
         if self._is_updating_ui:
@@ -351,6 +355,7 @@ class DialoguePanel(BasePanel):
         self._save_death_dialogue_state()
         self._apply_death_filter(self.death_filter_input.text())
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove_death_dialogue(self) -> None:
         current_row: int = self.death_dialogue_list.currentRow()
@@ -358,6 +363,7 @@ class DialoguePanel(BasePanel):
         self.death_dialogue_list.takeItem(current_row)
         self._save_death_dialogue_state()
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_edit_death_dialogue(self) -> None:
         current_item: Optional[QListWidgetItem] = self.death_dialogue_list.currentItem()
@@ -372,6 +378,7 @@ class DialoguePanel(BasePanel):
         current_item.setText(text)
         self._save_death_dialogue_state()
         self._apply_death_filter(self.death_filter_input.text())
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _save_death_dialogue_state(self) -> None:
         if self._is_updating_ui:
@@ -394,6 +401,7 @@ class DialoguePanel(BasePanel):
         self._save_trigger_state()
         self._apply_trigger_filter(self.trigger_filter_input.text())
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove_window_trigger(self) -> None:
         current_row: int = self.window_triggers_table.currentRow()
@@ -401,6 +409,7 @@ class DialoguePanel(BasePanel):
         self.window_triggers_table.removeRow(current_row)
         self._save_trigger_state()
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _save_trigger_state(self) -> None:
         if self._is_updating_ui:
@@ -468,3 +477,4 @@ class DialoguePanel(BasePanel):
 
         self._save_trigger_state()
         self._apply_trigger_filter(self.trigger_filter_input.text())
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)

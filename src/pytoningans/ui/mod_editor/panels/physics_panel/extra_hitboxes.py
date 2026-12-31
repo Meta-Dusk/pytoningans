@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.constants import HitboxShapeKind, HitboxType
 from pytoningans.core.mod_manager.config_io import (
     normalize_hitbox_shape, normalize_hitbox_tag,
@@ -282,6 +283,7 @@ class ExtraHitboxesGroup(QGroupBox):
         self._entries.append(new_entry)
         self._refresh_list(select_row=len(self._entries) - 1)
         self.entries_changed.emit()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_duplicate(self) -> None:
         row: int = self.list_widget.currentRow()
@@ -298,6 +300,7 @@ class ExtraHitboxesGroup(QGroupBox):
         })
         self._refresh_list(select_row=len(self._entries) - 1)
         self.entries_changed.emit()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove(self) -> None:
         row: int = self.list_widget.currentRow()
@@ -306,6 +309,7 @@ class ExtraHitboxesGroup(QGroupBox):
         self._entries.pop(row)
         self._refresh_list(select_row=min(row, len(self._entries) - 1))
         self.entries_changed.emit()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_edited(self, *_: object) -> None:
         if self._is_loading:

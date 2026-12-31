@@ -82,17 +82,45 @@ def get_thumbnail_cache_directory() -> Path:
 def get_updates_cache_directory() -> Path:
     """Safely resolves and creates Documents/PyToNingans/cache/updates."""
     docs_path = Path(
-        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
     )
     updates_dir: Path = docs_path / APP_CONFIG.name / "cache" / "updates"
     updates_dir.mkdir(parents=True, exist_ok=True)
     return updates_dir
 
 
+def get_mod_preview_cache_directory() -> Path:
+    """Safely resolves and creates Documents/PyToNingans/cache/mod_previews."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
+    )
+    previews_dir: Path = docs_path / APP_CONFIG.name / "cache" / "mod_previews"
+    previews_dir.mkdir(parents=True, exist_ok=True)
+    return previews_dir
+
+
+def get_mod_meta_cache_path() -> Path:
+    """Safely resolves Documents/PyToNingans/cache/mod_meta_cache.json."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
+    )
+    cache_dir: Path = docs_path / APP_CONFIG.name / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / "mod_meta_cache.json"
+
+
 def get_screenshots_directory() -> Path:
     """Safely resolves and creates Documents/PyToNingans/screenshots."""
     docs_path = Path(
-        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
     )
     screenshots_dir: Path = docs_path / APP_CONFIG.name / "screenshots"
     screenshots_dir.mkdir(parents=True, exist_ok=True)
@@ -102,7 +130,9 @@ def get_screenshots_directory() -> Path:
 def get_offline_docs_directory(*, create: bool = False) -> Path:
     """Resolves Documents/PyToNingans/docs (creating `docs` only when `create=True`)."""
     docs_path = Path(
-        QStandardPaths.writableLocation(QStandardPaths.StandardLocation.DocumentsLocation)
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
     )
     app_dir: Path = docs_path / APP_CONFIG.name
     app_dir.mkdir(parents=True, exist_ok=True)
@@ -129,7 +159,9 @@ def get_app_version() -> str:
         pyproject_file: Path = get_base_path() / "pyproject.toml"
         if pyproject_file.exists():
             import tomllib
-            data: dict[str, Any] = tomllib.loads(pyproject_file.read_text(encoding="utf-8"))
+            data: dict[str, Any] = tomllib.loads(
+                pyproject_file.read_text(encoding="utf-8")
+            )
             version: str = data.get("project", {}).get("version")
             if version:
                 _CACHED_APP_VERSION = str(version)

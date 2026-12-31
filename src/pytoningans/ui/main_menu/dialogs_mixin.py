@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Optional, cast
 
+from PySide6.QtCore import QTimer
 from shiboken6 import isValid
 
 from ...core.logging import LogLevel, LogManager
@@ -46,6 +47,10 @@ class _MainMenuDialogsMixin:
         help_dialog: Optional[HelpDialog]
         notification_indicator: NotificationIndicatorWidget
         _latest_update_result: Optional[UpdateCheckResult]
+        _preload_queue: list[_PreloadStep]
+        _preload_timer: Optional[QTimer]
+        _preload_cancelled: bool
+        _preload_started: bool
 
         def _hide_update_banner(self) -> None: ...
         def _on_update_version_skipped(self, skipped_ver: str) -> None: ...
@@ -56,11 +61,7 @@ class _MainMenuDialogsMixin:
         if self.hub_window is not None:
             self.hub_window.mark_dirty()
 
-    def preload_heavy_menus(
-        self,
-        on_progress: Optional[PreloadProgressCallback] = None,
-    ) -> None:
-        """Preloads heavy child dialogs hidden during startup for instant menu opens."""
+    def _build_preload_steps(self) -> tuple[_PreloadStep, ...]:
         parent = cast("QWidget", self)
         menu = cast("MainMenu", self)
 
@@ -104,7 +105,7 @@ class _MainMenuDialogsMixin:
             dlg._on_initial_load()
             self.browser_dialog = dlg
 
-        steps: tuple[_PreloadStep, ...] = (
+        return (
             ("Application Settings", _preload_settings),
             ("Mod Settings", _preload_mod_settings),
             ("Mod Manager Hub", _preload_hub),
@@ -112,6 +113,13 @@ class _MainMenuDialogsMixin:
             ("Mod Browser", _preload_browser),
             ("Mod Selector", self.spawn_panel.preload_picker),
         )
+
+    def preload_heavy_menus(
+        self,
+        on_progress: Optional[PreloadProgressCallback] = None,
+    ) -> None:
+        """Synchronously preloads heavy child dialogs hidden (legacy/tests)."""
+        steps: tuple[_PreloadStep, ...] = self._build_preload_steps()
         total: int = len(steps)
         for idx, (label, fn) in enumerate(steps, start=1):
             if on_progress is not None:
@@ -123,6 +131,51 @@ class _MainMenuDialogsMixin:
                     LogLevel.WARN,
                     f"[Preload] Failed to preload {label}: {e}",
                 )
+
+    def start_idle_menu_prewarming(self, *, step_interval_ms: int = 120) -> None:
+        """Preloads heavy dialogs one-by-one during idle ticks after launch."""
+        if (
+            self._preload_started or
+            self._preload_cancelled or
+            not SettingsManager.get().settings.preload_menus_on_startup
+        ):
+            return
+        self._preload_started = True
+        self._preload_queue = list(self._build_preload_steps())
+        if self._preload_timer is None:
+            timer = QTimer(cast("QWidget", self))
+            timer.setInterval(max(16, int(step_interval_ms)))
+            timer.timeout.connect(self._run_next_preload_step)
+            self._preload_timer = timer
+        self._preload_timer.start()
+
+    def _run_next_preload_step(self) -> None:
+        if (
+            self._preload_cancelled or
+            not isValid(cast("QWidget", self)) or
+            not SettingsManager.get().settings.preload_menus_on_startup or
+            not self._preload_queue
+        ):
+            if self._preload_timer is not None and isValid(self._preload_timer):
+                self._preload_timer.stop()
+            return
+        label, fn = self._preload_queue.pop(0)
+        try:
+            fn()
+        except Exception as e:
+            LogManager.get().log(
+                LogLevel.WARN,
+                f"[Preload] Failed to prewarm {label}: {e}",
+            )
+        if not self._preload_queue and self._preload_timer is not None:
+            self._preload_timer.stop()
+
+    def cancel_idle_menu_prewarming(self) -> None:
+        """Stops any pending post-startup menu prewarming timer."""
+        self._preload_cancelled = True
+        self._preload_queue.clear()
+        if self._preload_timer is not None and isValid(self._preload_timer):
+            self._preload_timer.stop()
 
     def _run_with_loading(
         self,
@@ -377,6 +430,7 @@ class _MainMenuDialogsMixin:
 
     def shutdown_dialogs(self) -> None:
         """Permanently closes all cached dialogs and cleans up child resources."""
+        self.cancel_idle_menu_prewarming()
         for child in (
             self.hub_window,
             self.browser_dialog,

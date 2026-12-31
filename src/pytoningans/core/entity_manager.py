@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmapCache, QGuiApplication
 from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker, WindowTrackWorker
 from .settings import SettingsManager
+from .hardware_accel import HardwareAccelStatus, evaluate_accel_status
 from .audio import AudioManager, ModSoundEvent
 from .discord_rpc import DiscordRPCManager
 from .logging import LogLevel, LogManager
@@ -601,6 +602,19 @@ class EntityManager:
             ModManager.clear_shared_cache()
             QPixmapCache.clear()
             gc.collect()
+
+    def get_acceleration_status(self) -> HardwareAccelStatus:
+        """Evaluates smart hardware-acceleration status across all active worlds."""
+        total_load: int = (
+            len(self.active_entities)
+            + len(self.active_structures)
+            + len(self.active_items)
+            + sum(
+                len(w.particle_manager.active_particles) + w.batched_field.count
+                for w in self.active_worlds
+            )
+        )
+        return evaluate_accel_status(total_load)
 
     def shutdown(self) -> None:
         """Stops timers, closes overlays/windows, and waits for workers."""

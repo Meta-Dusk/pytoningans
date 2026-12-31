@@ -4,8 +4,9 @@ from typing import Optional
 
 from ..controller import ModEditorController
 from ..components import CollapsibleSection
-from pytoningans.core.mod_manager.script_imports import resolve_behavior_script_path
-from pytoningans.utils import open_script_in_editor
+from ....core.audio import AudioManager, SystemSound
+from ....core.mod_manager.script_imports import resolve_behavior_script_path
+from ....utils import open_script_in_editor
 
 class BasePanel(QWidget):
     """Contains the shared methods of all Mod Editor Panels."""
@@ -87,9 +88,11 @@ class BaseBehaviorPanel(BasePanel):
         with open(path, "w", encoding="utf-8") as f:
             f.write(self.boilerplate_script)
         self.load_data()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
     
     def _delete_script(self) -> None:
         path: Path = self._get_script_path()
         if not path.exists(): return
         path.unlink()
         self.load_data()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)

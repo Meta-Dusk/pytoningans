@@ -17,7 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ....core.audio import ModSoundEvent
+from ....core.audio import AudioManager, ModSoundEvent, SystemSound
 from ....core.constants import EntityType
 from ...theme import UiIcon, apply_button_icon
 from ...ui_sounds import mark_silent_click
@@ -331,9 +331,11 @@ class SoundMappingGroup(QGroupBox):
         self._rebuild_custom_triggers_list()
         self.mapping_summary_counts(self._active_entity_type)
         self.mappings_changed.emit()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove_custom_trigger(self, event_key: str) -> None:
         self.controller.remove_sound_mapping(event_key)
         self._rebuild_custom_triggers_list()
         self.mapping_summary_counts(self._active_entity_type)
         self.mappings_changed.emit()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)

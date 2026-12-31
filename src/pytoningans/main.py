@@ -155,22 +155,14 @@ def main() -> None:
         entity_manager: EntityManager = EntityManager(mod_manager)
         menu: MainMenu = MainMenu(entity_manager)
         tray: AppTray = AppTray(menu)
-        if settings_manager.settings.preload_menus_on_startup:
-            def _on_preload_progress(idx: int, total: int, label: str) -> None:
-                pct: int = 90 + int((idx / max(1, total)) * 9)
-                loading.set_progress(
-                    pct,
-                    "Preloading menus for max performance...",
-                    f"{label} ({idx}/{total})",
-                )
-
-            menu.preload_heavy_menus(on_progress=_on_preload_progress)
         loading.set_progress(100, "Ready!")
     finally:
         loading.finish()
 
     menu.show()
     tray.show()
+    if settings_manager.settings.preload_menus_on_startup:
+        QTimer.singleShot(350, menu.start_idle_menu_prewarming)
     QTimer.singleShot(120, lambda: audio_manager.play_system(SystemSound.STARTUP_CHIME))
     QTimer.singleShot(1500, menu.maybe_check_updates_on_startup)
 

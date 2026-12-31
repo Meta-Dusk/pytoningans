@@ -42,11 +42,19 @@ but around medium effort required.
 
 ## Important Fixes
 
-None for now.
+- [P2] Update all method signatures to be accurate to the library auto-complete (such as for all PySide6 override methods, like `closeEvent()` being `def closeEvent(self, event: QCloseEvent) -> None`).
+- [P2] Update all method signatures or accurate type hints for all variables! Such as avoiding using `Any` when possible.
+- [P1] Resize the settings menu to instead inherit the best dimensions of the profile tab (since the current size is too long vertically).
+- [P2] Add a loading indicator for when switching between theme modes (light/dark mode switch), since it stops the entire app during the theme swap process. Possible fixes could also include making it asynch while also showing a simple loading screen (or like add a new loading widget, which is just a ring loading indicator, with notifications for what it's loading).
+- [P1] When opening the app (with maximize performance mode), the app still hangs during the auth checks. Could be that there are hidden sync calls.
 
 ## Main Features
 
-None for now.
+- [P1] Make the Mod Editor window to expand the live sprite viewer automatically whenever the window is maximized.
+- [P2] Update the benchmark feature to stress-test a lot more (such as 1000 entities, and particles), so that it can also test the GPU-acceleration feature, if it actually lessens the load.
+- [P2] Update the system stats floating window setting, to also support a verbose version, wherein it will show all the relevant system stats (not just FPS). This could include the TPS for entities, a count for all the different entities, etc.
+- [P2] Update all text tags (the ones that uses a separator for displaying information, such as with '|' in the Mod Selector widget), to instead avoid using purely text only separators, and use a pill-looking widget design, similar to the rest of the app.
+- [P2] Further optimize the particle system, such as if having multiple instances of the particle manager (where it doesn't even have unique attributes), just make it a singelton or something.
 
 ## Mod Editor Improvements
 

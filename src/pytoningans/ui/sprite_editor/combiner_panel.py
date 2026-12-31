@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.audio import AudioManager, SystemSound
 from ...core.mod_manager.sprite_ops import (
     MAX_CELL_PADDING_PX,
     CellAlignment,
@@ -265,6 +266,7 @@ class SheetCombinerPanel(QWidget):
         self._append_entry(
             _SourceEntry(label=label, image=img.copy(), columns=cols, rows=rows)
         )
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_add_files(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
@@ -275,6 +277,7 @@ class SheetCombinerPanel(QWidget):
         )
         if not files:
             return
+        added_any: bool = False
         for raw_path in files:
             path = Path(raw_path)
             img = QImage(str(path))
@@ -289,6 +292,9 @@ class SheetCombinerPanel(QWidget):
                     source_path=path,
                 )
             )
+            added_any = True
+        if added_any:
+            AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_selection_changed(self, row: int) -> None:
         self._syncing = True
@@ -335,12 +341,16 @@ class SheetCombinerPanel(QWidget):
         self.source_list.takeItem(row)
         self._sync_controls_enabled()
         self._update_summary()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_clear_all(self) -> None:
+        if not self._entries:
+            return
         self._entries.clear()
         self.source_list.clear()
         self._sync_controls_enabled()
         self._update_summary()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_output_setting_changed(self) -> None:
         self._sync_controls_enabled()

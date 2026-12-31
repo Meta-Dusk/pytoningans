@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+from typing import Any, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
 from PySide6.QtGui import QKeySequence, QShortcut
@@ -68,6 +68,10 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         self.help_dialog: Optional[HelpDialog] = None
         self._latest_update_result: Optional[UpdateCheckResult] = None
         self._update_check_worker: Optional[UpdateCheckWorker] = None
+        self._preload_queue: list[tuple[str, Any]] = []
+        self._preload_timer: Optional[QTimer] = None
+        self._preload_cancelled: bool = False
+        self._preload_started: bool = False
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -231,7 +235,7 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         if self.isVisible():
             self.stats_timer.start(500)
         self._mute_settings_conn: Optional[QMetaObject.Connection] = (
-            SettingsManager.get().settings_changed.connect(self._sync_mute_button)
+            SettingsManager.get().settings_changed.connect(self._on_main_settings_changed)
         )
         self._sync_mute_button()
         self._refresh_live_summary()
@@ -241,6 +245,16 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
             self.open_help,
             context=Qt.ShortcutContext.WindowShortcut,
         )
+
+    def _on_main_settings_changed(self) -> None:
+        self._sync_mute_button()
+        if (
+            SettingsManager.get().settings.preload_menus_on_startup and
+            not self._preload_started and
+            not self._preload_cancelled and
+            self.isVisible()
+        ):
+            self.start_idle_menu_prewarming()
 
     def _adjust_size_if_needed(self) -> None:
         """Expands the window when dynamic banners (like Outdated warnings) appear."""
@@ -276,6 +290,7 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self.cancel_idle_menu_prewarming()
         conn = self._mute_settings_conn
         if conn is not None:
             self._mute_settings_conn = None

@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.mod_manager.tag_registry import (
     TagConflict,
     TagInfo,
@@ -456,6 +457,7 @@ class TagsPanel(BasePanel):
         if added_any:
             self._sync_to_controller()
             self._apply_filter(self.filter_input.text())
+            AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         elif tokens:
             QMessageBox.information(
                 self, "Tag Exists", f"Tag(s) already exist: {', '.join(tokens)}"
@@ -491,12 +493,14 @@ class TagsPanel(BasePanel):
             self.tags_list.setCurrentItem(new_item)
             self._sync_to_controller()
             self._apply_filter(self.filter_input.text())
+            AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _on_remove_tag(self) -> None:
         row: int = self.tags_list.currentRow()
         if row >= 0:
             self.tags_list.takeItem(row)
             self._sync_to_controller()
+            AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_clear_all(self) -> None:
         if self.tags_list.count() == 0:
@@ -511,3 +515,4 @@ class TagsPanel(BasePanel):
         if reply == QMessageBox.StandardButton.Yes:
             self.tags_list.clear()
             self._sync_to_controller()
+            AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)

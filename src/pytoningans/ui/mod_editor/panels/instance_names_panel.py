@@ -3,12 +3,15 @@ from PySide6.QtWidgets import (
     QLineEdit, QMessageBox
 )
 
+from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.ui.mod_editor.controller import ModEditorController
 from pytoningans.ui.mod_editor.components import CollapsibleSection, create_info_label
 from .base_panel import BasePanel
 
 class InstanceNamesPanel(BasePanel):
-    """Panel for editing the pool of unique instance names assigned to spawned entities."""
+    """
+    Panel for editing the pool of unique instance names assigned to spawned entities.
+    """
     def __init__(self, controller: ModEditorController) -> None:
         super().__init__(controller)
         self._is_updating_ui: bool = False
@@ -117,6 +120,7 @@ class InstanceNamesPanel(BasePanel):
             self.names_list.addItem(text.strip())
             self._sync_to_controller()
             self._apply_filter(self.filter_input.text())
+            AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_edit_name(self) -> None:
         item: QListWidgetItem = self.names_list.currentItem()
@@ -131,12 +135,14 @@ class InstanceNamesPanel(BasePanel):
             item.setText(text.strip())
             self._sync_to_controller()
             self._apply_filter(self.filter_input.text())
+            AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _on_remove_name(self) -> None:
         row: int = self.names_list.currentRow()
         if row >= 0:
             self.names_list.takeItem(row)
             self._sync_to_controller()
+            AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_clear_all(self) -> None:
         if self.names_list.count() == 0: return
@@ -150,4 +156,5 @@ class InstanceNamesPanel(BasePanel):
         if reply == QMessageBox.StandardButton.Yes:
             self.names_list.clear()
             self._sync_to_controller()
+            AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 

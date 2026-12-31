@@ -109,8 +109,9 @@ def _gather_cache_groups(
     preserve_path: Optional[Path] = _resolve_active_avatar_path(preserve_avatar_path)
 
     thumbnails: list[Path] = _collect_dir_files(root / "cache" / "thumbnails")
+    mod_previews: list[Path] = _collect_dir_files(root / "cache" / "mod_previews")
     avatars: list[Path] = _collect_avatar_cache_files(root / "avatars", preserve_path)
-    media_files: list[Path] = thumbnails + avatars
+    media_files: list[Path] = thumbnails + mod_previews + avatars
 
     updates_files: list[Path] = _collect_dir_files(root / "cache" / "updates")
 
@@ -119,6 +120,9 @@ def _gather_cache_groups(
         candidate: Path = root / name
         if candidate.is_file():
             metadata_files.append(candidate)
+    meta_disk_cache: Path = root / "cache" / "mod_meta_cache.json"
+    if meta_disk_cache.is_file():
+        metadata_files.append(meta_disk_cache)
 
     return media_files, updates_files, metadata_files
 
@@ -186,6 +190,22 @@ def clear_app_caches(
             auth = AuthManager.get()
             auth._public_profile_cache.clear()
             auth._uuid_name_cache.clear()
+        except Exception:
+            pass
+        try:
+            from pytoningans.core.mod_manager.discovery import (
+                clear_mod_meta_disk_cache,
+            )
+
+            clear_mod_meta_disk_cache()
+        except Exception:
+            pass
+        try:
+            from pytoningans.ui.mod_catalog.previews import (
+                clear_mod_preview_cache,
+            )
+
+            clear_mod_preview_cache()
         except Exception:
             pass
 

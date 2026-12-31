@@ -30,6 +30,8 @@ from .paths import (
     get_screenshots_directory,
     get_thumbnail_cache_directory,
     get_updates_cache_directory,
+    get_mod_preview_cache_directory,
+    get_mod_meta_cache_path,
     _DEFAULT_APP_VERSION,
     get_app_version,
 )
@@ -94,6 +96,8 @@ __all__ = [
     "get_screenshots_directory",
     "get_thumbnail_cache_directory",
     "get_updates_cache_directory",
+    "get_mod_preview_cache_directory",
+    "get_mod_meta_cache_path",
     "_DEFAULT_APP_VERSION",
     "get_app_version",
 

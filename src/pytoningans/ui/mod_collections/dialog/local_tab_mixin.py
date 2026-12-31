@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ....core.audio import AudioManager, SystemSound
 from ....core.mod_manager import (
     CollectionApplyMode,
     CollectionStatusReport,
@@ -521,6 +522,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             saved = self.collection_manager.save_collection(dlg.build_collection())
             self._refresh_collections(select_id=saved.id)
+            AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_edit_clicked(self) -> None:
         col_id: Optional[str] = self._current_collection_id()
@@ -535,6 +537,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         if dlg.exec() == QDialog.DialogCode.Accepted:
             saved = self.collection_manager.save_collection(dlg.build_collection())
             self._refresh_collections(select_id=saved.id)
+            AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _on_snapshot_clicked(self) -> None:
         name, ok = QInputDialog.getText(
@@ -550,6 +553,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
             self.mod_manager.mods_dir, cleaned
         )
         self._refresh_collections(select_id=col.id)
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         QMessageBox.information(
             self,
             "Collection Created",
@@ -570,6 +574,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
             QMessageBox.critical(self, "Import Failed", msg)
             return
         self._refresh_collections(select_id=imported.id)
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         QMessageBox.information(self, "Import Successful", msg)
 
     def _on_export_clicked(self) -> None:
@@ -609,6 +614,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         )
         if cloned is not None:
             self._refresh_collections(select_id=cloned.id)
+            AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_delete_clicked(self) -> None:
         col_id: Optional[str] = self._current_collection_id()
@@ -619,12 +625,14 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
             self,
             "Delete Collection",
             f"Delete collection '{col.name}'?\n\n"
-            "This only removes the collection preset; your installed mods are not deleted.",
+            "This only removes the collection preset; "
+            "your installed mods are not deleted.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
         self.collection_manager.delete_collection(col_id)
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
         self._refresh_collections()
 
     def _has_active_instances_for(

@@ -4,7 +4,7 @@ import ctypes, sys
 from ctypes import wintypes
 from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
-from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QRect
+from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QMetaObject, QObject, QRect
 from PySide6.QtGui import QColor, QBrush, QGuiApplication
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
@@ -13,12 +13,18 @@ from .constants import EntityState, RenderLayer
 from .entity.indicators import DamageNumberItem, FloatingTextItem
 from .entity.physics.helpers import get_body_hitboxes_local, get_compound_body_bounds
 from .settings import SettingsManager
+from .hardware_accel import (
+    BatchedFieldItem,
+    BatchedParticleField,
+    HardwareAccelStatus,
+    evaluate_accel_status,
+)
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRectF, QObject, QByteArray
-    from PySide6.QtGui import QScreen, QKeyEvent, QMouseEvent
+    from PySide6.QtGui import QScreen, QKeyEvent, QMouseEvent, QCloseEvent
     from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem, QWidget
     from .entity_manager import EntityManager
     from .entity import BaseEntity, BaseStructure, BaseItem, Entity
@@ -164,6 +170,15 @@ class WorldOverlay(QMainWindow):
         self.capture_item.setVisible(False)
         
         self.particle_manager = ParticleManager(self.scene)
+        self.batched_field = BatchedParticleField()
+        self._batched_field_item = BatchedFieldItem(self.batched_field)
+        self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
+        self._batched_field_item.setVisible(False)
+        self.scene.addItem(self._batched_field_item)
+        self._accel_status: HardwareAccelStatus = evaluate_accel_status(0)
+        self._accel_settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_batched_z)
+        )
         self.ui = manager.ui_manager
 
         self.view = WorldView(self.scene, self)
@@ -227,11 +242,26 @@ class WorldOverlay(QMainWindow):
             return avail.adjusted(0, 0, -2, 0)
         return avail.adjusted(0, 0, 0, -2)
 
+    def _sync_batched_z(self) -> None:
+        self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
+
+    def get_acceleration_status(self) -> HardwareAccelStatus:
+        """Returns the latest smart hardware-acceleration status for this world."""
+        return self._accel_status
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        conn: Optional[QMetaObject.Connection] = self._accel_settings_conn
+        if conn is not None:
+            self._accel_settings_conn = None
+            QObject.disconnect(conn)
+        super().closeEvent(event)
+
     def _apply_screen_geometry(self) -> None:
         old_height: int = self._last_scene_height
         overlay_geom: QRect = self._compute_overlay_geometry(self.target_screen)
         self.scene.setSceneRect(0, 0, overlay_geom.width(), overlay_geom.height())
         self.capture_item.setRect(0, 0, overlay_geom.width(), overlay_geom.height())
+        self._batched_field_item.set_bounds(overlay_geom.width(), overlay_geom.height())
         self.setGeometry(overlay_geom)
         self._last_scene_height = overlay_geom.height()
         if (
@@ -577,6 +607,29 @@ class WorldOverlay(QMainWindow):
                 window_tracker=self.entity_manager.window_tracker,
                 active_entities=cast(list["BaseEntity"], self.active_entities),
             )
+
+        # Step high-density batched particle field in one flat-array pass
+        if self.batched_field.count > 0:
+            scene_rect_bf: QRectF = self.scene.sceneRect()
+            surviving: int = self.batched_field.step(
+                dt / 1000.0,
+                scene_rect_bf.width(),
+                scene_rect_bf.height(),
+                obstacle_rects=self.active_window_rects,
+            )
+            self._batched_field_item.setVisible(surviving > 0)
+            self._batched_field_item.update()
+        elif self._batched_field_item.isVisible():
+            self._batched_field_item.setVisible(False)
+
+        total_load: int = (
+            len(self.active_entities)
+            + len(self.active_structures)
+            + len(self.active_items)
+            + len(self.particle_manager.active_particles)
+            + self.batched_field.count
+        )
+        self._accel_status = evaluate_accel_status(total_load)
 
         # Tick floating text and combat numbers in a single O(N) pass
         if self.active_floating_texts:
