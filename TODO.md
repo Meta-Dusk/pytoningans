@@ -21,7 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P4] Make a website just for hosting the downloads (this will be the alternative for downloading the app, but its download link will just use GitHub as the download mirror). This website will contain a much more stylized approach on showcasing the app (for people who don't want to use GitHub).
 - [P6] Make a GitHub banner for the repo.
 
 ### [P6] Immersive Conversations Modpack

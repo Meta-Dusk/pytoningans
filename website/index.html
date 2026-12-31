@@ -1,0 +1,448 @@
+<!doctype html>
+<html lang="en" data-theme="dark">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>PyToNingans — Desktop Entities Engine &amp; Modding Platform</title>
+    <meta
+      name="description"
+      content="Offline-first Windows desktop entities engine and modding platform built with Python and PySide6. Download the latest release mirrored straight from GitHub."
+    />
+    <meta
+      name="google-site-verification"
+      content="GKjuSbygDq6uZDNdch79644Fs5tDZ3iy4l_AyVZomC4"
+    />
+    <link rel="icon" href="./assets/favicon.ico" />
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;600;700&family=Outfit:wght@400;500;600;700;800&family=Silkscreen:wght@400;700&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <script
+      async
+      src="https://www.googletagmanager.com/gtm.js?id=GTM-PXMLSJ4Z"
+    ></script>
+    <script>
+      window.dataLayer = window.dataLayer || [];
+      function gtag() {
+        dataLayer.push(arguments);
+      }
+      gtag("js", new Date());
+    </script>
+  </head>
+  <body>
+    <div class="bg-grid" aria-hidden="true"></div>
+
+    <header class="site-header">
+      <div class="container header-inner">
+        <a class="brand" href="#top" aria-label="PyToNingans home">
+          <img
+            src="./assets/logo.png"
+            alt="PyToNingans logo"
+            class="brand-logo pixel-art"
+            width="32"
+            height="32"
+          />
+          <span class="brand-name">PyToNingans</span>
+        </a>
+
+        <nav class="nav-links" aria-label="Primary navigation">
+          <a href="#features">Features</a>
+          <a href="#showcase">Showcase</a>
+          <a href="#download">Download</a>
+          <a href="./docs/">Docs</a>
+          <a
+            href="https://github.com/Meta-Dusk/pytoningans"
+            target="_blank"
+            rel="noopener noreferrer"
+            >GitHub</a
+          >
+        </nav>
+
+        <button
+          id="theme-toggle"
+          class="icon-btn"
+          type="button"
+          aria-label="Switch color theme"
+          title="Toggle light/dark theme"
+        >
+          <span id="theme-icon" aria-hidden="true">☀</span>
+        </button>
+      </div>
+    </header>
+
+    <main id="top">
+      <!-- Hero -->
+      <section class="hero">
+        <div class="container hero-grid">
+          <div class="hero-copy">
+            <div class="version-pill" id="hero-version-pill">
+              <span class="pulse-dot" aria-hidden="true"></span>
+              <span id="hero-version-text">Latest Stable: v0.15.0</span>
+            </div>
+
+            <h1 class="hero-title">
+              Desktop entities that
+              <span class="accent-text">live on your windows.</span>
+            </h1>
+
+            <p class="hero-subtitle">
+              An offline-first Windows desktop entities engine and modding
+              platform built with Python and PySide6. Spawn creatures, items,
+              and structures... Or build your own with the built-in Mod and
+              Sprite Editors!
+            </p>
+
+            <div class="hero-actions">
+              <a
+                id="hero-download-btn"
+                class="btn btn-primary"
+                href="#download"
+              >
+                Download for Windows
+              </a>
+              <a class="btn btn-secondary" href="./docs/">Read Docs</a>
+              <a
+                class="btn btn-ghost"
+                href="https://github.com/Meta-Dusk/pytoningans"
+                target="_blank"
+                rel="noopener noreferrer"
+                >Source</a
+              >
+            </div>
+
+            <ul class="trust-pills" aria-label="Platform highlights">
+              <li>Windows 10/11 (64-bit)</li>
+              <li>Offline-First</li>
+              <li>Open Source · AGPL-3.0</li>
+              <li>SHA-256 Verified</li>
+            </ul>
+          </div>
+
+          <div class="hero-stage">
+            <div class="window-frame">
+              <div class="window-bar">
+                <span class="window-dots" aria-hidden="true">
+                  <i></i><i></i><i></i>
+                </span>
+                <span class="window-title">PyToNingans — World Overlay</span>
+                <span class="window-tag" id="hero-frame-tag">v0.15.0</span>
+              </div>
+              <div class="window-body" id="hero-preview-body">
+                <img
+                  id="hero-custom-img"
+                  class="hero-custom-img is-hidden"
+                  src="./assets/showcase/hero.png"
+                  alt="PyToNingans desktop showcase"
+                />
+                <div id="hero-fallback" class="hero-fallback">
+                  <img
+                    src="./assets/logo.png"
+                    alt="PyToNingans pixel emblem"
+                    class="hero-emblem pixel-art"
+                    width="112"
+                    height="112"
+                  />
+                  <div class="hero-caption">
+                    <span class="mono-tag">[DESKTOP SANDBOX]</span>
+                    <p id="hero-fallback-text">
+                      Desktop companions that walk, battle, and react on your
+                      real Windows apps.
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Download Hub -->
+      <section id="download" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">GITHUB RELEASES MIRROR</span>
+            <h2>Download PyToNingans</h2>
+            <p class="section-desc">
+              Every download button links directly to the official GitHub
+              Releases artifact. No third-party rehosts, no account required.
+            </p>
+            <p class="release-status" id="release-status">
+              Checking latest stable release on GitHub…
+            </p>
+          </div>
+
+          <div class="download-grid">
+            <article class="card download-card featured">
+              <div class="card-top">
+                <span class="badge badge-primary">Recommended</span>
+                <span class="mono-meta" id="std-size">Win64 Installer</span>
+              </div>
+              <h3>Standard Installer</h3>
+              <p class="card-text">
+                Clean GUI installer for everyday use. Preserves your
+                <code>Documents/PyToNingans/mods</code> folder when updating in
+                place, with optional Modding API, Sample Modpacks, and Offline
+                Docs components.
+              </p>
+              <a
+                id="std-download-link"
+                class="btn btn-primary btn-block"
+                href="https://github.com/Meta-Dusk/pytoningans/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download Standard (.exe)
+              </a>
+              <p class="filename-hint" id="std-filename">
+                PyToNingans-vX.X.X-Win64-Installer.exe
+              </p>
+            </article>
+
+            <article class="card download-card">
+              <div class="card-top">
+                <span class="badge">Debugging</span>
+                <span class="mono-meta" id="con-size">With Console</span>
+              </div>
+              <h3>Console Installer</h3>
+              <p class="card-text">
+                Identical engine bundled with a live stdout/stderr console
+                window; helpful for modders and bug reports when diagnosing
+                startup output or crashes.
+              </p>
+              <a
+                id="con-download-link"
+                class="btn btn-secondary btn-block"
+                href="https://github.com/Meta-Dusk/pytoningans/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                Download With Console (.exe)
+              </a>
+              <p class="filename-hint" id="con-filename">
+                PyToNingans-vX.X.X-with-console-Win64-Installer.exe
+              </p>
+            </article>
+          </div>
+
+          <div class="hash-bar">
+            <div class="hash-info">
+              <span class="mono-tag">SHA-256</span>
+              <code id="hash-cmd"
+                >Get-FileHash .\PyToNingans-*-Win64-Installer.exe -Algorithm
+                SHA256</code
+              >
+            </div>
+            <div class="hash-actions">
+              <button
+                id="copy-hash-btn"
+                class="btn btn-ghost btn-sm"
+                type="button"
+              >
+                Copy
+              </button>
+              <a
+                id="checksums-link"
+                class="btn btn-secondary btn-sm"
+                href="https://github.com/Meta-Dusk/pytoningans/releases/latest"
+                target="_blank"
+                rel="noopener noreferrer"
+                >SHA256SUMS.txt</a
+              >
+            </div>
+          </div>
+
+          <details class="release-notes-box" id="release-notes-box">
+            <summary>
+              <span>Latest Release Highlights</span>
+              <a
+                id="all-releases-link"
+                href="https://github.com/Meta-Dusk/pytoningans/releases"
+                target="_blank"
+                rel="noopener noreferrer"
+                >All releases →</a
+              >
+            </summary>
+            <div class="release-notes-content" id="release-notes-content">
+              <p>Release notes load automatically from GitHub Releases.</p>
+            </div>
+          </details>
+        </div>
+      </section>
+
+      <!-- Features -->
+      <section id="features" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">BUILT FOR DESKTOPS &amp; MODDERS</span>
+            <h2>Everything in one compact platform</h2>
+          </div>
+
+          <div class="feature-grid">
+            <article class="card feature-card">
+              <span class="feature-tag">01 · PHYSICS</span>
+              <h3>Desktop Window Physics</h3>
+              <p>
+                Entities walk, bounce, roll, and battle across real Windows
+                application borders using low-level Win32 hit-testing and
+                taskbar reactions.
+              </p>
+            </article>
+
+            <article class="card feature-card">
+              <span class="feature-tag">02 · EDITORS</span>
+              <h3>Mod &amp; Sprite Editors</h3>
+              <p>
+                Edit animations, hitboxes, dialogue triggers, and sounds in the
+                Mod Editor — then combine sheets, auto-trim, or paint pixels in
+                the Sprite Editor.
+              </p>
+            </article>
+
+            <article class="card feature-card">
+              <span class="feature-tag">03 · AUDIO</span>
+              <h3>Optional Audio Engine</h3>
+              <p>
+                Multi-format (<code>.wav</code>, <code>.ogg</code>,
+                <code>.mp3</code>, <code>.flac</code>) mod SFX, looping music,
+                and subtle UI clicks — disable completely anytime to free
+                memory.
+              </p>
+            </article>
+
+            <article class="card feature-card">
+              <span class="feature-tag">04 · SAFETY</span>
+              <h3>Offline-First &amp; AST Audit</h3>
+              <p>
+                No account required for local modding or gameplay. Inspect
+                community Python scripts with the built-in AST security analyzer
+                before running them.
+              </p>
+            </article>
+
+            <article class="card feature-card">
+              <span class="feature-tag">05 · ECOSYSTEM</span>
+              <h3>Modpacks &amp; Collections</h3>
+              <p>
+                Bundle multi-entity rosters with shared controllers, install
+                pinned GitHub-hosted releases, and swap curated Mod Collections
+                in one click.
+              </p>
+            </article>
+
+            <article class="card feature-card">
+              <span class="feature-tag">06 · SPEED</span>
+              <h3>System Benchmark &amp; Caps</h3>
+              <p>
+                Spatial-grid optimizations, per-type spawn limits, optional menu
+                preloading, and an isolated benchmark that recommends safe
+                settings for your PC.
+              </p>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- Showcase Gallery -->
+      <section id="showcase" class="section">
+        <div class="container">
+          <div class="section-head">
+            <span class="eyebrow">SCREENSHOTS &amp; PREVIEWS</span>
+            <h2>Peek inside PyToNingans</h2>
+            <p class="section-desc" id="showcase-desc">
+              A quick look at the desktop overlay, built-in editors, and
+              community browser.
+            </p>
+          </div>
+
+          <div class="showcase-grid" id="showcase-grid"></div>
+        </div>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <div class="container footer-inner">
+        <div class="footer-brand">
+          <img
+            src="./assets/logo.png"
+            alt=""
+            class="brand-logo pixel-art"
+            width="28"
+            height="28"
+          />
+          <div>
+            <strong>PyToNingans</strong>
+            <p>Open Source under MIT License · © 2026 MetaDusk</p>
+          </div>
+        </div>
+
+        <div class="footer-links">
+          <a href="./docs/">Docs</a>
+          <a href="./docs/getting-started/installation/">Installation</a>
+          <a href="./docs/modding/mod-structure/">Modding Guide</a>
+          <a href="./docs/api/reference/">API Reference</a>
+          <a
+            href="https://github.com/Meta-Dusk/pytoningans/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Releases</a
+          >
+          <a href="./docs/privacy/">Privacy</a>
+          <a href="./docs/license/">License</a>
+        </div>
+
+        <div class="footer-socials">
+          <a
+            href="https://www.instagram.com/metadusk.dev/"
+            target="_blank"
+            rel="noopener noreferrer"
+            >Instagram</a
+          >
+          <a
+            href="https://www.tiktok.com/@metadusk.dev"
+            target="_blank"
+            rel="noopener noreferrer"
+            >TikTok</a
+          >
+          <a
+            href="https://www.youtube.com/@metadusk"
+            target="_blank"
+            rel="noopener noreferrer"
+            >YouTube</a
+          >
+        </div>
+      </div>
+    </footer>
+
+    <!-- Lightbox -->
+    <div
+      id="lightbox"
+      class="lightbox is-hidden"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Screenshot preview"
+    >
+      <div class="lightbox-backdrop" id="lightbox-backdrop"></div>
+      <div class="lightbox-panel">
+        <div class="window-bar">
+          <span class="window-title" id="lightbox-title">Preview</span>
+          <button
+            id="lightbox-close"
+            class="icon-btn icon-btn-sm"
+            type="button"
+            aria-label="Close preview"
+          >
+            ✕
+          </button>
+        </div>
+        <div class="lightbox-body">
+          <img id="lightbox-img" src="" alt="" />
+        </div>
+      </div>
+    </div>
+
+    <script src="./app.js" defer></script>
+  </body>
+</html>

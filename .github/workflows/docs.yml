@@ -26,5 +26,11 @@ jobs:
       - name: Install Python
         run: uv python install 3.14
 
-      - name: Build and Deploy to GitHub Pages
-        run: uv run --group docs mkdocs gh-deploy --force
+      - name: Build combined showcase website and docs
+        run: uv run --group docs python src/tools/build_site.py --out site
+
+      - name: Deploy to GitHub Pages
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          uv run --group docs ghp-import -n -p -f site

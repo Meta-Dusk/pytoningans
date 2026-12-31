@@ -11,12 +11,14 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 
-from ..utils import get_base_path, get_offline_docs_directory, get_settings_path, is_compiled
+from ..utils import (
+    get_base_path, get_offline_docs_directory, get_settings_path, is_compiled
+)
 
 if TYPE_CHECKING:
     import threading
 
-DOCS_SITE_URL: str = "https://meta-dusk.github.io/pytoningans/"
+DOCS_SITE_URL: str = "https://meta-dusk.github.io/pytoningans/docs/"
 DOCS_ARCHIVE_URLS: tuple[str, ...] = (
     "https://codeload.github.com/Meta-Dusk/pytoningans/zip/refs/heads/stable",
     "https://github.com/Meta-Dusk/pytoningans/archive/refs/heads/stable.zip",

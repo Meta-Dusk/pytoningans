@@ -8,9 +8,7 @@ The **Application Settings** dialog provides a centralized, categorized control 
 
 The settings window :smile:
 
-![PyToNingans App Settings](../assets/images/pyto_app_settings.png)
-
-*Note: Screenshot from an earlier version (v0.8.6) — pending updated capture.*
+![PyToNingans App Settings](../assets/images/app-settings.png)
 
 * **Fixed Initial Size & Per-Tab Scrolling**: The dialog opens at a comfortable fixed size so switching between tabs never unexpectedly resizes the window. Tabs with more controls scroll smoothly without clipping inputs or action buttons.
 * **Manual Resize Grip**: Drag the handle in the bottom-right corner to resize the dialog to your liking.
