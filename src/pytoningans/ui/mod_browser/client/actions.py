@@ -438,7 +438,9 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             today=today,
         )
 
-    def rate_mod(self, mod_id: str, score: float) -> tuple[bool, str]:
+    def rate_mod(
+        self, mod_id: str, score: float, *, sync_cloud: bool = True
+    ) -> tuple[bool, str]:
         """Submits a rating (1.0 to 10.0) for a given mod."""
         clamped: float = max(1.0, min(10.0, score))
         for item in self._catalog_items:
@@ -455,13 +457,15 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
             self._user_ratings[mod_id] = clamped
             self._client()._save_cache()
 
-            if self.cloud.is_configured:
+            if sync_cloud and self.cloud.is_configured:
                 self.cloud.submit_rating(mod_id, clamped)
             return True, f"Your rating of {clamped:.1f}/10 has been recorded!"
 
         return False, f"Mod '{mod_id}' was not found in catalog."
 
-    def unpublish_mod(self, mod_id: str) -> tuple[bool, str]:
+    def unpublish_mod(
+        self, mod_id: str, *, refresh_catalog: bool = True
+    ) -> tuple[bool, str]:
         """Unpublishes a mod or modpack from the community catalog (owner only)."""
         current_user: Optional[UserProfile] = AuthManager.get().current_user
         if current_user is None or not current_user.id:
@@ -477,7 +481,8 @@ class ModBrowserActionsMixin(ModBrowserClientBase):
 
         success, msg = self.cloud.unpublish_mod(mod_id)
         if success:
-            self._client().refresh_catalog_from_cloud()
+            if refresh_catalog:
+                self._client().refresh_catalog_from_cloud()
             return True, f"Mod '{item.name}' unpublished successfully."
         return False, msg
 

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtWidgets import QFileDialog, QInputDialog, QMessageBox
 
@@ -14,6 +14,7 @@ from ....core.mod_manager import (
     remove_mod_from_pack,
     resolve_mod_path,
 )
+from ....utils import run_async_task
 from .common import refresh_hub_after_change
 
 if TYPE_CHECKING:
@@ -31,7 +32,9 @@ class _ExportTarget:
 
 
 def import_zip(hub: ModManagerHub) -> None:
-    """Safely extracts and imports a mod or modpack .zip archive."""
+    """Safely extracts and imports a mod or modpack .zip archive asynchronously."""
+    if hub._zip_transfer_busy:
+        return
     file_path, _ = QFileDialog.getOpenFileName(
         hub,
         "Import Mod or Modpack Package",
@@ -41,12 +44,35 @@ def import_zip(hub: ModManagerHub) -> None:
     if not file_path:
         return
 
-    ext_res = extract_mod_or_pack_from_zip(Path(file_path), hub.mod_manager.mods_dir)
-    if not ext_res.success:
-        QMessageBox.critical(hub, "Import Failed", ext_res.message)
-        return
-    QMessageBox.information(hub, "Import Successful", ext_res.message)
-    refresh_hub_after_change(hub)
+    hub._zip_transfer_busy = True
+    orig_text: str = hub.import_zip_btn.text()
+    hub.import_zip_btn.setEnabled(False)
+    hub.import_zip_btn.setText("Importing...")
+    zip_path = Path(file_path)
+    mods_dir: Path = hub.mod_manager.mods_dir
+
+    def _on_success(ext_res: Any) -> None:
+        if not ext_res.success:
+            QMessageBox.critical(hub, "Import Failed", ext_res.message)
+            return
+        QMessageBox.information(hub, "Import Successful", ext_res.message)
+        refresh_hub_after_change(hub)
+
+    def _on_error(exc: Exception) -> None:
+        QMessageBox.critical(hub, "Import Failed", f"Failed to import zip: {exc}")
+
+    def _on_finished() -> None:
+        hub._zip_transfer_busy = False
+        hub.import_zip_btn.setText(orig_text)
+        hub.import_zip_btn.setEnabled(True)
+
+    run_async_task(
+        lambda: extract_mod_or_pack_from_zip(zip_path, mods_dir),
+        on_success=_on_success,
+        on_error=_on_error,
+        on_finished=_on_finished,
+        guard=hub,
+    )
 
 
 def _resolve_export_target(hub: ModManagerHub) -> Optional[_ExportTarget]:
@@ -96,7 +122,9 @@ def _resolve_export_target(hub: ModManagerHub) -> Optional[_ExportTarget]:
 
 
 def export_selected(hub: ModManagerHub) -> None:
-    """Exports the selected mod or modpack as a .zip archive."""
+    """Exports the selected mod or modpack as a .zip archive asynchronously."""
+    if hub._zip_transfer_busy:
+        return
     target: Optional[_ExportTarget] = _resolve_export_target(hub)
     if target is None:
         return
@@ -110,11 +138,34 @@ def export_selected(hub: ModManagerHub) -> None:
     if not save_path:
         return
 
-    exp_res = export_mod_or_pack_to_zip(target.target_dir, Path(save_path))
-    if exp_res.success:
-        QMessageBox.information(hub, "Export Successful", exp_res.message)
-    else:
-        QMessageBox.critical(hub, "Export Failed", exp_res.message)
+    hub._zip_transfer_busy = True
+    orig_text: str = hub.import_zip_btn.text()
+    hub.import_zip_btn.setEnabled(False)
+    hub.import_zip_btn.setText("Exporting...")
+    target_dir: Path = target.target_dir
+    out_path = Path(save_path)
+
+    def _on_success(exp_res: Any) -> None:
+        if exp_res.success:
+            QMessageBox.information(hub, "Export Successful", exp_res.message)
+        else:
+            QMessageBox.critical(hub, "Export Failed", exp_res.message)
+
+    def _on_error(exc: Exception) -> None:
+        QMessageBox.critical(hub, "Export Failed", f"Failed to export zip: {exc}")
+
+    def _on_finished() -> None:
+        hub._zip_transfer_busy = False
+        hub.import_zip_btn.setText(orig_text)
+        hub.import_zip_btn.setEnabled(True)
+
+    run_async_task(
+        lambda: export_mod_or_pack_to_zip(target_dir, out_path),
+        on_success=_on_success,
+        on_error=_on_error,
+        on_finished=_on_finished,
+        guard=hub,
+    )
 
 
 def _reload_after_mod_transfer(

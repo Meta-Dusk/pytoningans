@@ -15,6 +15,7 @@ from ....core.mod_manager import (
     resolve_dependency_states,
     resolve_mod_path,
 )
+from ....utils import run_async_task
 from ...mod_inspector import ModInspectorDialog
 from ..async_workers import (
     BatchModInstallWorker,
@@ -369,30 +370,88 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
             )
 
     def _on_rate_requested(self, item: CommunityModItem) -> None:
-        """Opens rating dialog to submit a score."""
+        """Opens rating dialog and submits the score asynchronously when online."""
         rating_dlg = RatingDialog(item, self)
-        if rating_dlg.exec() == QDialog.DialogCode.Accepted:
-            score = float(rating_dlg.selected_rating)
-            success, msg = self.client.rate_mod(item.id, score)
-            if success:
+        if rating_dlg.exec() != QDialog.DialogCode.Accepted:
+            return
+        score: float = float(rating_dlg.selected_rating)
+        clamped: float = max(1.0, min(10.0, score))
+        success, msg = self.client.rate_mod(item.id, clamped, sync_cloud=False)
+        if not success:
+            QMessageBox.warning(self, "Rating Failed", msg)
+            return
+        if not self.client.cloud.is_configured:
+            QMessageBox.information(self, "Rating Submitted", msg)
+            self._apply_filters()
+            return
+
+        self._show_loading(f"Submitting rating for '{item.name}'...")
+
+        def _on_success(cloud_res: tuple[bool, str]) -> None:
+            self._hide_loading()
+            cloud_ok, cloud_msg = cloud_res
+            if cloud_ok:
                 QMessageBox.information(self, "Rating Submitted", msg)
-                self._apply_filters()
             else:
-                QMessageBox.warning(self, "Rating Failed", msg)
+                QMessageBox.warning(
+                    self,
+                    "Rating Sync Warning",
+                    f"{msg}\n\nNote: Could not sync to cloud ({cloud_msg}).",
+                )
+            self._apply_filters()
+
+        def _on_error(exc: Exception) -> None:
+            self._hide_loading()
+            QMessageBox.warning(
+                self,
+                "Rating Sync Warning",
+                f"{msg}\n\nNote: Could not sync to cloud ({exc}).",
+            )
+            self._apply_filters()
+
+        run_async_task(
+            lambda mod_id=item.id, val=clamped: self.client.cloud.submit_rating(
+                mod_id, val
+            ),
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
+        )
 
     def _on_unpublish_requested(self, mod_item: CommunityModItem) -> None:
-        """Opens the unpublish modal dialog."""
+        """Opens the unpublish modal dialog and removes the listing asynchronously."""
         unpublish_dlg = UnpublishModDialog(mod_item, self)
         result: int = unpublish_dlg.exec()
         print(f"Opened unpublish panel, returned: {QDialog.DialogCode(result).name}")
         if result != QDialog.DialogCode.Accepted:
             return
 
-        success, msg = self.client.unpublish_mod(mod_item.id)
-        print(f"[unpublish_request] {msg}")
         mod_pack_type: str = "Modpack" if mod_item.is_pack else "Mod"
-        if success:
-            QMessageBox.information(self, f"Unpublished {mod_pack_type}", msg)
-            self._refresh_catalog()
-        else:
-            QMessageBox.critical(self, f"Failed to Unpublish {mod_pack_type}", msg)
+        self._show_loading(f"Unpublishing '{mod_item.name}'...")
+
+        def _on_success(res: tuple[bool, str]) -> None:
+            self._hide_loading()
+            success, msg = res
+            print(f"[unpublish_request] {msg}")
+            if success:
+                QMessageBox.information(self, f"Unpublished {mod_pack_type}", msg)
+                self._refresh_catalog()
+            else:
+                QMessageBox.critical(self, f"Failed to Unpublish {mod_pack_type}", msg)
+
+        def _on_error(exc: Exception) -> None:
+            self._hide_loading()
+            QMessageBox.critical(
+                self,
+                f"Failed to Unpublish {mod_pack_type}",
+                f"An error occurred while unpublishing: {exc}",
+            )
+
+        run_async_task(
+            lambda mod_id=mod_item.id: self.client.unpublish_mod(
+                mod_id, refresh_catalog=False
+            ),
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
+        )

@@ -44,6 +44,9 @@ class PublishModDialogBase(QDialog):
     _verified_banner_url: Optional[str]
     _banner_auto_filled: bool
     _banner_worker: Optional[RemoteThumbnailWorker]
+    _security_scan_gen: int
+    _verifier_lookup_gen: int
+    _is_publishing: bool
 
     title_bar: CustomTitleBar
     mode_banner: QLabel

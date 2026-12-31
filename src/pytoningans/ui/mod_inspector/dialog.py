@@ -19,8 +19,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from pytoningans.core.mod_manager.security import scan_mod_or_pack
-from pytoningans.utils import formatted_size, get_main_icon
+from pytoningans.core.mod_manager.security import (
+    SecurityReport,
+    SecurityRiskLevel,
+    scan_mod_or_pack,
+)
+from pytoningans.utils import formatted_size, get_main_icon, run_async_task
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import UiIcon, apply_button_icon, get_themed_icon
 from ..title_bar import CustomTitleBar
@@ -51,7 +55,16 @@ class ModInspectorDialog(QDialog):
     ) -> None:
         super().__init__(parent)
         self.target_dir: Path = target_dir.resolve()
-        self.report: SecurityReport = scan_mod_or_pack(self.target_dir)
+        self.report: SecurityReport = SecurityReport(
+            target_name=self.target_dir.name,
+            target_path=self.target_dir,
+            risk_level=SecurityRiskLevel.SAFE,
+            is_safe=True,
+            issues=[],
+            scanned_files=[],
+            summary="Scanning mod scripts...",
+        )
+        self._scan_generation: int = 0
         self._open_tabs: dict[Path, QWidget] = {}
 
         self.setWindowTitle(f"Inspect Mod - {self.report.target_name}")
@@ -64,7 +77,7 @@ class ModInspectorDialog(QDialog):
         self.setMinimumSize(780, 500)
 
         self._setup_ui()
-        self._apply_report(auto_expand_problems=True)
+        self._start_async_scan(refresh_open_tabs=False)
 
     def _setup_ui(self) -> None:
         main_layout = QVBoxLayout(self)
@@ -377,21 +390,58 @@ class ModInspectorDialog(QDialog):
         if isinstance(widget, CodeViewerWidget):
             widget.goto_line(line)
 
-    def rescan(self) -> None:
-        """Re-scans the mod/pack directory and refreshes explorer, tabs, and status."""
-        self.report = scan_mod_or_pack(self.target_dir)
-        self.title_bar.title_label.setText(
-            f"Mod Inspector: {self.report.target_name}"
-        )
-        self._apply_report(auto_expand_problems=True)
+    def _start_async_scan(self, *, refresh_open_tabs: bool) -> None:
+        self._scan_generation += 1
+        gen: int = self._scan_generation
+        self.rescan_btn.setEnabled(False)
+        self.rescan_btn.setText(" Scanning...")
+        self.status_risk_lbl.setText("SCANNING...")
+        self.status_scanned_lbl.setText("Scanning Python files...")
 
-        for path, widget in list(self._open_tabs.items()):
-            if not path.is_file():
-                continue
-            if isinstance(widget, CodeViewerWidget):
-                widget.set_file(
-                    path, self._read_text_file(path), self._issues_for_file(path)
-                )
-            elif isinstance(widget, ImagePreviewWidget):
-                widget.set_image(path)
-        self._update_active_file_meta()
+        target_dir: Path = self.target_dir
+
+        def _on_success(report: SecurityReport) -> None:
+            if gen != self._scan_generation:
+                return
+            self.report = report
+            self.title_bar.title_label.setText(
+                f"Mod Inspector: {self.report.target_name}"
+            )
+            self._apply_report(auto_expand_problems=True)
+
+            if refresh_open_tabs:
+                for path, widget in list(self._open_tabs.items()):
+                    if not path.is_file():
+                        continue
+                    if isinstance(widget, CodeViewerWidget):
+                        widget.set_file(
+                            path,
+                            self._read_text_file(path),
+                            self._issues_for_file(path),
+                        )
+                    elif isinstance(widget, ImagePreviewWidget):
+                        widget.set_image(path)
+                self._update_active_file_meta()
+
+        def _on_error(exc: Exception) -> None:
+            if gen != self._scan_generation:
+                return
+            self.status_risk_lbl.setText("SCAN FAILED")
+            self.status_scanned_lbl.setText(f"Error: {exc}")
+
+        def _on_finished() -> None:
+            if gen == self._scan_generation:
+                self.rescan_btn.setText(" Re-scan")
+                self.rescan_btn.setEnabled(True)
+
+        run_async_task(
+            lambda: scan_mod_or_pack(target_dir),
+            on_success=_on_success,
+            on_error=_on_error,
+            on_finished=_on_finished,
+            guard=self,
+        )
+
+    def rescan(self) -> None:
+        """Re-scans the mod/pack directory asynchronously and refreshes open tabs."""
+        self._start_async_scan(refresh_open_tabs=True)

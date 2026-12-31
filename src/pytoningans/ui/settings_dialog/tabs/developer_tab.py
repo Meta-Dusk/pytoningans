@@ -1,6 +1,7 @@
 """Developer and Debugging tab for SettingsDialog."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -34,12 +35,21 @@ from ....utils import (
     get_screenshots_directory,
     get_settings_path,
     open_folder_in_vscode,
+    run_async_task,
 )
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
 
 if TYPE_CHECKING:
     from ....core.settings import AppSettings
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _DevStorageSnapshot:
+    log_stats: Any
+    cache_stats: Any
+    local_api_status: str
+    app_ver: str
 
 
 class DeveloperTab(BaseSettingsTab):
@@ -50,6 +60,7 @@ class DeveloperTab(BaseSettingsTab):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._alive: bool = True
+        self._storage_scan_gen: int = 0
         self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
         self._settings_conn: Optional[QMetaObject.Connection] = (
@@ -316,12 +327,39 @@ class DeveloperTab(BaseSettingsTab):
         QTimer.singleShot(0, self._deferred_refresh)
 
     def refresh_storage_labels(self) -> None:
-        """Immediately refreshes log, app cache, and local API labels."""
+        """Asynchronously refreshes log, app cache, and local API storage labels."""
         if not self._alive or not isValid(self):
             return
-        self._refresh_logs_storage_label()
-        self._refresh_cache_storage_label()
-        self._refresh_api_version_label()
+        self._storage_scan_gen += 1
+        gen: int = self._storage_scan_gen
+
+        def _collect() -> _DevStorageSnapshot:
+            log_stats = LogManager.get().get_logs_storage_stats()
+            cache_stats = get_cache_storage_stats()
+            api_dir: Path = get_mods_directory() / "api"
+            app_ver: str = get_app_version()
+            if not api_dir.exists():
+                local_status = "Not installed"
+            else:
+                local_ver: Optional[str] = get_local_api_version(api_dir)
+                local_status = f"v{local_ver}" if local_ver else "Unversioned"
+            return _DevStorageSnapshot(
+                log_stats=log_stats,
+                cache_stats=cache_stats,
+                local_api_status=local_status,
+                app_ver=app_ver,
+            )
+
+        def _on_success(snap: _DevStorageSnapshot) -> None:
+            if gen != self._storage_scan_gen or not self._alive or not isValid(self):
+                return
+            self._apply_logs_storage_stats(snap.log_stats)
+            self._apply_cache_storage_stats(snap.cache_stats)
+            self.api_version_lbl.setText(
+                f"Local API: {snap.local_api_status} (App: v{snap.app_ver})"
+            )
+
+        run_async_task(_collect, on_success=_on_success, guard=self)
 
     def _deferred_refresh(self) -> None:
         self.refresh_storage_labels()
@@ -351,8 +389,7 @@ class DeveloperTab(BaseSettingsTab):
         self._notify_values_changed()
         self._refresh_logs_storage_label()
 
-    def _refresh_logs_storage_label(self) -> None:
-        stats = LogManager.get().get_logs_storage_stats()
+    def _apply_logs_storage_stats(self, stats: Any) -> None:
         sess_size: str = formatted_size(stats.session_bytes)
         crash_size: str = formatted_size(stats.crash_bytes)
         self.logs_storage_lbl.setText(
@@ -361,6 +398,9 @@ class DeveloperTab(BaseSettingsTab):
         )
         self.clear_session_logs_btn.setEnabled(stats.session_count > 0)
         self.clear_crash_logs_btn.setEnabled(stats.crash_count > 0)
+
+    def _refresh_logs_storage_label(self) -> None:
+        self._apply_logs_storage_stats(LogManager.get().get_logs_storage_stats())
 
     def _on_clear_session_logs(self) -> None:
         reply: QMessageBox.StandardButton = QMessageBox.question(
@@ -373,12 +413,27 @@ class DeveloperTab(BaseSettingsTab):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        removed: int = LogManager.get().clear_session_logs()
-        self._refresh_logs_storage_label()
-        QMessageBox.information(
-            self,
-            "Session Logs Cleared",
-            f"Deleted {removed} session log {'file' if removed == 1 else 'files'}.",
+        self.clear_session_logs_btn.setEnabled(False)
+
+        def _on_success(removed: int) -> None:
+            self.refresh_storage_labels()
+            QMessageBox.information(
+                self,
+                "Session Logs Cleared",
+                f"Deleted {removed} session log {'file' if removed == 1 else 'files'}.",
+            )
+
+        def _on_error(exc: Exception) -> None:
+            self.clear_session_logs_btn.setEnabled(True)
+            QMessageBox.warning(
+                self, "Session Logs", f"Failed to clear session logs: {exc}"
+            )
+
+        run_async_task(
+            LogManager.get().clear_session_logs,
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
         )
 
     def _on_clear_crash_logs(self) -> None:
@@ -392,16 +447,30 @@ class DeveloperTab(BaseSettingsTab):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        removed: int = LogManager.get().clear_crash_logs()
-        self._refresh_logs_storage_label()
-        QMessageBox.information(
-            self,
-            "Crash Logs Cleared",
-            f"Deleted {removed} crash log {'file' if removed == 1 else 'files'}.",
+        self.clear_crash_logs_btn.setEnabled(False)
+
+        def _on_success(removed: int) -> None:
+            self.refresh_storage_labels()
+            QMessageBox.information(
+                self,
+                "Crash Logs Cleared",
+                f"Deleted {removed} crash log {'file' if removed == 1 else 'files'}.",
+            )
+
+        def _on_error(exc: Exception) -> None:
+            self.clear_crash_logs_btn.setEnabled(True)
+            QMessageBox.warning(
+                self, "Crash Logs", f"Failed to clear crash logs: {exc}"
+            )
+
+        run_async_task(
+            LogManager.get().clear_crash_logs,
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
         )
 
-    def _refresh_cache_storage_label(self) -> None:
-        stats = get_cache_storage_stats()
+    def _apply_cache_storage_stats(self, stats: Any) -> None:
         file_word: str = "file" if stats.total_count == 1 else "files"
         self.cache_storage_lbl.setText(
             f"Cache: {stats.total_count} {file_word} ({formatted_size(stats.total_bytes)}) "
@@ -410,6 +479,9 @@ class DeveloperTab(BaseSettingsTab):
             f"| Catalog: {formatted_size(stats.metadata_bytes)}"
         )
         self.clear_all_cache_btn.setEnabled(stats.total_count > 0)
+
+    def _refresh_cache_storage_label(self) -> None:
+        self._apply_cache_storage_stats(get_cache_storage_stats())
 
     def _on_clear_app_cache(self) -> None:
         reply: QMessageBox.StandardButton = QMessageBox.question(
@@ -423,13 +495,29 @@ class DeveloperTab(BaseSettingsTab):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        removed, freed = clear_app_caches()
-        self._refresh_cache_storage_label()
-        file_word: str = "file" if removed == 1 else "files"
-        QMessageBox.information(
-            self,
-            "App Cache Cleared",
-            f"Deleted {removed} cached {file_word} ({formatted_size(freed)} freed).",
+        self.clear_all_cache_btn.setEnabled(False)
+
+        def _on_success(res: tuple[int, int]) -> None:
+            removed, freed = res
+            self.refresh_storage_labels()
+            file_word: str = "file" if removed == 1 else "files"
+            QMessageBox.information(
+                self,
+                "App Cache Cleared",
+                f"Deleted {removed} cached {file_word} ({formatted_size(freed)} freed).",
+            )
+
+        def _on_error(exc: Exception) -> None:
+            self.clear_all_cache_btn.setEnabled(True)
+            QMessageBox.warning(
+                self, "App Cache", f"Failed to clear app cache: {exc}"
+            )
+
+        run_async_task(
+            clear_app_caches,
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
         )
 
     def _on_debug_mode_toggled(self, checked: bool) -> None:

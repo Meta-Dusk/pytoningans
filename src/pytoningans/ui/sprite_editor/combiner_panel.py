@@ -31,6 +31,7 @@ from ...core.mod_manager.sprite_ops import (
     CombineSourceSheet,
     combine_sprite_sheets,
 )
+from ...utils import run_async_task
 from ..settings_dialog.helpers import create_separator
 from ..theme import UiIcon, apply_button_icon
 
@@ -60,6 +61,7 @@ class SheetCombinerPanel(QWidget):
         self._current_sheet_provider = current_sheet_provider
         self._entries: list[_SourceEntry] = []
         self._syncing: bool = False
+        self._combining: bool = False
         self._setup_ui()
         self._update_summary()
 
@@ -387,12 +389,12 @@ class SheetCombinerPanel(QWidget):
         )
 
     def _on_combine_clicked(self) -> None:
-        if not self._entries:
+        if not self._entries or self._combining:
             return
         sources: tuple[CombineSourceSheet, ...] = tuple(
             CombineSourceSheet(
                 label=e.label,
-                image=e.image,
+                image=e.image.copy(),
                 columns=e.columns,
                 rows=e.rows,
                 source_path=e.source_path,
@@ -408,8 +410,31 @@ class SheetCombinerPanel(QWidget):
             cell_width=self.cell_w_spin.value(),
             cell_height=self.cell_h_spin.value(),
         )
-        result: CombineSheetResult = combine_sprite_sheets(spec)
-        if not result.success:
-            QMessageBox.warning(self, "Combine Failed", result.error)
-            return
-        self.combine_applied.emit(result)
+        self._combining = True
+        orig_text: str = self.combine_btn.text()
+        self.combine_btn.setEnabled(False)
+        self.combine_btn.setText("Combining...")
+
+        def _on_success(result: CombineSheetResult) -> None:
+            if not result.success:
+                QMessageBox.warning(self, "Combine Failed", result.error)
+                return
+            self.combine_applied.emit(result)
+
+        def _on_error(exc: Exception) -> None:
+            QMessageBox.warning(
+                self, "Combine Failed", f"Failed to combine sprite sheets: {exc}"
+            )
+
+        def _on_finished() -> None:
+            self._combining = False
+            self.combine_btn.setText(orig_text)
+            self._sync_controls_enabled()
+
+        run_async_task(
+            lambda: combine_sprite_sheets(spec),
+            on_success=_on_success,
+            on_error=_on_error,
+            on_finished=_on_finished,
+            guard=self,
+        )

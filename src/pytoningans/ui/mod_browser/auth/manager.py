@@ -110,8 +110,11 @@ class AuthManager(QObject, AuthProfileMixin, AuthSignInMixin, AuthOAuthMixin):
 
     def sign_out(self) -> None:
         """
-        Clears local authentication session, notifies cloud if connected, and emits signal.
+        Clears local authentication session immediately, notifies cloud in the
+        background if connected, and emits `auth_state_changed(None)`.
         """
+        logout_endpoint: Optional[str] = None
+        logout_headers: Optional[dict[str, str]] = None
         if (
             self.is_cloud_configured and
             self._store.current_session and
@@ -119,24 +122,40 @@ class AuthManager(QObject, AuthProfileMixin, AuthSignInMixin, AuthOAuthMixin):
             self._store.current_session.access_token != "mock_local_token"
         ):
             try:
-                logout_endpoint: str = self._config.auth_endpoint("/auth/v1/logout")
-                headers: dict[str, str] = self._config.build_headers(
+                logout_endpoint = self._config.auth_endpoint("/auth/v1/logout")
+                logout_headers = self._config.build_headers(
                     auth_token=self._store.current_session.access_token
                 )
-                logout_req = urllib.request.Request(
-                    logout_endpoint,
-                    data=b"{}",
-                    headers=headers,
-                    method="POST",
-                )
-                with urllib.request.urlopen(logout_req, timeout=3) as _:
-                    pass
             except Exception:
-                pass
+                logout_endpoint = None
+                logout_headers = None
 
         self._store.current_session = None
         self._store.save()
         self.auth_state_changed.emit(None)
+
+        if logout_endpoint is not None and logout_headers is not None:
+            def _send_logout(
+                endpoint: str = logout_endpoint,
+                headers: dict[str, str] = logout_headers,
+            ) -> None:
+                try:
+                    logout_req = urllib.request.Request(
+                        endpoint,
+                        data=b"{}",
+                        headers=headers,
+                        method="POST",
+                    )
+                    with urllib.request.urlopen(logout_req, timeout=3) as _:
+                        pass
+                except Exception:
+                    pass
+
+            threading.Thread(
+                target=_send_logout,
+                name="pytoningans-cloud-logout",
+                daemon=True,
+            ).start()
 
     # ------------------------------------------------------------------
     # Session delegation (backward-compatible surface)

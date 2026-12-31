@@ -28,6 +28,7 @@ from pytoningans.utils import (
     get_asset_path,
     get_mods_directory,
     handle_post_exit_restart,
+    wait_for_active_workers,
 )
 
 
@@ -180,6 +181,7 @@ def main() -> None:
     entity_manager.shutdown()
     audio_manager.shutdown()
     discord_rpc.shutdown()
+    wait_for_active_workers(1500)
     log_manager.shutdown()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()

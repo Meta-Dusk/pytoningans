@@ -22,11 +22,13 @@ from ...core.mod_manager.sprite_ops import (
     MAX_CELL_PADDING_PX,
     MAX_SPRITE_SHEET_DIM,
     CellAlignment,
+    SheetTransformResult,
     pad_or_crop_cells,
     scale_sheet_image,
     transform_sheet_cells,
     trim_and_normalize_cells,
 )
+from ...utils import run_async_task
 from ..settings_dialog.helpers import create_separator
 
 type SheetStateProvider = Callable[[], Optional[tuple[object, int, int]]]
@@ -47,6 +49,8 @@ class SheetToolsPanel(QWidget):
         self._cols: int = 1
         self._rows: int = 1
         self._syncing: bool = False
+        self._transform_gen: int = 0
+        self._transform_busy: bool = False
         self._image_getter: Optional[Callable[[], object]] = None
         self._setup_ui()
 
@@ -55,6 +59,7 @@ class SheetToolsPanel(QWidget):
 
     def sync_state(self, width: int, height: int, cols: int, rows: int) -> None:
         """Syncs spinboxes with the active canvas image and grid without firing signals."""
+        self._transform_gen += 1
         self._syncing = True
         self._sheet_w = max(0, int(width))
         self._sheet_h = max(0, int(height))
@@ -332,75 +337,135 @@ class SheetToolsPanel(QWidget):
             return None
         return img
 
+    def _set_transform_buttons_enabled(self, enabled: bool) -> None:
+        for btn in (
+            self.apply_resize_btn,
+            self.auto_trim_btn,
+            self.pad_crop_btn,
+            self.flip_h_btn,
+            self.flip_v_btn,
+        ):
+            btn.setEnabled(enabled)
+
+    def _run_transform_async(
+        self,
+        task: Callable[[], SheetTransformResult],
+        label: str,
+        fail_title: str,
+    ) -> None:
+        if self._transform_busy:
+            return
+        self._transform_busy = True
+        self._set_transform_buttons_enabled(False)
+        gen: int = self._transform_gen
+
+        def _on_success(res: SheetTransformResult) -> None:
+            if gen != self._transform_gen:
+                return
+            if not res.success or res.image is None:
+                QMessageBox.warning(self, fail_title, res.error)
+                return
+            self.image_transformed.emit(res.image, label)
+
+        def _on_error(exc: Exception) -> None:
+            if gen != self._transform_gen:
+                return
+            QMessageBox.warning(
+                self, fail_title, f"Sprite transformation failed: {exc}"
+            )
+
+        def _on_finished() -> None:
+            self._transform_busy = False
+            self._set_transform_buttons_enabled(True)
+
+        run_async_task(
+            task,
+            on_success=_on_success,
+            on_error=_on_error,
+            on_finished=_on_finished,
+            guard=self,
+        )
+
     def _on_apply_resize(self) -> None:
         img: Optional[QImage] = self._require_image()
         if img is None:
             return
-        res = scale_sheet_image(
-            img,
-            self.resize_w_spin.value(),
-            self.resize_h_spin.value(),
-            smooth=bool(self.resample_combo.currentData()),
+        img_copy: QImage = img.copy()
+        target_w: int = self.resize_w_spin.value()
+        target_h: int = self.resize_h_spin.value()
+        smooth: bool = bool(self.resample_combo.currentData())
+        self._run_transform_async(
+            lambda: scale_sheet_image(img_copy, target_w, target_h, smooth=smooth),
+            "Resize sheet",
+            "Resize Failed",
         )
-        if not res.success or res.image is None:
-            QMessageBox.warning(self, "Resize Failed", res.error)
-            return
-        self.image_transformed.emit(res.image, "Resize sheet")
 
     def _on_auto_trim(self) -> None:
         img: Optional[QImage] = self._require_image()
         if img is None:
             return
+        img_copy: QImage = img.copy()
+        cols: int = self._cols
+        rows: int = self._rows
+        padding_px: int = self.trim_pad_spin.value()
         alignment: CellAlignment = (
             self.align_combo.currentData() or CellAlignment.BOTTOM_CENTER
         )
-        res = trim_and_normalize_cells(
-            img,
-            self._cols,
-            self._rows,
-            padding_px=self.trim_pad_spin.value(),
-            alignment=alignment,
+        self._run_transform_async(
+            lambda: trim_and_normalize_cells(
+                img_copy,
+                cols,
+                rows,
+                padding_px=padding_px,
+                alignment=alignment,
+            ),
+            "Auto-trim cells",
+            "Auto-Trim Failed",
         )
-        if not res.success or res.image is None:
-            QMessageBox.warning(self, "Auto-Trim Failed", res.error)
-            return
-        self.image_transformed.emit(res.image, "Auto-trim cells")
 
     def _on_pad_crop(self) -> None:
         img: Optional[QImage] = self._require_image()
         if img is None:
             return
+        img_copy: QImage = img.copy()
+        cols: int = self._cols
+        rows: int = self._rows
+        new_cell_w: int = self.cell_w_spin.value()
+        new_cell_h: int = self.cell_h_spin.value()
         alignment: CellAlignment = (
             self.align_combo.currentData() or CellAlignment.BOTTOM_CENTER
         )
-        res = pad_or_crop_cells(
-            img,
-            self._cols,
-            self._rows,
-            new_cell_w=self.cell_w_spin.value(),
-            new_cell_h=self.cell_h_spin.value(),
-            alignment=alignment,
+        self._run_transform_async(
+            lambda: pad_or_crop_cells(
+                img_copy,
+                cols,
+                rows,
+                new_cell_w=new_cell_w,
+                new_cell_h=new_cell_h,
+                alignment=alignment,
+            ),
+            "Pad/crop cell canvas",
+            "Canvas Resize Failed",
         )
-        if not res.success or res.image is None:
-            QMessageBox.warning(self, "Canvas Resize Failed", res.error)
-            return
-        self.image_transformed.emit(res.image, "Pad/crop cell canvas")
 
     def _on_flip(self, *, horizontal: bool = False, vertical: bool = False) -> None:
         img: Optional[QImage] = self._require_image()
         if img is None:
             return
-        res = transform_sheet_cells(
-            img,
-            self._cols,
-            self._rows,
-            flip_horizontal=horizontal,
-            flip_vertical=vertical,
-        )
-        if not res.success or res.image is None:
-            QMessageBox.warning(self, "Flip Failed", res.error)
-            return
+        img_copy: QImage = img.copy()
+        cols: int = self._cols
+        rows: int = self._rows
         label: str = (
             "Flip frames horizontally" if horizontal else "Flip frames vertically"
         )
-        self.image_transformed.emit(res.image, label)
+        self._run_transform_async(
+            lambda: transform_sheet_cells(
+                img_copy,
+                cols,
+                rows,
+                flip_horizontal=horizontal,
+                flip_vertical=vertical,
+            ),
+            label,
+            "Flip Failed",
+        )

@@ -47,6 +47,7 @@ class ModManagerHub(QWidget):
         self.sprite_editor_window: Optional[SpriteEditorWindow] = None
         self._force_close: bool = False
         self._is_dirty: bool = False
+        self._zip_transfer_busy: bool = False
 
         self._setup_ui()
         if not defer_initial_refresh:

@@ -39,7 +39,13 @@ from .screenshot import (
     capture_window_screenshot,
 )
 
-from .workers import track_worker
+from .workers import (
+    AsyncTaskWorker,
+    run_async_task,
+    run_fire_and_forget,
+    track_worker,
+    wait_for_active_workers,
+)
 
 from .event_filters import (
     StrictClickWheelFilter
@@ -96,7 +102,11 @@ __all__ = [
     "capture_window_screenshot",
 
     # Workers
+    "AsyncTaskWorker",
+    "run_async_task",
+    "run_fire_and_forget",
     "track_worker",
+    "wait_for_active_workers",
     
     # Event Filters
     "StrictClickWheelFilter",
