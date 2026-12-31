@@ -1,10 +1,15 @@
 """Tests for mod/modpack archive export and safe extraction helpers."""
 from __future__ import annotations
 
-import json, stat
+import json, stat, sys
 import zipfile
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Generator
 
+import pytest
+
+from pytoningans.core.mod_manager import archive as archive_mod
 from pytoningans.core.mod_manager.archive import (
     export_mod_or_pack_to_zip,
     extract_mod_or_pack_from_zip,
@@ -69,3 +74,49 @@ def test_extract_rejects_traversal_and_symlinks(tmp_path: Path) -> None:
     res_sym = extract_mod_or_pack_from_zip(sym_zip, mods_dir)
     assert res_sym.success is False
     assert "symbolic link" in res_sym.message.lower()
+
+
+def _windows_short_path(path: Path) -> str:
+    if sys.platform != "win32":
+        return str(path)
+    import ctypes
+
+    buf = ctypes.create_unicode_buffer(4096)
+    length = ctypes.windll.kernel32.GetShortPathNameW(str(path), buf, len(buf))
+    return buf.value if length > 0 else str(path)
+
+
+def test_extract_handles_unnormalized_temp_stage_dir(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    zip_path: Path = tmp_path / "pack.zip"
+    with zipfile.ZipFile(zip_path, "w") as zf:
+        zf.writestr("wrapper/pack.json", json.dumps({"id": "short_path_pack"}))
+        zf.writestr("wrapper/entities/a/config.json", "{}")
+
+    mods_dir: Path = tmp_path / "mods"
+    mods_dir.mkdir()
+
+    real_stage: Path = tmp_path / "runneradmin_temp_dir"
+    real_stage.mkdir()
+    nested_dir: Path = real_stage / "nested"
+    nested_dir.mkdir()
+
+    candidate_temps: list[str] = [str(nested_dir / "..")]
+    short_stage: str = _windows_short_path(real_stage)
+    if short_stage != str(real_stage):
+        candidate_temps.append(short_stage)
+
+    for idx, fake_temp in enumerate(candidate_temps):
+        @contextmanager
+        def _fake_temp_dir(_temp: str = fake_temp) -> Generator[str]:
+            yield _temp
+
+        monkeypatch.setattr(archive_mod.tempfile, "TemporaryDirectory", _fake_temp_dir)
+        dest_name: str = f"short_path_pack_{idx}"
+        res = extract_mod_or_pack_from_zip(
+            zip_path, mods_dir, dest_folder_name=dest_name
+        )
+        assert res.success is True
+        assert (mods_dir / dest_name / "pack.json").is_file()
+        assert (mods_dir / dest_name / "entities" / "a" / "config.json").is_file()

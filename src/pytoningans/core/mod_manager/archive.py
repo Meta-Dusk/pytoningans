@@ -125,6 +125,7 @@ def _validate_archive_members(
     """
     Validates archive entries against symlinks, drive letters, and zip-slip traversal.
     """
+    target_mods_dir = target_mods_dir.resolve()
     for member in infolist:
         name: str = member.filename
         if stat.S_ISLNK(member.external_attr >> 16):
@@ -237,6 +238,7 @@ def _extract_members_to_stage(
     has_single_wrapper: bool,
 ) -> Optional[str]:
     """Extracts archive entries into `stage_dir`, returning an error message on limit breach."""
+    stage_dir = stage_dir.resolve()
     total_extracted_bytes: int = 0
     for member in infolist:
         if has_single_wrapper:
@@ -365,7 +367,7 @@ def extract_mod_or_pack_from_zip(
             )
 
             with tempfile.TemporaryDirectory() as stage_temp_dir:
-                stage_dir = Path(stage_temp_dir) / safe_folder_name
+                stage_dir = (Path(stage_temp_dir) / safe_folder_name).resolve()
                 stage_dir.mkdir(parents=True, exist_ok=True)
                 extract_err = _extract_members_to_stage(
                     zf, infolist, stage_dir, has_single_wrapper=has_single_wrapper
