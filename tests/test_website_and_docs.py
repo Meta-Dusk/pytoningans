@@ -34,4 +34,6 @@ def test_showcase_website_assets_and_links() -> None:
     js_content: str = (site_dir / "app.js").read_text(encoding="utf-8")
     assert "api.github.com/repos/" in js_content
     assert "IS_LOCAL_PREVIEW" in js_content
+    assert "new Image()" in js_content
+    assert 'img.loading = "lazy"' not in js_content
     assert "innerHTML" not in js_content

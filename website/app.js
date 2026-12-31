@@ -86,14 +86,23 @@
   const heroCustomImg = document.getElementById("hero-custom-img");
   const heroFallback = document.getElementById("hero-fallback");
   if (heroCustomImg && heroFallback) {
-    heroCustomImg.addEventListener("load", () => {
+    const showHeroImage = () => {
       heroCustomImg.classList.remove("is-hidden");
       heroFallback.classList.add("is-hidden");
-    });
-    heroCustomImg.addEventListener("error", () => {
+    };
+    const showHeroFallback = () => {
       heroCustomImg.classList.add("is-hidden");
       heroFallback.classList.remove("is-hidden");
-    });
+    };
+    heroCustomImg.addEventListener("load", showHeroImage);
+    heroCustomImg.addEventListener("error", showHeroFallback);
+    if (heroCustomImg.complete) {
+      if (heroCustomImg.naturalWidth > 0) {
+        showHeroImage();
+      } else {
+        showHeroFallback();
+      }
+    }
   }
 
   // --- Showcase gallery with graceful placeholders ---
@@ -150,19 +159,21 @@
 
       const img = document.createElement("img");
       img.alt = slot.title;
-      img.loading = "lazy";
       img.className = "is-hidden";
       const imgPath = `./assets/showcase/${slot.file}`;
-      img.addEventListener("load", () => {
+      img.addEventListener("click", () => openLightbox(imgPath, slot.title));
+      media.appendChild(img);
+
+      const probe = new Image();
+      probe.addEventListener("load", () => {
+        img.src = imgPath;
         placeholder.classList.add("is-hidden");
         img.classList.remove("is-hidden");
       });
-      img.addEventListener("error", () => {
+      probe.addEventListener("error", () => {
         img.remove();
       });
-      img.addEventListener("click", () => openLightbox(imgPath, slot.title));
-      img.src = imgPath;
-      media.appendChild(img);
+      probe.src = imgPath;
 
       const meta = document.createElement("div");
       meta.className = "showcase-meta";
