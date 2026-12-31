@@ -6,13 +6,15 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QGuiApplication, QImage, QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QComboBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QMessageBox,
     QPushButton,
     QScrollArea,
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
 from ...core.audio import AudioManager, SystemSound
 from ...core.discord_rpc import DiscordRPCManager
 from ...core.mod_manager import ModManager, resolve_mod_path
+from ...core.mod_manager.pixel_ops import DrawTool
 from ...core.mod_manager.sprite_ops import CombineSheetResult, save_sheet_image
 from ...utils import get_main_icon
 from ..mod_editor.components import CustomSizeGrip
@@ -32,11 +35,12 @@ from ..theme import UiIcon, apply_button_icon, repolish
 from ..title_bar import CustomTitleBar
 from .canvas import ZOOM_STEPS, SpriteSheetCanvas
 from .combiner_panel import SheetCombinerPanel
+from .draw_panel import DrawToolsPanel
 from .tools_panel import SheetToolsPanel
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
-    from PySide6.QtGui import QCloseEvent, QResizeEvent, QScreen
+    from PySide6.QtGui import QCloseEvent, QKeyEvent, QResizeEvent, QScreen
 
 _MAX_UNDO_SNAPSHOTS: int = 20
 _ZOOM_PRESETS: tuple[float, ...] = ZOOM_STEPS
@@ -77,6 +81,8 @@ class SpriteEditorWindow(QWidget):
         self._columns: int = 1
         self._rows: int = 1
         self._hover_cell: tuple[int, int] = (-1, -1)
+        self._hover_pixel: tuple[int, int, Optional[QColor]] = (-1, -1, None)
+        self._isolated_cell: Optional[tuple[int, int]] = None
 
         self._undo_stack: list[_UndoSnapshot] = []
         self._redo_stack: list[_UndoSnapshot] = []
@@ -117,6 +123,14 @@ class SpriteEditorWindow(QWidget):
         self.unsaved_badge.hide()
         header_row.addWidget(self.unsaved_badge)
 
+        self.isolated_badge = QLabel("ISOLATED")
+        self.isolated_badge.setObjectName("PillEntityType")
+        self.isolated_badge.setToolTip(
+            "Single-Cell Isolation is active. Exit isolation in the Draw tab to view the full sheet."
+        )
+        self.isolated_badge.hide()
+        header_row.addWidget(self.isolated_badge)
+
         header_row.addStretch()
 
         self.undo_btn = QPushButton("Undo")
@@ -155,6 +169,7 @@ class SpriteEditorWindow(QWidget):
         splitter.addWidget(self.canvas)
 
         self.right_tabs = QTabWidget()
+        self.draw_panel = DrawToolsPanel()
         self.combiner_panel = SheetCombinerPanel(self._provide_current_sheet)
         self.tools_panel = SheetToolsPanel()
         self.tools_panel.set_image_getter(lambda: self._current_image)
@@ -166,6 +181,9 @@ class SpriteEditorWindow(QWidget):
             sc.setWidget(w)
             return sc
 
+        self._draw_tab_idx: int = self.right_tabs.addTab(
+            _wrap_scroll(self.draw_panel), "Draw"
+        )
         self.right_tabs.addTab(_wrap_scroll(self.combiner_panel), "Combine Sheets")
         self.right_tabs.addTab(_wrap_scroll(self.tools_panel), "Sheet Tools")
         splitter.addWidget(self.right_tabs)
@@ -216,6 +234,18 @@ class SpriteEditorWindow(QWidget):
         self.fit_btn.clicked.connect(self._on_fit_clicked)
         self.canvas.zoom_changed.connect(self._on_canvas_zoom_changed)
         self.canvas.cell_hovered.connect(self._on_cell_hovered)
+        self.canvas.pixel_hovered.connect(self._on_pixel_hovered)
+        self.canvas.color_picked.connect(self.draw_panel.set_primary_color)
+        self.canvas.edit_committed.connect(self._on_edit_committed)
+
+        self.right_tabs.currentChanged.connect(self._on_right_tab_changed)
+        self.draw_panel.tool_changed.connect(self.canvas.set_draw_tool)
+        self.draw_panel.color_changed.connect(self.canvas.set_primary_color)
+        self.draw_panel.brush_changed.connect(self.canvas.set_brush)
+        self.draw_panel.rect_filled_changed.connect(self.canvas.set_rect_filled)
+        self.draw_panel.clip_cell_toggled.connect(self.canvas.set_clip_to_active_cell)
+        self.draw_panel.pixel_grid_toggled.connect(self.canvas.set_show_pixel_grid)
+        self.draw_panel.isolation_changed.connect(self._on_isolation_changed)
 
         self.combiner_panel.combine_applied.connect(self._on_combine_applied)
         self.tools_panel.grid_changed.connect(self._on_grid_changed)
@@ -361,6 +391,7 @@ class SpriteEditorWindow(QWidget):
         w: int = self._current_image.width() if self._current_image is not None else 0
         h: int = self._current_image.height() if self._current_image is not None else 0
         self.canvas.set_sheet(self._current_image, self._columns, self._rows)
+        self.draw_panel.sync_grid(self._columns, self._rows)
         self.tools_panel.sync_state(w, h, self._columns, self._rows)
         self._update_header()
         self._update_info_banner()
@@ -378,6 +409,12 @@ class SpriteEditorWindow(QWidget):
             title_base = "Sprite Editor"
         repolish(self.mod_badge)
         self.unsaved_badge.setVisible(dirty)
+        if self._isolated_cell is not None:
+            r, c = self._isolated_cell
+            self.isolated_badge.setText(f"ISOLATED  ·  R{r}:C{c}")
+            self.isolated_badge.show()
+        else:
+            self.isolated_badge.hide()
         title: str = f"{title_base}{' *' if dirty else ''}"
         self.setWindowTitle(title)
         self.title_bar.title_label.setText(title)
@@ -394,9 +431,13 @@ class SpriteEditorWindow(QWidget):
         hover_txt: str = ""
         if self._hover_cell[0] >= 0 and self._hover_cell[1] >= 0:
             hover_txt = f"  |  Hover: R{self._hover_cell[0]}:C{self._hover_cell[1]}"
+        px_txt: str = ""
+        px_x, px_y, px_col = self._hover_pixel
+        if px_x >= 0 and px_y >= 0 and px_col is not None:
+            px_txt = f"  |  Px: ({px_x}, {px_y}) {px_col.name(QColor.NameFormat.HexArgb).upper()}"
         self.info_banner.setText(
             f"Sheet: {w} x {h} px  |  Grid: {self._columns} x {self._rows}  |  "
-            f"Tile: {tw} x {th} px  |  Zoom: {zoom_pct}%{hover_txt}"
+            f"Tile: {tw} x {th} px  |  Zoom: {zoom_pct}%{hover_txt}{px_txt}"
         )
 
     def _on_zoom_combo_changed(self, _index: int) -> None:
@@ -422,6 +463,68 @@ class SpriteEditorWindow(QWidget):
     def _on_cell_hovered(self, row: int, col: int) -> None:
         self._hover_cell = (row, col)
         self._update_info_banner()
+
+    def _on_pixel_hovered(self, x: int, y: int, color: object) -> None:
+        col: Optional[QColor] = color if isinstance(color, QColor) else None
+        self._hover_pixel = (x, y, col)
+        self._update_info_banner()
+
+    def _on_right_tab_changed(self, index: int) -> None:
+        self.canvas.set_draw_enabled(index == self._draw_tab_idx)
+
+    def _on_isolation_changed(self, cell: object) -> None:
+        if isinstance(cell, tuple) and len(cell) == 2:
+            self._isolated_cell = (int(cell[0]), int(cell[1]))
+        else:
+            self._isolated_cell = None
+        self.canvas.set_isolated_cell(self._isolated_cell)
+        self.canvas.fit_to_viewport()
+        self._update_header()
+        self._update_info_banner()
+
+    def _on_edit_committed(self, before: object, after: object, label: str) -> None:
+        if not isinstance(before, QImage) or not isinstance(after, QImage):
+            return
+        snap = _UndoSnapshot(
+            image=before.copy(),
+            columns=self._columns,
+            rows=self._rows,
+            label=label,
+        )
+        self._undo_stack.append(snap)
+        if len(self._undo_stack) > _MAX_UNDO_SNAPSHOTS:
+            self._undo_stack.pop(0)
+        self._redo_stack.clear()
+        self._current_image = after.copy()
+        self._current_revision += 1
+        self._sync_undo_buttons()
+        self._update_header()
+        self._update_info_banner()
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        focus = self.focusWidget()
+        if (
+            self.right_tabs.currentIndex() == self._draw_tab_idx
+            and not isinstance(focus, (QLineEdit, QAbstractSpinBox))
+        ):
+            key_map: dict[int, DrawTool] = {
+                Qt.Key.Key_B: DrawTool.PENCIL,
+                Qt.Key.Key_E: DrawTool.ERASER,
+                Qt.Key.Key_G: DrawTool.BUCKET,
+                Qt.Key.Key_I: DrawTool.EYEDROPPER,
+                Qt.Key.Key_L: DrawTool.LINE,
+                Qt.Key.Key_R: DrawTool.RECT,
+            }
+            key: int = event.key()
+            if key in key_map:
+                self.draw_panel.select_tool(key_map[key])
+                event.accept()
+                return
+            if key == Qt.Key.Key_X:
+                self.draw_panel.swap_colors()
+                event.accept()
+                return
+        super().keyPressEvent(event)
 
     def _on_overlay_toggled(self, show_grid: bool, show_labels: bool) -> None:
         self.canvas.set_overlay_options(show_grid=show_grid, show_labels=show_labels)

@@ -127,6 +127,22 @@ from .sprite_ops import (
     trim_and_normalize_cells,
 )
 
+from .pixel_ops import (
+    MAX_BRUSH_SIZE,
+    BrushShape,
+    DrawTool,
+    PixelBrushSpec,
+    bresenham_points,
+    draw_line_shape,
+    draw_rect_shape,
+    flood_fill,
+    get_cell_rect,
+    paint_brush_stamp,
+    paint_stroke,
+    replace_color,
+    sample_pixel,
+)
+
 __all__ = [
     # Core
     "ModManager",
@@ -238,4 +254,19 @@ __all__ = [
     "scale_sheet_image",
     "transform_sheet_cells",
     "trim_and_normalize_cells",
+
+    # Pixel Operations
+    "MAX_BRUSH_SIZE",
+    "BrushShape",
+    "DrawTool",
+    "PixelBrushSpec",
+    "bresenham_points",
+    "draw_line_shape",
+    "draw_rect_shape",
+    "flood_fill",
+    "get_cell_rect",
+    "paint_brush_stamp",
+    "paint_stroke",
+    "replace_color",
+    "sample_pixel",
 ]

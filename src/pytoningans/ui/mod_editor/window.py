@@ -1,20 +1,19 @@
 from __future__ import annotations
 
-from pathlib import Path
 from typing import Callable, Optional, TYPE_CHECKING
 
 from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QScrollArea, QFrame, QSplitter,
-    QMessageBox, QLabel, QLineEdit, QFileDialog, QTabWidget
+    QMessageBox, QLabel, QLineEdit, QTabWidget
 )
-from PySide6.QtCore import Qt, Signal, QUrl, QTimer
-from PySide6.QtGui import QGuiApplication, QDesktopServices
+from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtGui import QGuiApplication
 from shiboken6 import isValid
 
 
 from ...core.audio import AudioManager, SystemSound
 from ...core.mod_manager import (
-    ModManager, CURRENT_CONFIG_VERSION, get_mod_type_display, resolve_mod_path
+    ModManager, CURRENT_CONFIG_VERSION, get_mod_type_display
 )
 from ...core.constants import EntityType
 from ...core.discord_rpc import DiscordRPCManager
@@ -22,9 +21,9 @@ from ...utils import get_main_icon
 
 from ...ui.title_bar import CustomTitleBar
 from ...ui.theme import UiIcon, apply_button_icon, repolish
+from ...ui.mod_editor.actions_mixin import _ModEditorActionsMixin
 from ...ui.mod_editor.components import CollapsibleSection, CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
-from ...ui.mod_editor.resize_dialog import ResizeSpriteDialog
 from ...ui.mod_editor.panels import (
     BasePanel, AnimationSubsystem, BehaviorStatsPanel, BehaviorScriptPanel,
     StructureBehaviorPanel, ItemBehaviorPanel, DialoguePanel, SoundPanel, PhysicsPanel,
@@ -38,8 +37,8 @@ if TYPE_CHECKING:
     from ...core.mod_manager import ModPack
     from ..sprite_editor import SpriteEditorWindow
 
-# TODO: Refactor ModEditorWindow to be more modular or have mixins
-class ModEditorWindow(QWidget):
+
+class ModEditorWindow(_ModEditorActionsMixin, QWidget):
     mods_updated = Signal()
     switch_mod_requested = Signal()
     
@@ -633,26 +632,6 @@ class ModEditorWindow(QWidget):
         geom.moveCenter(screen.availableGeometry().center())
         self.move(geom.topLeft())
     
-    def _on_reload_clicked(self) -> None:
-        mod_folder: Optional[str] = self._current_loaded_mod
-        if mod_folder is None: return
-        
-        reply: QMessageBox.StandardButton = QMessageBox.question(
-            self, "Discard Changes",
-            "This will wipe all unsaved tweaks (including cropping boundaries)"
-            " and reload the last saved config.json.\n\nAre you sure?",
-            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No
-        )
-        
-        if reply == QMessageBox.StandardButton.Yes:
-            self._current_loaded_mod = None
-            # Re-triggering this method flushes the engine's memory cache,
-            # reads the disk files again, and forces every panel to update its UI.
-            self._on_mod_changed(mod_folder)
-            
-            # Explicitly kill crop mode in the animation panel
-            self.anim_sys.crop_check.setChecked(False)
-    
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         # Move the grip to the absolute bottom-right corner
@@ -709,118 +688,7 @@ class ModEditorWindow(QWidget):
         self.sound_panel.preview_bar.cleanup()
         super().closeEvent(event)
     
-    def _on_publish_clicked(self) -> None:
-        mod_folder: Optional[str] = self._current_loaded_mod
-        if not mod_folder:
-            return
-        from ..mod_browser.components import PublishModDialog
-        from ..mod_browser import ModBrowserClient
-        client = ModBrowserClient(self.controller.manager.mods_dir)
-        dlg = PublishModDialog(self.controller.manager, client, self, selected_mod_id=mod_folder)
-        dlg.exec()
-
-    def _on_open_folder_clicked(self) -> None:
-        mod_folder: Optional[str] = self._current_loaded_mod
-        if mod_folder is None: return
-        
-        resolved_path = resolve_mod_path(self.controller.manager.mods_dir, mod_folder).mod_dir
-        target_dir: Path = (
-            resolved_path if resolved_path is not None else
-            (self.controller.manager.mods_dir / mod_folder)
-        )
-        if not target_dir.exists(): return
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(target_dir.resolve())))
-    
     def _on_name_changed(self, text: str) -> None:
         if not text.strip(): return
         self.controller.update_mod_name(text.strip())
         self._refresh_unsaved_indicator()
-    
-    def _on_change_sheet_clicked(self) -> None:
-        mod_folder: Optional[str] = self._current_loaded_mod
-        if mod_folder is None: return
-        
-        file_path, _ = QFileDialog.getOpenFileName(
-            self, "Select New Sprite Sheet", "", "Images (*.png)"
-        )
-        if not file_path: return
-        
-        reply: QMessageBox.StandardButton = QMessageBox.question(
-            self, "Confirm Replacement", 
-            "This will overwrite the current sprite_sheet.png for this mod. Continue?"
-        )
-        if reply != QMessageBox.StandardButton.Yes: return
-        
-        success, msg = self.controller.replace_sprite_sheet(mod_folder, file_path)
-        if success:
-            self._current_loaded_mod = None
-            self._on_mod_changed(mod_folder) # Force full reload to refresh the live preview panels
-            QMessageBox.information(self, "Success", "Sprite sheet updated successfully!")
-            return
-        
-        QMessageBox.warning(self, "Error", f"Failed to replace sprite sheet: {msg}")
-
-    def _on_resize_sheet_clicked(self) -> None:
-        mod_folder: Optional[str] = self._current_loaded_mod
-        if mod_folder is None:
-            return
-        info = self.controller.get_sheet_info()
-        sw, sh = info.width, info.height
-        if sw <= 0 or sh <= 0:
-            QMessageBox.warning(self, "No Sprite Sheet", "No sprite sheet image is currently loaded.")
-            return
-        cols, rows = self.controller.get_global_grid()
-        is_static: bool = self.controller.manager.is_static
-        dlg = ResizeSpriteDialog(sw, sh, cols, rows, is_static, self)
-        if dlg.exec() != ResizeSpriteDialog.DialogCode.Accepted:
-            return
-        params = dlg.get_values()
-        if (params.width, params.height) == (sw, sh):
-            return
-        if self.controller.resize_sprite_sheet(
-            params.width,
-            params.height,
-            smooth=params.smooth,
-            scale_metadata=params.scale_metadata,
-        ):
-            self._current_loaded_mod = None
-            self._on_mod_changed(mod_folder)
-            self.mods_updated.emit()
-            QMessageBox.information(
-                self, "Success", f"Resized sprite sheet to {params.width} × {params.height} px!"
-            )
-        else:
-            QMessageBox.warning(self, "Error", "Failed to resize sprite sheet.")
-
-    def _on_open_sprite_editor_clicked(self) -> None:
-        mod_folder: Optional[str] = self._current_loaded_mod
-        if mod_folder is None:
-            return
-        from ..sprite_editor import SpriteEditorWindow
-
-        if self._has_unsaved_changes:
-            reply = QMessageBox.question(
-                self,
-                "Unsaved Config Changes",
-                "You have unsaved Mod Editor changes. Save them before opening the "
-                "Sprite Editor so grid updates stay in sync?",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-            )
-            if reply == QMessageBox.StandardButton.Yes:
-                self._save_changes(show_confirmation=False)
-
-        win = self.sprite_editor_window
-        if not isinstance(win, SpriteEditorWindow) or not isValid(win):
-            win = SpriteEditorWindow()
-            win.sheet_saved.connect(self._on_sprite_editor_saved)
-            self.sprite_editor_window = win
-        if win.load_mod(self.controller.manager, mod_folder):
-            win.show()
-            win.raise_()
-            win.activateWindow()
-
-    def _on_sprite_editor_saved(self, mod_id: str, _cols: int, _rows: int) -> None:
-        if self._current_loaded_mod == mod_id:
-            self._current_loaded_mod = None
-            self._on_mod_changed(mod_id)
-        self.mods_updated.emit()
