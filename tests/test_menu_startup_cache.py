@@ -8,10 +8,15 @@ from unittest.mock import patch
 
 from PySide6.QtWidgets import QApplication
 
+from pytoningans.core.discord_rpc import (
+    DEFAULT_DISCORD_CLIENT_ID,
+    DiscordRPCManager,
+)
 from pytoningans.core.mod_manager import ModManager, dependencies
 from pytoningans.core.mod_manager.dependencies import (
     clear_startup_catalog_cache,
     invalidate_dependency_cache,
+    reset_startup_catalog_memory_cache,
     resolve_dependency_states,
 )
 from pytoningans.core.settings import SettingsManager
@@ -62,7 +67,7 @@ def test_startup_catalog_disk_cache_hits_invalidates_and_bypasses(
     invalidate_dependency_cache(mods_dir)
 
     with patch.object(
-        dependencies, "get_startup_catalog_cache_path", return_value=cat_cache
+        dependencies.cache, "get_startup_catalog_cache_path", return_value=cat_cache
     ):
         snap1 = resolve_dependency_states(mods_dir, force_refresh=True)
         assert "cached_pet" in snap1.installed
@@ -70,12 +75,11 @@ def test_startup_catalog_disk_cache_hits_invalidates_and_bypasses(
         assert cat_cache.is_file()
 
         # Simulate fresh process restart: clear RAM state, keep disk cache
-        dependencies._DISK_CATALOG_CACHE.clear()
-        dependencies._DISK_CATALOG_LOADED = False
+        reset_startup_catalog_memory_cache()
         invalidate_dependency_cache(mods_dir)
 
         with patch.object(
-            dependencies,
+            dependencies.resolver,
             "_read_json_safe",
             side_effect=AssertionError("should hit startup catalog disk cache"),
         ):
@@ -226,3 +230,48 @@ def test_mod_editor_force_close_without_materializing_secondary_tabs(
         editor.deleteLater()
         qapp.processEvents()
         ModManager.clear_mod_cache("unopened_mod")
+
+
+def test_discord_rpc_modular_package_helpers_and_contexts(
+    isolated_settings: SettingsManager,
+) -> None:
+    assert DEFAULT_DISCORD_CLIENT_ID
+    assert DiscordRPCManager._sanitize_field("") is None
+    assert DiscordRPCManager._sanitize_field("A") == "A "
+    assert len(DiscordRPCManager._sanitize_field("x" * 200) or "") == 128
+
+    buttons = DiscordRPCManager._sanitize_buttons(
+        [
+            ("Docs", "https://example.com/docs"),
+            ("Bad", "ftp://example.com"),
+            ("Extra", "https://example.com/extra"),
+        ]
+    )
+    assert buttons == [{"label": "Docs", "url": "https://example.com/docs"}]
+
+    mgr = DiscordRPCManager()
+    try:
+        mgr.push_context(
+            "ctx_a", details="Editing A", state="State A", require_focus=False
+        )
+        assert mgr._current_activity["details"] == "Editing A"
+        assert mgr._current_activity["state"] == "State A"
+
+        mgr.update_context("ctx_a", state="Updated A")
+        assert mgr._current_activity["state"] == "Updated A"
+
+        mgr.push_context(
+            "ctx_b", details="Editing B", state="State B", require_focus=False
+        )
+        assert mgr._current_activity["details"] == "Editing B"
+
+        mgr.activate_context("ctx_a")
+        assert mgr._current_activity["details"] == "Editing A"
+
+        mgr.pop_context("ctx_a")
+        assert mgr._current_activity["details"] == "Editing B"
+
+        mgr.pop_context("ctx_b")
+        assert mgr._current_activity["details"] == mgr._base_details
+    finally:
+        mgr.shutdown()
