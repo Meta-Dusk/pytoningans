@@ -31,7 +31,7 @@ from ...core.mod_manager.pixel_ops import DrawTool
 from ...core.mod_manager.sprite_ops import CombineSheetResult, save_sheet_image
 from ...utils import get_main_icon
 from ..mod_editor.components import CustomSizeGrip
-from ..theme import UiIcon, apply_button_icon, repolish
+from ..theme import PillGroupWidget, PillTone, UiIcon, apply_button_icon, repolish
 from ..title_bar import CustomTitleBar
 from .canvas import ZOOM_STEPS, SpriteSheetCanvas
 from .combiner_panel import SheetCombinerPanel
@@ -156,10 +156,21 @@ class SpriteEditorWindow(QWidget):
 
         body_layout.addLayout(header_row)
 
-        self.info_banner = QLabel("No sprite sheet loaded.")
-        self.info_banner.setObjectName("BannerText")
-        self.info_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        body_layout.addWidget(self.info_banner)
+        self.info_banner_frame = QFrame()
+        self.info_banner_frame.setObjectName("BannerStrip")
+        banner_layout = QHBoxLayout(self.info_banner_frame)
+        banner_layout.setContentsMargins(8, 5, 8, 5)
+        banner_layout.setSpacing(0)
+        self.info_pills = PillGroupWidget(
+            self.info_banner_frame,
+            h_spacing=6,
+            v_spacing=3,
+            align_center=True,
+            hide_when_empty=False,
+        )
+        self.info_pills.set_pills([("No sprite sheet loaded.", PillTone.MUTED)])
+        banner_layout.addWidget(self.info_pills)
+        body_layout.addWidget(self.info_banner_frame)
 
         # Splitter: Left Canvas | Right Tools
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -421,24 +432,31 @@ class SpriteEditorWindow(QWidget):
 
     def _update_info_banner(self) -> None:
         if self._current_image is None or self._current_image.isNull():
-            self.info_banner.setText("No sprite sheet loaded.")
+            self.info_pills.set_pills([("No sprite sheet loaded.", PillTone.MUTED)])
             return
         w: int = self._current_image.width()
         h: int = self._current_image.height()
         tw: int = max(1, w // self._columns)
         th: int = max(1, h // self._rows)
         zoom_pct: int = int(round(self.canvas.zoom() * 100))
-        hover_txt: str = ""
+        pills: list[tuple[str, PillTone]] = [
+            (f"Sheet: {w} x {h} px", PillTone.NEUTRAL),
+            (f"Grid: {self._columns} x {self._rows}", PillTone.NEUTRAL),
+            (f"Tile: {tw} x {th} px", PillTone.INFO),
+            (f"Zoom: {zoom_pct}%", PillTone.MUTED),
+        ]
         if self._hover_cell[0] >= 0 and self._hover_cell[1] >= 0:
-            hover_txt = f"  |  Hover: R{self._hover_cell[0]}:C{self._hover_cell[1]}"
-        px_txt: str = ""
+            pills.append((
+                f"Hover: R{self._hover_cell[0]}:C{self._hover_cell[1]}",
+                PillTone.INFO,
+            ))
         px_x, px_y, px_col = self._hover_pixel
         if px_x >= 0 and px_y >= 0 and px_col is not None:
-            px_txt = f"  |  Px: ({px_x}, {px_y}) {px_col.name(QColor.NameFormat.HexArgb).upper()}"
-        self.info_banner.setText(
-            f"Sheet: {w} x {h} px  |  Grid: {self._columns} x {self._rows}  |  "
-            f"Tile: {tw} x {th} px  |  Zoom: {zoom_pct}%{hover_txt}{px_txt}"
-        )
+            pills.append((
+                f"Px: ({px_x}, {px_y}) {px_col.name(QColor.NameFormat.HexArgb).upper()}",
+                PillTone.MUTED,
+            ))
+        self.info_pills.set_pills(pills)
 
     def _on_zoom_combo_changed(self, _index: int) -> None:
         if self._syncing_zoom:

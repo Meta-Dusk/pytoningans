@@ -18,7 +18,14 @@ from PySide6.QtWidgets import (
 )
 
 from ..mod_editor.components import CustomSizeGrip
-from ..theme import IconLabel, UiIcon, get_themed_pixmap
+from ..theme import (
+    IconLabel,
+    PillGroupWidget,
+    PillTone,
+    UiIcon,
+    entity_type_pill_tone,
+    get_themed_pixmap,
+)
 from ..title_bar import CustomTitleBar
 from .catalog_widget import ModCatalogTableWidget
 from .previews import (
@@ -137,11 +144,8 @@ class ModPickerPopup(QDialog):
         self.preview_name_lbl.setStyleSheet("font-weight: bold; font-size: 13px;")
         preview_inner_layout.addWidget(self.preview_name_lbl)
 
-        self.preview_meta_lbl = QLabel("")
-        self.preview_meta_lbl.setMinimumWidth(0)
-        self.preview_meta_lbl.setObjectName("HelperText")
-        self.preview_meta_lbl.setWordWrap(True)
-        preview_inner_layout.addWidget(self.preview_meta_lbl)
+        self.preview_meta_pills = PillGroupWidget(preview_inner)
+        preview_inner_layout.addWidget(self.preview_meta_pills)
 
         self.preview_desc_lbl = QLabel("")
         self.preview_desc_lbl.setMinimumWidth(0)
@@ -150,11 +154,8 @@ class ModPickerPopup(QDialog):
         self.preview_desc_lbl.hide()
         preview_inner_layout.addWidget(self.preview_desc_lbl)
 
-        self.preview_tags_lbl = QLabel("")
-        self.preview_tags_lbl.setMinimumWidth(0)
-        self.preview_tags_lbl.setObjectName("HelperText")
-        self.preview_tags_lbl.setWordWrap(True)
-        preview_inner_layout.addWidget(self.preview_tags_lbl)
+        self.preview_tags_pills = PillGroupWidget(preview_inner)
+        preview_inner_layout.addWidget(self.preview_tags_pills)
 
         self.preview_warning_lbl = IconLabel(
             "", icon_name=UiIcon.WARNING, icon_size=14, icon_color="#fbbf24"
@@ -224,21 +225,27 @@ class ModPickerPopup(QDialog):
                 )
 
             self.preview_name_lbl.setText(folder.name)
-            meta_lines: list[str] = [
-                "Standalone Mods" if folder.is_standalone else "Modpack",
-                f"Items: {len(folder.entries)}",
+            folder_pills: list[tuple[str, PillTone]] = [
+                (
+                    "Standalone Mods" if folder.is_standalone else "Modpack",
+                    PillTone.NEUTRAL if folder.is_standalone else PillTone.PACK,
+                ),
+                (
+                    f"{len(folder.entries)} {'mod' if len(folder.entries) == 1 else 'mods'}",
+                    PillTone.INFO,
+                ),
             ]
             if folder.version:
-                meta_lines.append(f"Pack Version: v{folder.version}")
+                folder_pills.append((f"v{folder.version}", PillTone.MUTED))
             if not folder.is_standalone:
-                meta_lines.append(
-                    f"Built for: v{folder.app_version}"
+                folder_pills.append(
+                    (f"App v{folder.app_version}", PillTone.MUTED)
                     if folder.app_version
-                    else "Built for: Legacy / Unspecified"
+                    else ("Legacy", PillTone.WARNING)
                 )
             if folder.author:
-                meta_lines.append(f"Author: {folder.author}")
-            self.preview_meta_lbl.setText("\n".join(meta_lines))
+                folder_pills.append((f"by {folder.author}", PillTone.NEUTRAL))
+            self.preview_meta_pills.set_pills(folder_pills)
 
             if folder.description.strip():
                 self.preview_desc_lbl.setText(folder.description.strip())
@@ -247,9 +254,14 @@ class ModPickerPopup(QDialog):
                 self.preview_desc_lbl.hide()
 
             if folder.tags:
-                self.preview_tags_lbl.setText("Tags: " + ", ".join(folder.tags[:6]))
+                tag_pills: list[tuple[str, PillTone]] = [
+                    (t, PillTone.TAG) for t in folder.tags[:6]
+                ]
+                if len(folder.tags) > 6:
+                    tag_pills.append((f"+{len(folder.tags) - 6}", PillTone.MUTED))
+                self.preview_tags_pills.set_pills(tag_pills)
             else:
-                self.preview_tags_lbl.setText("")
+                self.preview_tags_pills.clear()
 
             if folder.is_outdated and folder.outdated_reason:
                 self.preview_warning_lbl.setText(f"Outdated: {folder.outdated_reason}")
@@ -266,15 +278,15 @@ class ModPickerPopup(QDialog):
             self.preview_thumb.setPixmap(QPixmap())
             self.preview_thumb.setText("No Selection")
             self.preview_name_lbl.setText("No mod selected")
-            self.preview_meta_lbl.setText("")
+            self.preview_meta_pills.clear()
             self.preview_desc_lbl.hide()
-            self.preview_tags_lbl.setText("")
+            self.preview_tags_pills.clear()
             self.preview_warning_lbl.hide()
             self.select_btn.setText("Select Mod")
             self.select_btn.setEnabled(False)
             return
 
-        pix = load_mod_preview_pixmap(entry, size=96)
+        pix: QPixmap = load_mod_preview_pixmap(entry, size=96)
         if not pix.isNull():
             self.preview_thumb.setText("")
             self.preview_thumb.setPixmap(pix)
@@ -283,22 +295,31 @@ class ModPickerPopup(QDialog):
             self.preview_thumb.setText("No Sprite")
 
         self.preview_name_lbl.setText(entry.display_name)
-        pack_text: str = (
-            f"Pack: {entry.pack_name}" if entry.pack_name else "Standalone"
-        )
-        ver_text: str = (
-            f"Built for: v{entry.app_version}"
-            if entry.app_version
-            else f"Built for: Legacy (cfg v{entry.config_version})"
-        )
-        self.preview_meta_lbl.setText(
-            f"Type: {entry.entity_type.capitalize()}\n{pack_text}\n{ver_text}"
-        )
+        entry_pills: list[tuple[str, PillTone]] = [
+            (entry.entity_type.capitalize(), entity_type_pill_tone(entry.entity_type)),
+            (
+                (f"Pack: {entry.pack_name}", PillTone.PACK)
+                if entry.pack_name
+                else ("Standalone", PillTone.NEUTRAL)
+            ),
+            (
+                (
+                    f"v{entry.app_version}",
+                    PillTone.WARNING if entry.is_outdated else PillTone.MUTED,
+                )
+                if entry.app_version
+                else (f"Legacy (cfg v{entry.config_version})", PillTone.WARNING)
+            ),
+        ]
+        self.preview_meta_pills.set_pills(entry_pills)
         self.preview_desc_lbl.hide()
         if entry.tags:
-            self.preview_tags_lbl.setText("Tags: " + ", ".join(entry.tags[:6]))
+            tag_pills = [(t, PillTone.TAG) for t in entry.tags[:6]]
+            if len(entry.tags) > 6:
+                tag_pills.append((f"+{len(entry.tags) - 6}", PillTone.MUTED))
+            self.preview_tags_pills.set_pills(tag_pills)
         else:
-            self.preview_tags_lbl.setText("")
+            self.preview_tags_pills.clear()
         if entry.is_outdated and entry.outdated_reason:
             self.preview_warning_lbl.setText(f"Outdated: {entry.outdated_reason}")
             self.preview_warning_lbl.show()

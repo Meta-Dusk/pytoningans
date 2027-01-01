@@ -6,6 +6,7 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import QTimer, Signal
 
 from pytoningans.core.constants import AnimationMeta
+from pytoningans.ui.theme import PillGroupWidget, PillTone
 from ..base_panel import BasePanel
 from .mapping_mixin import _AnimationMappingMixin
 from .preview_mixin import _AnimationPreviewMixin
@@ -25,10 +26,12 @@ class AnimationSubsystem(_AnimationMappingMixin, _AnimationPreviewMixin, BasePan
     active_animation_changed = Signal(str)
 
     def __init__(
-        self, controller: ModEditorController, dynamic_info_label: QLabel
+        self,
+        controller: ModEditorController,
+        dynamic_info_display: PillGroupWidget | QLabel,
     ) -> None:
         super().__init__(controller)
-        self.info_label: QLabel = dynamic_info_label
+        self.info_label: PillGroupWidget | QLabel = dynamic_info_display
         self._is_updating_ui: bool = False
         self._copied_meta: Optional[AnimationMeta] = None
         self._preview_frame: int = 0
@@ -168,9 +171,15 @@ class AnimationSubsystem(_AnimationMappingMixin, _AnimationPreviewMixin, BasePan
         sw, sh, base_w, base_h = (
             info.width, info.height, info.tile_width, info.tile_height
         )
-        self.info_label.setText(
-            f"Sheet: {sw} x {sh} px | Base Tile: {base_w} x {base_h} px"
-        )
+        if isinstance(self.info_label, PillGroupWidget):
+            self.info_label.set_pills([
+                (f"Sheet: {sw} x {sh} px", PillTone.NEUTRAL),
+                (f"Base Tile: {base_w} x {base_h} px", PillTone.INFO),
+            ])
+        else:
+            self.info_label.setText(
+                f"Sheet: {sw} x {sh} px | Base Tile: {base_w} x {base_h} px"
+            )
         self._refresh_crop_special_texts(base_w, base_h)
         self._refresh_scale_readout(base_w, base_h)
 

@@ -34,7 +34,7 @@ from ...core.mod_manager.sprite_ops import (
 )
 from ...utils import run_async_task
 from ..settings_dialog.helpers import create_separator
-from ..theme import UiIcon, apply_button_icon
+from ..theme import PillGroupWidget, PillTone, UiIcon, apply_button_icon
 
 type CurrentSheetProvider = Callable[[], Optional[tuple[QImage, int, int, str]]]
 
@@ -220,6 +220,9 @@ class SheetCombinerPanel(QWidget):
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
 
+        self.summary_pills = PillGroupWidget(self, h_spacing=5, v_spacing=3)
+        layout.addWidget(self.summary_pills)
+
         self.combine_btn = QPushButton("Combine into Workspace")
         self.combine_btn.setObjectName("SuccessBtn")
         self.combine_btn.setMinimumHeight(34)
@@ -373,7 +376,11 @@ class SheetCombinerPanel(QWidget):
 
     def _update_summary(self) -> None:
         if not self._entries:
-            self.summary_label.setText("Add one or more sheets to preview output dimensions.")
+            self.summary_pills.clear()
+            self.summary_label.setText(
+                "Add one or more sheets to preview output dimensions."
+            )
+            self.summary_label.show()
             return
         pad: int = self.padding_spin.value()
         max_cw: int = max(max(1, e.image.width() // e.columns) for e in self._entries)
@@ -393,10 +400,12 @@ class SheetCombinerPanel(QWidget):
             out_cols = max(1, min(self.pack_cols_spin.value(), total))
             out_rows = math.ceil(total / out_cols)
 
-        self.summary_label.setText(
-            f"Output: {out_cols * cell_w} x {out_rows * cell_h} px  |  "
-            f"Grid: {out_cols} x {out_rows}  |  Tile: {cell_w} x {cell_h} px"
-        )
+        self.summary_label.hide()
+        self.summary_pills.set_pills([
+            (f"Output: {out_cols * cell_w} x {out_rows * cell_h} px", PillTone.INFO),
+            (f"Grid: {out_cols} x {out_rows}", PillTone.NEUTRAL),
+            (f"Tile: {cell_w} x {cell_h} px", PillTone.MUTED),
+        ])
 
     def _on_combine_clicked(self) -> None:
         if not self._entries or self._combining:

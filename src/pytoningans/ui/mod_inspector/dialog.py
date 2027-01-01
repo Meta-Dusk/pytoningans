@@ -26,7 +26,7 @@ from pytoningans.core.mod_manager.security import (
 )
 from pytoningans.utils import formatted_size, get_main_icon, run_async_task
 from ..mod_editor.components import CustomSizeGrip
-from ..theme import UiIcon, apply_button_icon, get_themed_icon
+from ..theme import PillGroupWidget, PillTone, UiIcon, apply_button_icon, get_themed_icon
 from ..title_bar import CustomTitleBar
 from .code_viewer import CodeViewerWidget
 from .explorer import InspectorExplorerWidget
@@ -166,7 +166,7 @@ class ModInspectorDialog(QDialog):
 
         # Thin VS Code-style bottom status bar
         status_bar = QFrame()
-        status_bar.setFixedHeight(28)
+        status_bar.setFixedHeight(30)
         status_bar.setObjectName("ActionRow")
         sb_layout = QHBoxLayout(status_bar)
         sb_layout.setContentsMargins(10, 0, 10, 0)
@@ -196,10 +196,11 @@ class ModInspectorDialog(QDialog):
 
         sb_layout.addStretch()
 
-        self.status_file_lbl = QLabel("Read-only")
-        self.status_file_lbl.setObjectName("HelperText")
-        self.status_file_lbl.setStyleSheet("font-size: 11px;")
-        sb_layout.addWidget(self.status_file_lbl)
+        self.status_file_pills = PillGroupWidget(
+            status_bar, h_spacing=4, v_spacing=2, hide_when_empty=False
+        )
+        self.status_file_pills.set_pills([("Read-only", PillTone.MUTED)])
+        sb_layout.addWidget(self.status_file_pills)
 
         main_layout.addWidget(status_bar)
 
@@ -282,21 +283,27 @@ class ModInspectorDialog(QDialog):
                 if widget.file_path.is_file()
                 else ""
             )
-            self.status_file_lbl.setText(
-                f"{widget.language_label()} | {widget.line_count()} lines"
-                f"{' | ' + size_str if size_str else ''} | Read-only"
-            )
+            file_pills: list[tuple[str, PillTone]] = [
+                (widget.language_label(), PillTone.INFO),
+                (f"{widget.line_count()} lines", PillTone.NEUTRAL),
+            ]
+            if size_str:
+                file_pills.append((size_str, PillTone.MUTED))
+            file_pills.append(("Read-only", PillTone.MUTED))
+            self.status_file_pills.set_pills(file_pills)
             self._set_breadcrumb(widget.file_path)
             return
         if isinstance(widget, ImagePreviewWidget) and widget.file_path is not None:
             w, h = widget.dimensions
-            self.status_file_lbl.setText(
-                f"Image | {w} x {h} px | Read-only"
-            )
+            self.status_file_pills.set_pills([
+                ("Image", PillTone.INFO),
+                (f"{w} x {h} px", PillTone.NEUTRAL),
+                ("Read-only", PillTone.MUTED),
+            ])
             self._set_breadcrumb(widget.file_path)
             return
         self.breadcrumb_lbl.setText(f"{self.target_dir.name} > Overview")
-        self.status_file_lbl.setText("Read-only")
+        self.status_file_pills.set_pills([("Read-only", PillTone.MUTED)])
 
     def _set_breadcrumb(self, file_path: Path) -> None:
         try:

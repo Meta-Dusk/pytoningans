@@ -22,6 +22,7 @@ from .icons import (
 from .loader import (
     ResolvedTheme,
     apply_theme,
+    apply_theme_with_loading,
     get_active_palette,
     get_active_theme_name,
     get_themes_dir,
@@ -31,7 +32,15 @@ from .loader import (
     resolve_theme,
 )
 from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
-from .widgets import IconLabel
+from .widgets import (
+    FlowLayout,
+    IconLabel,
+    PillBadge,
+    PillGroupWidget,
+    PillSpec,
+    PillTone,
+    entity_type_pill_tone,
+)
 
 LIGHT_THEME: str = build_theme(LIGHT_PALETTE)
 DARK_THEME: str = build_theme(DARK_PALETTE)
@@ -63,9 +72,16 @@ __all__ = [
     "ResolvedTheme",
     "resolve_theme",
     "apply_theme",
+    "apply_theme_with_loading",
     "repolish",
     "UiIcon",
     "IconLabel",
+    "FlowLayout",
+    "PillBadge",
+    "PillGroupWidget",
+    "PillSpec",
+    "PillTone",
+    "entity_type_pill_tone",
     "is_supported_glyph",
     "render_glyph_pixmap",
     "render_star_bar_pixmap",

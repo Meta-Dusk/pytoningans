@@ -9,7 +9,7 @@ from PySide6.QtWidgets import (
 from PySide6.QtCore import Signal
 
 from ...utils import request_application_quit
-from ..theme import apply_theme
+from ..theme import apply_theme_with_loading, get_active_theme_name
 from ...core.settings import SettingsManager
 
 
@@ -24,10 +24,10 @@ class SystemControlsPanel(QWidget):
 
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
-        self._is_dark_mode: bool = True
         self._setup_ui()
         SettingsManager.get().settings_changed.connect(self._sync_debug_visibility)
         self._sync_debug_visibility()
+        self.refresh_theme()
 
     def _create_separator(self) -> QFrame:
         sep = QFrame()
@@ -101,12 +101,16 @@ class SystemControlsPanel(QWidget):
     def _sync_debug_visibility(self) -> None:
         self.console_btn.setVisible(SettingsManager.get().settings.enable_debug_mode)
 
+    def refresh_theme(self) -> None:
+        is_dark: bool = get_active_theme_name().lower() != "light"
+        self.theme_btn.setText(
+            "Switch to Light Mode" if is_dark else "Switch to Dark Mode"
+        )
+
     def _toggle_theme(self) -> None:
-        self._is_dark_mode = not self._is_dark_mode
-        if self._is_dark_mode:
-            apply_theme("dark")
-            self.theme_btn.setText("Switch to Light Mode")
-        else:
-            apply_theme("light")
-            self.theme_btn.setText("Switch to Dark Mode")
+        next_theme: str = (
+            "light" if get_active_theme_name().lower() != "light" else "dark"
+        )
+        apply_theme_with_loading(next_theme, anchor=self.window())
+        self.refresh_theme()
 

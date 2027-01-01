@@ -1,4 +1,6 @@
-"""Tools menu, summary strip controls, theme toggle, and update check mixin for `MainMenu`."""
+"""
+Tools menu, summary strip controls, theme toggle, and update check mixin for `MainMenu`.
+"""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, cast
@@ -14,7 +16,7 @@ from ...utils import track_worker
 from ..theme import (
     UiIcon,
     apply_button_icon,
-    apply_theme,
+    apply_theme_with_loading,
     get_active_palette,
     get_active_theme_name,
     get_themed_icon,
@@ -129,7 +131,7 @@ class _MainMenuControlsMixin:
 
     def _toggle_theme(self) -> None:
         next_theme = "light" if get_active_theme_name().lower() != "light" else "dark"
-        apply_theme(next_theme)
+        apply_theme_with_loading(next_theme, anchor=cast("QWidget", self))
 
     def _on_strip_toggle_pause(self) -> None:
         self.manager.toggle_pause()

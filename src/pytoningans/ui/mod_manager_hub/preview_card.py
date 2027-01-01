@@ -8,7 +8,15 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
 from ...core.mod_manager import get_pack_script_path, has_pack_script
 from ..mod_catalog import load_folder_preview_pixmap, load_mod_preview_pixmap
-from ..theme import IconLabel, UiIcon, get_active_palette, get_themed_pixmap
+from ..theme import (
+    IconLabel,
+    PillGroupWidget,
+    PillTone,
+    UiIcon,
+    entity_type_pill_tone,
+    get_active_palette,
+    get_themed_pixmap,
+)
 
 if TYPE_CHECKING:
     from ...core.mod_manager import ModEntryInfo
@@ -44,12 +52,9 @@ class ModPreviewCard(QFrame):
         self.name_lbl.setMinimumWidth(0)
         self.name_lbl.setWordWrap(True)
         self.name_lbl.setStyleSheet("font-weight: bold;")
-        self.meta_lbl = QLabel("")
-        self.meta_lbl.setMinimumWidth(0)
-        self.meta_lbl.setObjectName("HelperText")
-        self.meta_lbl.setWordWrap(True)
+        self.meta_pills = PillGroupWidget(self, h_spacing=4, v_spacing=3)
         text_col.addWidget(self.name_lbl)
-        text_col.addWidget(self.meta_lbl)
+        text_col.addWidget(self.meta_pills)
         prev_top.addLayout(text_col, stretch=1)
         prev_layout.addLayout(prev_top)
 
@@ -87,6 +92,9 @@ class ModPreviewCard(QFrame):
         self.detail_lbl.setWordWrap(True)
         self.detail_lbl.hide()
         prev_layout.addWidget(self.detail_lbl)
+
+        self.tags_pills = PillGroupWidget(self, h_spacing=4, v_spacing=3)
+        prev_layout.addWidget(self.tags_pills)
 
     def refresh_theme(self) -> None:
         """Re-applies themed warning colors."""
@@ -133,7 +141,8 @@ class ModPreviewCard(QFrame):
         """Resets the preview card to its empty state."""
         self._set_thumbnail(QPixmap(), "—")
         self.name_lbl.setText("No selection")
-        self.meta_lbl.setText("")
+        self.meta_pills.clear()
+        self.tags_pills.clear()
         self._set_warning("")
         self._set_dep_warning("")
         self._set_details([])
@@ -149,14 +158,20 @@ class ModPreviewCard(QFrame):
 
         self.name_lbl.setText(folder.name)
         count: int = len(folder.entries)
-        meta_parts: list[str] = [f"{count} {'mod' if count == 1 else 'mods'}"]
+        meta_pills: list[tuple[str, PillTone]] = [
+            (f"{count} {'mod' if count == 1 else 'mods'}", PillTone.INFO),
+        ]
         if folder.version:
-            meta_parts.append(f"v{folder.version}")
+            meta_pills.append((f"v{folder.version}", PillTone.MUTED))
         if not folder.is_standalone:
-            meta_parts.append(f"App v{folder.app_version}" if folder.app_version else "Legacy")
+            meta_pills.append(
+                (f"App v{folder.app_version}", PillTone.MUTED)
+                if folder.app_version
+                else ("Legacy", PillTone.WARNING)
+            )
         if folder.author:
-            meta_parts.append(f"by {folder.author}")
-        self.meta_lbl.setText(" • ".join(meta_parts))
+            meta_pills.append((f"by {folder.author}", PillTone.NEUTRAL))
+        self.meta_pills.set_pills(meta_pills)
 
         self._set_warning(folder.outdated_reason if folder.is_outdated else "")
         self._set_dep_warning(
@@ -166,7 +181,9 @@ class ModPreviewCard(QFrame):
         )
         details: list[str] = []
         if folder.disabled_by_dependency:
-            details.append("Status: Auto-disabled until required dependencies are enabled")
+            details.append(
+                "Status: Auto-disabled until required dependencies are enabled"
+            )
         elif folder.is_disabled:
             details.append("Status: Disabled (excluded on startup)")
         if folder.dependencies:
@@ -182,9 +199,16 @@ class ModPreviewCard(QFrame):
             )
         if folder.description.strip():
             details.append(folder.description.strip())
-        if folder.tags:
-            details.append("Tags: " + ", ".join(folder.tags[:6]))
         self._set_details(details)
+        if folder.tags:
+            tag_pills: list[tuple[str, PillTone]] = [
+                (t, PillTone.TAG) for t in folder.tags[:6]
+            ]
+            if len(folder.tags) > 6:
+                tag_pills.append((f"+{len(folder.tags) - 6}", PillTone.MUTED))
+            self.tags_pills.set_pills(tag_pills)
+        else:
+            self.tags_pills.clear()
 
     def show_entry(self, entry: ModEntryInfo) -> None:
         """Displays metadata and preview thumbnail for a selected mod entry."""
@@ -192,13 +216,23 @@ class ModPreviewCard(QFrame):
         self._set_thumbnail(pix, "?")
 
         self.name_lbl.setText(entry.display_name)
-        pack_label: str = f'"{entry.pack_name}"' if entry.pack_name else "(Standalone)"
-        ver_label: str = (
-            f"v{entry.app_version}"
-            if entry.app_version
-            else f"Legacy (cfg v{entry.config_version})"
-        )
-        self.meta_lbl.setText(f"{pack_label} {entry.entity_type.capitalize()} • {ver_label}")
+        meta_pills: list[tuple[str, PillTone]] = [
+            (entry.entity_type.capitalize(), entity_type_pill_tone(entry.entity_type)),
+            (
+                (entry.pack_name, PillTone.PACK)
+                if entry.pack_name
+                else ("Standalone", PillTone.NEUTRAL)
+            ),
+            (
+                (
+                    f"v{entry.app_version}",
+                    PillTone.WARNING if entry.is_outdated else PillTone.MUTED,
+                )
+                if entry.app_version
+                else (f"Legacy (cfg v{entry.config_version})", PillTone.WARNING)
+            ),
+        ]
+        self.meta_pills.set_pills(meta_pills)
 
         self._set_warning(entry.outdated_reason if entry.is_outdated else "")
         self._set_dep_warning(
@@ -217,6 +251,13 @@ class ModPreviewCard(QFrame):
             details.append("Requires: " + ", ".join(entry.dependencies))
         if entry.optional_dependencies:
             details.append("Optional: " + ", ".join(entry.optional_dependencies))
-        if entry.tags:
-            details.append("Tags: " + ", ".join(entry.tags[:8]))
         self._set_details(details)
+        if entry.tags:
+            tag_pills: list[tuple[str, PillTone]] = [
+                (t, PillTone.TAG) for t in entry.tags[:8]
+            ]
+            if len(entry.tags) > 8:
+                tag_pills.append((f"+{len(entry.tags) - 8}", PillTone.MUTED))
+            self.tags_pills.set_pills(tag_pills)
+        else:
+            self.tags_pills.clear()

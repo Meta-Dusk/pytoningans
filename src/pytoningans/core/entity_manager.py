@@ -72,6 +72,7 @@ class EntityManager:
         
         self._stats_overlay: Optional[StatsOverlayWindow] = None
         self._last_stats_pos: Optional[QPoint] = None
+        self._sim_ticks_this_frame: int = 0
         self._last_rpc_count: int = -1
         self.last_spawn_block_reason: str = ""
         
@@ -179,6 +180,7 @@ class EntityManager:
         self._step_simulation(max(1, int(step_ms)))
 
     def _step_simulation(self, sim_dt: int) -> None:
+        self._sim_ticks_this_frame += 1
         for world in self.active_worlds:
             world.update_systems(sim_dt)
         for pack in ModPackRegistry.get_all_packs().values():
@@ -196,6 +198,7 @@ class EntityManager:
     def _global_tick(self) -> None:
         """The heartbeat of the entire application across all worlds."""
         dt: int = self.clock.restart()
+        self._sim_ticks_this_frame = 0
         settings = SettingsManager.get().settings
         has_active: bool = self._has_active_world_objects()
 
@@ -296,11 +299,17 @@ class EntityManager:
                     self._stats_overlay.move(self._last_stats_pos)
                 elif self.active_worlds:
                     geom: QRect = self.active_worlds[0].geometry()
-                    self._stats_overlay.move(geom.right() - 196, geom.top() + 12)
+                    self._stats_overlay.move(
+                        geom.right() - self._stats_overlay.width() - 12,
+                        geom.top() + 12,
+                    )
                 self._stats_overlay.show()
-            self._stats_overlay.update_stats(dt)
+            self._stats_overlay.update_stats(
+                dt, sim_ticks=self._sim_ticks_this_frame
+            )
         elif self._stats_overlay is not None:
             self._last_stats_pos = self._stats_overlay.pos()
+            self._stats_overlay.cleanup()
             self._stats_overlay.close()
             self._stats_overlay.deleteLater()
             self._stats_overlay = None
@@ -622,6 +631,7 @@ class EntityManager:
         if self.timer.isActive():
             self.timer.stop()
         if self._stats_overlay is not None:
+            self._stats_overlay.cleanup()
             self._stats_overlay.close()
             self._stats_overlay = None
         self.ui_manager.close_all()

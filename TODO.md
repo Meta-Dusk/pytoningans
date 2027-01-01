@@ -44,13 +44,12 @@ but around medium effort required.
 
 - [P2] Update all method signatures to be accurate to the library auto-complete (such as for all PySide6 override methods, like `closeEvent()` being `def closeEvent(self, event: QCloseEvent) -> None`).
 - [P2] Update all method signatures or accurate type hints for all variables! Such as avoiding using `Any` when possible.
-- [P2] Add a loading indicator for when switching between theme modes (light/dark mode switch), since it stops the entire app during the theme swap process. Possible fixes could also include making it asynch while also showing a simple loading screen (or like add a new loading widget, which is just a ring loading indicator, with notifications for what it's loading).
 
 ## Main Features
 
-- [P2] Update the system stats floating window setting, to also support a verbose version, wherein it will show all the relevant system stats (not just FPS). This could include the TPS for entities, a count for all the different entities, etc.
-- [P2] Update all text tags (the ones that uses a separator for displaying information, such as with '|' in the Mod Selector widget), to instead avoid using purely text only separators, and use a pill-looking widget design, similar to the rest of the app.
 - [P2] Further optimize the particle system, such as if having multiple instances of the particle manager (where it doesn't even have unique attributes), just make it a singelton or something.
+- [P2] Add a new interactive tutorial feature.
+- [P2] Revamp the way of showing hints/tips (instead of just the usual tooltip hint, it could instead open a custom popup that is specifically designed for tips/hints).
 
 ## Mod Editor Improvements
 

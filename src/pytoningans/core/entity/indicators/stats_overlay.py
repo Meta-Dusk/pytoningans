@@ -1,38 +1,71 @@
 from __future__ import annotations
 
 import collections
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import QPoint, QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPainterPath, QPen
+from PySide6.QtCore import QMetaObject, QObject, QPoint, QRectF, Qt
+from PySide6.QtGui import QColor, QFont, QGuiApplication, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QGraphicsItem, QMenu, QWidget
 
-from ...settings import SettingsManager
+from ...hardware_accel import AccelBackendKind, evaluate_accel_status
+from ...settings import HardwareAccelerationMode, SettingsManager
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QContextMenuEvent, QMouseEvent, QPaintEvent
+    from PySide6.QtGui import (
+        QCloseEvent,
+        QContextMenuEvent,
+        QMouseEvent,
+        QPaintEvent,
+        QScreen,
+    )
     from PySide6.QtWidgets import QStyleOptionGraphicsItem
     from ...entity_manager import EntityManager
 
 
-_WIDTH: float = 180.0
-_HEIGHT: float = 64.0
+_COMPACT_WIDTH: float = 184.0
+_COMPACT_HEIGHT: float = 66.0
+_VERBOSE_WIDTH: float = 256.0
+_VERBOSE_HEIGHT: float = 212.0
 _PADDING: float = 10.0
 _CORNER_RADIUS: float = 8.0
 _UPDATE_INTERVAL_MS: int = 500   # repaint at most twice per second
 
-_BG_COLOR = QColor(10, 10, 10, 180)
-_BORDER_COLOR = QColor(255, 255, 255, 40)
+_BG_COLOR = QColor(10, 10, 10, 192)
+_BORDER_COLOR = QColor(255, 255, 255, 42)
+_DIVIDER_COLOR = QColor(255, 255, 255, 32)
 _FPS_COLOR = QColor(100, 220, 100)
 _TEXT_COLOR = QColor(220, 220, 220)
+_MUTED_COLOR = QColor(166, 173, 200)
 _WARN_COLOR = QColor(255, 180, 60)
 _BAD_COLOR = QColor(255, 80, 80)
 
 _FONT_TITLE = QFont("Pixel Code", 7, QFont.Weight.Bold)
 _FONT_VALUE = QFont("Pixel Code", 10, QFont.Weight.Bold)
 _FONT_LABEL = QFont("Pixel Code", 7)
+_FONT_ROW_VALUE = QFont("Pixel Code", 7, QFont.Weight.Bold)
 
-_BOUNDING = QRectF(0.0, 0.0, _WIDTH, _HEIGHT)
+_BOUNDING = QRectF(0.0, 0.0, _COMPACT_WIDTH, _COMPACT_HEIGHT)
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SystemStatsSnapshot:
+    """Immutable snapshot rendered by `StatsOverlayWindow`."""
+
+    fps: float = 0.0
+    sim_tps: float = 0.0
+    living_count: int = 0
+    dead_count: int = 0
+    structure_count: int = 0
+    item_count: int = 0
+    particle_count: int = 0
+    batched_particle_count: int = 0
+    emitter_count: int = 0
+    world_count: int = 0
+    time_scale: float = 1.0
+    is_paused: bool = False
+    accel_label: str = "Off"
+    accel_engaged: bool = False
 
 
 def _fps_color(fps: float) -> QColor:
@@ -96,7 +129,7 @@ class StatsOverlayItem(QGraphicsItem):
         painter.setFont(_FONT_TITLE)
         painter.setPen(_TEXT_COLOR)
         painter.drawText(
-            QRectF(x, 7, _WIDTH - x * 2, 12),
+            QRectF(x, 7, _COMPACT_WIDTH - x * 2, 12),
             Qt.AlignmentFlag.AlignCenter, "SYSTEM STATS"
         )
 
@@ -105,7 +138,7 @@ class StatsOverlayItem(QGraphicsItem):
         painter.setPen(_fps_color(fps))
         fps_str: str = f"{fps:.1f} FPS"
         painter.drawText(
-            QRectF(x, 20, _WIDTH - x * 2, 18),
+            QRectF(x, 20, _COMPACT_WIDTH - x * 2, 18),
             Qt.AlignmentFlag.AlignCenter, fps_str
         )
 
@@ -113,7 +146,7 @@ class StatsOverlayItem(QGraphicsItem):
         painter.setFont(_FONT_LABEL)
         painter.setPen(_TEXT_COLOR)
         painter.drawText(
-            QRectF(x, 42, _WIDTH - x * 2, 14),
+            QRectF(x, 42, _COMPACT_WIDTH - x * 2, 14),
             Qt.AlignmentFlag.AlignCenter,
             f"Entities: {entities}",
         )
@@ -144,74 +177,263 @@ class StatsOverlayItem(QGraphicsItem):
 class StatsOverlayWindow(QWidget):
     """
     A standalone, frameless, always-on-top FPS / System Stats window that can be
-    dragged freely across multiple monitors.
+    dragged freely across multiple monitors and toggled between compact and verbose modes.
     """
 
     def __init__(self, entity_manager: EntityManager) -> None:
         super().__init__(None)
         self.entity_manager: EntityManager = entity_manager
         self._fps_samples: collections.deque[float] = collections.deque(maxlen=60)
+        self._tps_samples: collections.deque[tuple[int, int]] = collections.deque(
+            maxlen=60
+        )
         self._repaint_acc: int = 0
         self._display_fps: float = 0.0
         self._display_entities: int = 0
+        self._verbose: bool = bool(SettingsManager.get().settings.show_fps_verbose)
+        self._snapshot: SystemStatsSnapshot = SystemStatsSnapshot()
         self._drag_offset: Optional[QPoint] = None
+        self._settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._on_settings_changed)
+        )
 
         self.setWindowTitle("System Stats")
         self.setWindowFlags(
-            Qt.WindowType.FramelessWindowHint |
-            Qt.WindowType.WindowStaysOnTopHint |
-            Qt.WindowType.Tool
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.WindowStaysOnTopHint
+            | Qt.WindowType.Tool
         )
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
-        self.setFixedSize(int(_WIDTH) + 4, int(_HEIGHT) + 2)
         self.setCursor(Qt.CursorShape.OpenHandCursor)
-        self.setToolTip(
-            "FPS / System Stats — drag to move across monitors (right-click to hide)"
+        self._sync_mode_size()
+        self.refresh_now()
+
+    def cleanup(self) -> None:
+        """Idempotently disconnects settings listeners."""
+        conn: Optional[QMetaObject.Connection] = self._settings_conn
+        if conn is not None:
+            self._settings_conn = None
+            QObject.disconnect(conn)
+
+    def _on_settings_changed(self) -> None:
+        verbose: bool = bool(SettingsManager.get().settings.show_fps_verbose)
+        if verbose != self._verbose:
+            self._verbose = verbose
+            self._sync_mode_size()
+            self.refresh_now()
+
+    def _sync_mode_size(self) -> None:
+        if self._verbose:
+            self.setFixedSize(int(_VERBOSE_WIDTH) + 4, int(_VERBOSE_HEIGHT) + 2)
+            self.setToolTip(
+                "System Stats (Verbose) — drag to move (right-click for options)"
+            )
+        else:
+            self.setFixedSize(int(_COMPACT_WIDTH) + 4, int(_COMPACT_HEIGHT) + 2)
+            self.setToolTip(
+                "FPS / System Stats — drag to move (right-click for options)"
+            )
+        if self.isVisible():
+            screen: Optional[QScreen] = (
+                QGuiApplication.screenAt(self.frameGeometry().center())
+                or QGuiApplication.primaryScreen()
+            )
+            if screen is not None:
+                avail = screen.availableGeometry()
+                nx: int = max(avail.left(), min(self.x(), avail.right() - self.width()))
+                ny: int = max(
+                    avail.top(), min(self.y(), avail.bottom() - self.height())
+                )
+                self.move(nx, ny)
+
+    def _collect_snapshot(self) -> SystemStatsSnapshot:
+        em: EntityManager = self.entity_manager
+        fps: float = (
+            sum(self._fps_samples) / len(self._fps_samples)
+            if self._fps_samples
+            else self._display_fps
+        )
+        total_ms: int = sum(sample_dt for sample_dt, _ in self._tps_samples)
+        total_ticks: int = sum(sample_ticks for _, sample_ticks in self._tps_samples)
+        sim_tps: float = (total_ticks * 1000.0 / total_ms) if total_ms > 0 else 0.0
+
+        entities = em.active_entities
+        dead_count: int = sum(
+            1 for e in entities if bool(getattr(e, "is_dead", False))
+        )
+        living_count: int = len(entities) - dead_count
+        structure_count: int = len(em.active_structures)
+        item_count: int = len(em.active_items)
+
+        particle_count: int = 0
+        batched_count: int = 0
+        emitter_count: int = 0
+        worlds = em.active_worlds
+        for world in worlds:
+            pm = world.particle_manager
+            particle_count += len(pm.active_particles)
+            emitter_count += len(pm.active_emitters)
+            batched_count += world.batched_field.count
+
+        total_load: int = (
+            len(entities) + structure_count + item_count + particle_count + batched_count
+        )
+        accel = evaluate_accel_status(total_load)
+        if accel.mode == HardwareAccelerationMode.OFF:
+            accel_label: str = "Off"
+        elif accel.engaged:
+            accel_label = (
+                "Active (GL)"
+                if accel.active_backend == AccelBackendKind.GPU_OPENGL
+                else "Active (Batch)"
+            )
+        else:
+            accel_label = f"Auto ({total_load}/{accel.threshold})"
+
+        return SystemStatsSnapshot(
+            fps=fps,
+            sim_tps=sim_tps,
+            living_count=living_count,
+            dead_count=dead_count,
+            structure_count=structure_count,
+            item_count=item_count,
+            particle_count=particle_count,
+            batched_particle_count=batched_count,
+            emitter_count=emitter_count,
+            world_count=len(worlds),
+            time_scale=float(em.time_scale),
+            is_paused=bool(em.is_paused),
+            accel_label=accel_label,
+            accel_engaged=accel.engaged,
         )
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
-        path = QPainterPath()
-        path.addRoundedRect(rect, _CORNER_RADIUS, _CORNER_RADIUS)
-        painter.fillPath(path, _BG_COLOR)
-        painter.setPen(QPen(_BORDER_COLOR, 1.0))
-        painter.drawPath(path)
+            rect = QRectF(1.0, 1.0, self.width() - 2.0, self.height() - 2.0)
+            path = QPainterPath()
+            path.addRoundedRect(rect, _CORNER_RADIUS, _CORNER_RADIUS)
+            painter.fillPath(path, _BG_COLOR)
+            painter.setPen(QPen(_BORDER_COLOR, 1.0))
+            painter.drawPath(path)
 
-        x: float = _PADDING
-        w: float = rect.width() - x * 2.0
+            x: float = _PADDING
+            w: float = rect.width() - x * 2.0
 
-        painter.setFont(_FONT_TITLE)
-        painter.setPen(_TEXT_COLOR)
-        painter.drawText(
-            QRectF(x, 7.0, w, 12.0),
-            Qt.AlignmentFlag.AlignCenter,
-            "SYSTEM STATS"
-        )
+            if not self._verbose:
+                painter.setFont(_FONT_TITLE)
+                painter.setPen(_TEXT_COLOR)
+                painter.drawText(
+                    QRectF(x, 7.0, w, 12.0),
+                    Qt.AlignmentFlag.AlignCenter,
+                    "SYSTEM STATS",
+                )
 
-        painter.setFont(_FONT_VALUE)
-        painter.setPen(_fps_color(self._display_fps))
-        painter.drawText(
-            QRectF(x, 21.0, w, 18.0),
-            Qt.AlignmentFlag.AlignCenter,
-            f"{self._display_fps:.1f} FPS",
-        )
+                painter.setFont(_FONT_VALUE)
+                painter.setPen(_fps_color(self._display_fps))
+                painter.drawText(
+                    QRectF(x, 21.0, w, 18.0),
+                    Qt.AlignmentFlag.AlignCenter,
+                    f"{self._display_fps:.1f} FPS",
+                )
 
-        painter.setFont(_FONT_LABEL)
-        painter.setPen(_TEXT_COLOR)
-        painter.drawText(
-            QRectF(x, 43.0, w, 14.0),
-            Qt.AlignmentFlag.AlignCenter,
-            f"Entities: {self._display_entities}",
-        )
-        painter.end()
+                painter.setFont(_FONT_LABEL)
+                painter.setPen(_TEXT_COLOR)
+                painter.drawText(
+                    QRectF(x, 43.0, w, 14.0),
+                    Qt.AlignmentFlag.AlignCenter,
+                    f"Entities: {self._display_entities}",
+                )
+                return
+
+            s: SystemStatsSnapshot = self._snapshot
+            painter.setFont(_FONT_TITLE)
+            painter.setPen(_MUTED_COLOR)
+            painter.drawText(
+                QRectF(x, 7.0, w, 13.0),
+                Qt.AlignmentFlag.AlignCenter,
+                "SYSTEM STATS (VERBOSE)",
+            )
+
+            half_w: float = w * 0.5
+            painter.setFont(_FONT_VALUE)
+            painter.setPen(_fps_color(s.fps))
+            painter.drawText(
+                QRectF(x, 23.0, half_w, 18.0),
+                Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                f"{s.fps:.1f} FPS",
+            )
+
+            if s.is_paused:
+                painter.setPen(_WARN_COLOR)
+                tps_txt: str = "PAUSED"
+            else:
+                painter.setPen(
+                    _fps_color(s.sim_tps) if s.sim_tps > 0.0 else _MUTED_COLOR
+                )
+                tps_txt = f"{s.sim_tps:.1f} TPS"
+            painter.drawText(
+                QRectF(x + half_w, 23.0, half_w, 18.0),
+                Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                tps_txt,
+            )
+
+            painter.setPen(QPen(_DIVIDER_COLOR, 1.0))
+            painter.drawLine(int(x), 46, int(x + w), 46)
+
+            living_txt: str = (
+                f"{s.living_count} ({s.dead_count} dead)"
+                if s.dead_count > 0
+                else str(s.living_count)
+            )
+            sim_txt: str = (
+                f"{'Paused' if s.is_paused else f'{s.time_scale:.1f}x'} · "
+                f"{s.world_count} mon"
+            )
+            rows: tuple[tuple[str, str, QColor], ...] = (
+                ("Living:", living_txt, _TEXT_COLOR),
+                ("Structures:", str(s.structure_count), _TEXT_COLOR),
+                ("Items:", str(s.item_count), _TEXT_COLOR),
+                ("Particles:", str(s.particle_count), _TEXT_COLOR),
+                ("Batched Fx:", str(s.batched_particle_count), _TEXT_COLOR),
+                ("Emitters:", str(s.emitter_count), _TEXT_COLOR),
+                (
+                    "Accel:",
+                    s.accel_label,
+                    _FPS_COLOR if s.accel_engaged else _TEXT_COLOR,
+                ),
+                ("Sim / Worlds:", sim_txt, _MUTED_COLOR),
+            )
+
+            y: float = 54.0
+            row_h: float = 18.0
+            for label_txt, val_txt, val_color in rows:
+                painter.setFont(_FONT_LABEL)
+                painter.setPen(_MUTED_COLOR)
+                painter.drawText(
+                    QRectF(x, y, w * 0.48, row_h),
+                    Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter,
+                    label_txt,
+                )
+                painter.setFont(_FONT_ROW_VALUE)
+                painter.setPen(val_color)
+                painter.drawText(
+                    QRectF(x + w * 0.46, y, w * 0.54, row_h),
+                    Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter,
+                    val_txt,
+                )
+                y += row_h
+        finally:
+            painter.end()
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._drag_offset = event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            self._drag_offset = (
+                event.globalPosition().toPoint() - self.frameGeometry().topLeft()
+            )
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
             event.accept()
             return
@@ -237,22 +459,38 @@ class StatsOverlayWindow(QWidget):
 
     def contextMenuEvent(self, event: QContextMenuEvent) -> None:
         menu = QMenu(self)
+        verbose_action = menu.addAction("Verbose Mode")
+        verbose_action.setCheckable(True)
+        verbose_action.setChecked(self._verbose)
+        menu.addSeparator()
         hide_action = menu.addAction("Hide FPS Overlay")
         chosen = menu.exec(event.globalPos())
-        if chosen is hide_action:
+        if chosen is verbose_action:
+            SettingsManager.get().update_settings(show_fps_verbose=not self._verbose)
+        elif chosen is hide_action:
             SettingsManager.get().update_settings(show_fps=False)
 
-    def update_stats(self, dt: int) -> None:
-        """Called every global tick with elapsed milliseconds since last tick."""
+    def closeEvent(self, event: QCloseEvent) -> None:
+        self.cleanup()
+        super().closeEvent(event)
+
+    def refresh_now(self) -> None:
+        """Immediately recomputes displayed stats snapshot and schedules a repaint."""
+        snap: SystemStatsSnapshot = self._collect_snapshot()
+        self._snapshot = snap
+        self._display_fps = snap.fps
+        self._display_entities = len(self.entity_manager.active_entities)
+        self.update()
+
+    def update_stats(self, dt: int, *, sim_ticks: int = 0) -> None:
+        """Called every global tick with elapsed milliseconds and simulation steps."""
         if dt > 0:
             self._fps_samples.append(1000.0 / dt)
+            self._tps_samples.append((dt, max(0, int(sim_ticks))))
 
         self._repaint_acc += dt
         if self._repaint_acc < _UPDATE_INTERVAL_MS:
             return
 
         self._repaint_acc = 0
-        if self._fps_samples:
-            self._display_fps = sum(self._fps_samples) / len(self._fps_samples)
-        self._display_entities = len(self.entity_manager.active_entities)
-        self.update()
+        self.refresh_now()

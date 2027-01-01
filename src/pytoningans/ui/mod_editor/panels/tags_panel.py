@@ -28,7 +28,7 @@ from pytoningans.core.mod_manager.tag_registry import (
     log_tag_conflicts,
 )
 from ..components import CollapsibleSection, create_info_label
-from ...theme import IconLabel, UiIcon, apply_button_icon
+from ...theme import IconLabel, PillGroupWidget, PillTone, UiIcon, apply_button_icon
 from .base_panel import BasePanel
 
 if TYPE_CHECKING:
@@ -101,6 +101,9 @@ class _AddTagDialog(QDialog):
         self.preview_header.setWordWrap(True)
         pf_layout.addWidget(self.preview_header)
 
+        self.preview_pills = PillGroupWidget(self.preview_frame, h_spacing=4, v_spacing=3)
+        pf_layout.addWidget(self.preview_pills)
+
         self.preview_desc = QLabel("")
         self.preview_desc.setObjectName("HelperText")
         self.preview_desc.setWordWrap(True)
@@ -156,6 +159,7 @@ class _AddTagDialog(QDialog):
         clean: str = tag.strip().lower()
         if not clean:
             self.preview_header.setText("Select or type a tag to inspect its behavior.")
+            self.preview_pills.clear()
             self.preview_desc.setText("")
             self.preview_conflict.hide()
             return
@@ -164,10 +168,20 @@ class _AddTagDialog(QDialog):
         badge: str = _source_badge_text(info)
         if info is not None:
             applies: str = _format_applies_to(info.applies_to)
-            self.preview_header.setText(f"{clean}  [{badge} | Applies: {applies}]")
+            badge_tone: PillTone = (
+                PillTone.INFO
+                if (info.is_engine_behavior or info.is_preset)
+                else PillTone.PACK
+            )
+            self.preview_header.setText(clean)
+            self.preview_pills.set_pills([
+                (badge, badge_tone),
+                (f"Applies: {applies}", PillTone.MUTED),
+            ])
             self.preview_desc.setText(info.description)
         else:
-            self.preview_header.setText(f"{clean}  [Custom Tag]")
+            self.preview_header.setText(clean)
+            self.preview_pills.set_pills([("Custom Tag", PillTone.NEUTRAL)])
             self.preview_desc.setText("No engine or modpack description registered.")
 
         conflict: Optional[TagConflict] = self._snapshot.conflicts.get(clean)
@@ -261,6 +275,9 @@ class TagsPanel(BasePanel):
         self.ctx_header_lbl.setStyleSheet("font-weight: bold;")
         self.ctx_header_lbl.setWordWrap(True)
         ctx_layout.addWidget(self.ctx_header_lbl)
+
+        self.ctx_pills = PillGroupWidget(self.context_frame, h_spacing=4, v_spacing=3)
+        ctx_layout.addWidget(self.ctx_pills)
 
         self.ctx_desc_lbl = QLabel("")
         self.ctx_desc_lbl.setObjectName("HelperText")
@@ -367,6 +384,7 @@ class TagsPanel(BasePanel):
 
         if current is None:
             self.ctx_header_lbl.setText("Select a tag to view its behavior context.")
+            self.ctx_pills.clear()
             self.ctx_desc_lbl.setText("")
         else:
             tag: str = self._item_tag(current)
@@ -377,10 +395,20 @@ class TagsPanel(BasePanel):
                 type_note: str = ""
                 if info.applies_to and mod_type and mod_type not in info.applies_to:
                     type_note = f"  (Note: normally for {applies}, not {mod_type})"
-                self.ctx_header_lbl.setText(f"{tag}  [{badge} | {applies}]")
+                badge_tone: PillTone = (
+                    PillTone.INFO
+                    if (info.is_engine_behavior or info.is_preset)
+                    else PillTone.PACK
+                )
+                self.ctx_header_lbl.setText(tag)
+                self.ctx_pills.set_pills([
+                    (badge, badge_tone),
+                    (f"Applies: {applies}", PillTone.MUTED),
+                ])
                 self.ctx_desc_lbl.setText(f"{info.description}{type_note}")
             else:
-                self.ctx_header_lbl.setText(f"{tag}  [Custom Tag]")
+                self.ctx_header_lbl.setText(tag)
+                self.ctx_pills.set_pills([("Custom Tag", PillTone.NEUTRAL)])
                 self.ctx_desc_lbl.setText(
                     "No engine or modpack behavior description registered for this tag."
                 )

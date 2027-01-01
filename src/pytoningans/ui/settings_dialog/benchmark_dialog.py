@@ -37,7 +37,7 @@ from ...core.benchmark import (
 )
 from ...core.settings import SettingsManager
 from ..mod_editor.components import CustomSizeGrip
-from ..theme import get_active_palette
+from ..theme import PillGroupWidget, PillTone, get_active_palette
 from ..title_bar import CustomTitleBar
 
 if TYPE_CHECKING:
@@ -177,11 +177,8 @@ class SystemBenchmarkDialog(QDialog):
         self.rec_summary_lbl.setWordWrap(True)
         rec_layout.addWidget(self.rec_summary_lbl)
 
-        self.rec_values_lbl = QLabel("")
-        self.rec_values_lbl.setObjectName("HelperText")
-        self.rec_values_lbl.setWordWrap(True)
-        self.rec_values_lbl.hide()
-        rec_layout.addWidget(self.rec_values_lbl)
+        self.rec_values_pills = PillGroupWidget(self.rec_card, h_spacing=5, v_spacing=4)
+        rec_layout.addWidget(self.rec_values_pills)
         layout.addWidget(self.rec_card)
 
         btn_row = QHBoxLayout()
@@ -260,7 +257,7 @@ class SystemBenchmarkDialog(QDialog):
         self.run_btn.setEnabled(False)
         self.apply_btn.setEnabled(False)
         self.tier_badge.setText("Running...")
-        self.rec_values_lbl.hide()
+        self.rec_values_pills.clear()
         self.status_lbl.setText("Preparing stress-test benchmark...")
         QTimer.singleShot(20, self._run_next_stage)
 
@@ -273,7 +270,8 @@ class SystemBenchmarkDialog(QDialog):
         if self._stage_idx < entity_stage_count:
             count: int = DEFAULT_BENCHMARK_COUNTS[self._stage_idx]
             self.status_lbl.setText(
-                f"Testing {count} entities ({self._stage_idx + 1}/{self._total_steps})..."
+                f"Testing {count} entities "
+                f"({self._stage_idx + 1}/{self._total_steps})..."
             )
             stage_ticks: int = (
                 12 if count >= 500 else DEFAULT_TICKS_PER_STAGE
@@ -398,11 +396,19 @@ class SystemBenchmarkDialog(QDialog):
         itm_txt: str = "Unlimited" if rec.max_items == 0 else str(rec.max_items)
         preload_txt: str = "On" if rec.preload_menus_on_startup else "Off"
         anim_txt: str = "On" if rec.enable_ui_animations else "Off"
-        self.rec_values_lbl.setText(
-            f"Entities: {ent_txt}  •  Structures: {str_txt}  •  Items: {itm_txt}  •  "
-            f"Preload Menus: {preload_txt}  •  UI Animations: {anim_txt}"
-        )
-        self.rec_values_lbl.show()
+        self.rec_values_pills.set_pills([
+            (f"Entities: {ent_txt}", PillTone.ENTITY),
+            (f"Structures: {str_txt}", PillTone.STRUCTURE),
+            (f"Items: {itm_txt}", PillTone.ITEM),
+            (
+                f"Preload: {preload_txt}",
+                PillTone.SUCCESS if rec.preload_menus_on_startup else PillTone.MUTED,
+            ),
+            (
+                f"Animations: {anim_txt}",
+                PillTone.INFO if rec.enable_ui_animations else PillTone.MUTED,
+            ),
+        ])
         self._expand_to_fit_results()
 
     def set_report(self, report: BenchmarkReport) -> None:

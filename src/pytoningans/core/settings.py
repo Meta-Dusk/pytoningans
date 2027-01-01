@@ -57,6 +57,7 @@ class AppSettings:
     enable_file_logging: bool = True
     max_log_files: int = 10
     show_fps: bool = False
+    show_fps_verbose: bool = False
     enable_window_screenshots: bool = False
     screenshot_save_mode: str = ScreenshotSaveMode.SAVE_FILE
     mod_catalog_sort_by: str = "name"
@@ -131,6 +132,7 @@ class SettingsManager(QObject):
                 enable_file_logging=data.get("enable_file_logging", True),
                 max_log_files=self._clamp_max_log_files(data.get("max_log_files", 10)),
                 show_fps=data.get("show_fps", False),
+                show_fps_verbose=bool(data.get("show_fps_verbose", False)),
                 enable_window_screenshots=bool(
                     data.get("enable_window_screenshots", False)
                 ),
@@ -343,6 +345,7 @@ class SettingsManager(QObject):
         enable_file_logging: Optional[bool] = None,
         max_log_files: Optional[int] = None,
         show_fps: Optional[bool] = None,
+        show_fps_verbose: Optional[bool] = None,
         enable_window_screenshots: Optional[bool] = None,
         screenshot_save_mode: Optional[str] = None,
         mod_catalog_sort_by: Optional[str] = None,
@@ -462,6 +465,12 @@ class SettingsManager(QObject):
                 changed = True
         if show_fps is not None and self.settings.show_fps != show_fps:
             self.settings.show_fps = show_fps
+            changed = True
+        if (
+            show_fps_verbose is not None
+            and self.settings.show_fps_verbose != show_fps_verbose
+        ):
+            self.settings.show_fps_verbose = show_fps_verbose
             changed = True
         if (
             enable_window_screenshots is not None

@@ -219,9 +219,16 @@ class SettingsDialog(QDialog):
         self._load_current_values()
         self.audio_tab.refresh_audio_cache_label()
 
+    def _cleanup_tabs(self) -> None:
+        if self._cleaned_up: return
+        self._cleaned_up = True
+        for tab in self._tab_widgets:
+            tab.cleanup()
+
     def force_close(self) -> None:
         """Performs permanent shutdown and signal cleanup."""
         self._force_close = True
+        self._cleanup_tabs()
         self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -230,10 +237,7 @@ class SettingsDialog(QDialog):
             self.hide()
             event.ignore()
             return
-        if not self._cleaned_up:
-            self._cleaned_up = True
-            for tab in self._tab_widgets:
-                tab.cleanup()
+        self._cleanup_tabs()
         super().closeEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:

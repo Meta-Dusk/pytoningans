@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from ....core.hardware_accel import probe_hardware_capabilities
 from ....core.settings import HardwareAccelerationMode, SettingsManager
+from ...theme import PillGroupWidget, PillTone
 from ..benchmark_dialog import SystemBenchmarkDialog
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
@@ -211,10 +212,19 @@ class GraphicsTab(BaseSettingsTab):
             lbl.setFixedWidth(max_hw_lbl_w)
 
         caps = probe_hardware_capabilities()
-        self.hw_caps_lbl = QLabel(f"Detected Pipeline: {caps.summary}")
-        self.hw_caps_lbl.setObjectName("HelperText")
-        self.hw_caps_lbl.setWordWrap(True)
-        layout.addWidget(self.hw_caps_lbl)
+        hw_caps_row = QHBoxLayout()
+        hw_caps_row.setSpacing(6)
+        hw_caps_title = QLabel("Detected Pipeline:")
+        hw_caps_title.setObjectName("HelperText")
+        hw_caps_row.addWidget(hw_caps_title)
+        self.hw_caps_pills = PillGroupWidget(self, h_spacing=5, v_spacing=3)
+        self.hw_caps_pills.set_pills([
+            (part.strip(), PillTone.INFO)
+            for part in caps.summary.split("|")
+            if part.strip()
+        ])
+        hw_caps_row.addWidget(self.hw_caps_pills, stretch=1)
+        layout.addLayout(hw_caps_row)
 
         layout.addWidget(create_separator())
 

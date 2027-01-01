@@ -36,6 +36,8 @@ from ...utils import (
 )
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import (
+    PillGroupWidget,
+    PillTone,
     UiIcon,
     apply_button_icon,
     get_active_palette,
@@ -111,8 +113,12 @@ class AppUpdateDialog(QDialog):
         self.status_detail_lbl.setObjectName("HelperText")
         self.status_detail_lbl.setWordWrap(True)
         self.status_detail_lbl.setStyleSheet("background: transparent; border: none;")
+        self.status_detail_pills = PillGroupWidget(
+            self.status_card, h_spacing=5, v_spacing=3
+        )
         text_col.addWidget(self.status_title_lbl)
         text_col.addWidget(self.status_detail_lbl)
+        text_col.addWidget(self.status_detail_pills)
         card_layout.addLayout(text_col, stretch=1)
         layout.addWidget(self.status_card)
 
@@ -334,18 +340,29 @@ class AppUpdateDialog(QDialog):
             self.status_title_lbl.setText(
                 f"Update Available: v{result.latest_version}"
             )
-            details: list[str] = [f"Current: v{result.current_version}"]
+            detail_pills: list[tuple[str, PillTone]] = [
+                (f"Current: v{result.current_version}", PillTone.NEUTRAL)
+            ]
             if result.published_at:
-                details.append(f"Published: {result.published_at[:10]}")
+                detail_pills.append(
+                    (f"Published: {result.published_at[:10]}", PillTone.MUTED)
+                )
             if result.installer_asset is not None:
                 size_txt: str = formatted_size(result.installer_asset.size_bytes)
-                details.append(f"Installer: {result.installer_asset.name} ({size_txt})")
+                detail_pills.append(
+                    (f"{result.installer_asset.name} ({size_txt})", PillTone.INFO)
+                )
             else:
-                details.append("No matching installer asset found on GitHub.")
-            self.status_detail_lbl.setText("  |  ".join(details))
+                detail_pills.append(
+                    ("No matching installer asset", PillTone.WARNING)
+                )
+            self.status_detail_lbl.hide()
+            self.status_detail_pills.set_pills(detail_pills)
             self.install_btn.setEnabled(result.installer_asset is not None)
             self.skip_btn.setVisible(True)
         elif status == UpdateCheckStatus.UP_TO_DATE:
+            self.status_detail_pills.clear()
+            self.status_detail_lbl.show()
             self.status_icon_lbl.setPixmap(
                 get_themed_pixmap(UiIcon.CHECK, size=22, color="#4ade80")
             )
@@ -358,6 +375,8 @@ class AppUpdateDialog(QDialog):
             self.install_btn.setEnabled(False)
             self.skip_btn.setVisible(False)
         else:
+            self.status_detail_pills.clear()
+            self.status_detail_lbl.show()
             self.status_icon_lbl.setPixmap(
                 get_themed_pixmap(UiIcon.WARNING, size=22, color="#fbbf24")
             )
