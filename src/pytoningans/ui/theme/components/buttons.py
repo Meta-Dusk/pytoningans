@@ -477,5 +477,71 @@ QPushButton#HintPopupCloseBtn:hover {{
 QPushButton#HintPopupCloseBtn:pressed {{
     background-color: {p.btn_pressed_bg};
 }}
+
+QPushButton#KeybindBtn {{
+    background-color: {p.input_bg};
+    color: {p.text_base};
+    border: 1px solid {p.input_border};
+    border-bottom: 2px solid {p.input_border};
+    border-radius: 5px;
+    padding: 4px 10px;
+    min-width: 112px;
+    font-family: {p.font_family};
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#KeybindBtn:hover {{
+    border: 1px solid {p.accent};
+    border-bottom: 2px solid {p.accent};
+    background-color: {p.btn_hover_bg};
+}}
+
+QPushButton#KeybindBtnModified {{
+    background-color: {p.input_bg};
+    color: {p.accent};
+    border: 1px solid {p.accent};
+    border-bottom: 2px solid {p.accent};
+    border-radius: 5px;
+    padding: 4px 10px;
+    min-width: 112px;
+    font-family: {p.font_family};
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#KeybindBtnModified:hover {{
+    background-color: {p.badge_info_bg};
+}}
+
+QPushButton#KeybindBtnRecording {{
+    background-color: {p.primary_btn_bg};
+    color: {p.primary_btn_text};
+    border: 1px solid {p.accent};
+    border-bottom: 2px solid {p.accent};
+    border-radius: 5px;
+    padding: 4px 10px;
+    min-width: 112px;
+    font-family: {p.font_family};
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#KeybindBtnConflict {{
+    background-color: {p.badge_danger_bg};
+    color: {p.badge_danger_text};
+    border: 1px solid {p.badge_danger_border};
+    border-bottom: 2px solid {p.danger_icon};
+    border-radius: 5px;
+    padding: 4px 10px;
+    min-width: 112px;
+    font-family: {p.font_family};
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QPushButton#KeybindBtnConflict:hover {{
+    border: 1px solid {p.danger_icon};
+}}
 """
 

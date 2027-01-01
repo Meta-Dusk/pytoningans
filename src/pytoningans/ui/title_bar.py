@@ -4,7 +4,7 @@ from typing import Optional, TYPE_CHECKING
 import weakref
 
 from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QStyle, QStyleOption, QToolTip
+    QWidget, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QStyle, QStyleOption
 )
 from PySide6.QtCore import Qt, QPoint, QEvent, QMetaObject, QObject, QRect, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
@@ -19,6 +19,7 @@ from ..utils import (
     request_application_quit,
 )
 from .theme import UiIcon, apply_button_icon, get_active_palette, get_themed_icon
+from .tool_tip import CustomToolTipManager
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QAction, QMouseEvent, QPaintEvent
@@ -321,12 +322,12 @@ class CustomTitleBar(QWidget):
             )
             QTimer.singleShot(1400, self._restore_camera_icon)
         if isValid(self) and isValid(self.screenshot_btn):
-            QToolTip.showText(
+            CustomToolTipManager.get().show_tip(
+                self.screenshot_btn,
+                result.message,
                 self.screenshot_btn.mapToGlobal(
                     QPoint(0, self.screenshot_btn.height())
                 ),
-                result.message,
-                self.screenshot_btn,
             )
 
     def _restore_camera_icon(self) -> None:

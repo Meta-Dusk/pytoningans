@@ -66,10 +66,10 @@ class SpawnPanel(QWidget):
                         "your cursor."
                     ),
                     tips=(
-                        "Use 'Avoid Desktop Windows' to prevent spawning inside open windows.",
+                        "Use {ui:Avoid Desktop Windows} to prevent spawning inside open windows.",
                         "When multiple monitors are connected, choose a target screen above.",
                     ),
-                    shortcuts=("Esc", "F1"),
+                    shortcuts=("{key:global.cancel_interactive}", "{key:global.context_hint}"),
                     category="Quick Tip",
                     help_topic="builtin:quickstart",
                 ),

@@ -101,7 +101,7 @@ class SheetToolsPanel(QWidget):
                         "Use Nearest-Neighbor for pixel art to avoid blurry edges.",
                         "All sheet transforms support full Undo/Redo before saving.",
                     ),
-                    shortcuts=("Ctrl+Z", "Ctrl+Y"),
+                    shortcuts=("{key:sprite.undo}", "{key:sprite.redo}"),
                     category="Sprite Editor",
                     help_topic="builtin:mod_editor",
                 ),

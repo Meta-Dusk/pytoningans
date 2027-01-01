@@ -4,6 +4,7 @@ import weakref
 from typing import Any, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
+from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -15,6 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.keybinds import KeybindAction, KeybindManager
 from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult
 from ...utils import get_main_icon
@@ -245,7 +247,23 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         self._sync_mute_button()
         self._refresh_live_summary()
         set_window_help_topic(self, "builtin:quickstart")
+        self._pause_shortcut = QShortcut(self)
+        self._pause_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._pause_shortcut.activated.connect(self._on_strip_toggle_pause)
+        self._mute_shortcut = QShortcut(self)
+        self._mute_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._mute_shortcut.activated.connect(self._on_strip_toggle_mute)
+        self._settings_shortcut = QShortcut(self)
+        self._settings_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._settings_shortcut.activated.connect(lambda: self.open_settings())
+        self._sync_keybind_shortcuts()
         self._register_global_helpers()
+
+    def _sync_keybind_shortcuts(self) -> None:
+        km: KeybindManager = KeybindManager.get()
+        self._pause_shortcut.setKey(km.get_qkeysequence(KeybindAction.TOGGLE_PAUSE))
+        self._mute_shortcut.setKey(km.get_qkeysequence(KeybindAction.TOGGLE_MUTE))
+        self._settings_shortcut.setKey(km.get_qkeysequence(KeybindAction.OPEN_SETTINGS))
 
     def _register_global_helpers(self) -> None:
         menu_ref: weakref.ref[MainMenu] = weakref.ref(self)
@@ -272,6 +290,7 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
 
     def _on_main_settings_changed(self) -> None:
         self._sync_mute_button()
+        self._sync_keybind_shortcuts()
         if (
             SettingsManager.get().settings.preload_menus_on_startup and
             not self._preload_started and
@@ -290,7 +309,12 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
             self.resize(target_w, target_h)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Escape and self.manager.spawning_system.is_active:
+        if self.manager.spawning_system.is_active and (
+            event.key() == Qt.Key.Key_Escape
+            or KeybindManager.get().matches_key_event(
+                KeybindAction.CANCEL_INTERACTIVE, event
+            )
+        ):
             self.manager.spawning_system.cancel_all()
             event.accept()
             return

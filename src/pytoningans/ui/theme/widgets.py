@@ -194,6 +194,8 @@ class PillTone(StrEnum):
     ITEM = "item"
     PACK = "pack"
     TAG = "tag"
+    KEYCAP = "keycap"
+    MENU = "menu"
 
 
 _PILL_OBJECT_NAMES: dict[PillTone, str] = {
@@ -208,6 +210,8 @@ _PILL_OBJECT_NAMES: dict[PillTone, str] = {
     PillTone.ITEM: "PillTagItem",
     PillTone.PACK: "PillTagPack",
     PillTone.TAG: "TagChip",
+    PillTone.KEYCAP: "PillTagKeycap",
+    PillTone.MENU: "PillTagMenu",
 }
 
 

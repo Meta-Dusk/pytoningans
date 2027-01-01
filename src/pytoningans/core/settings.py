@@ -89,6 +89,7 @@ class AppSettings:
     audio_music_volume: float = 0.8
     audio_max_voices: int = 8
     tutorial_completed: bool = False
+    keybinds: dict[str, str] = field(default_factory=dict)
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
 
@@ -198,6 +199,7 @@ class SettingsManager(QObject):
                     data.get("audio_max_voices", 8)
                 ),
                 tutorial_completed=bool(data.get("tutorial_completed", False)),
+                keybinds=self._normalize_keybinds(data.get("keybinds")),
                 disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
                 disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
@@ -281,6 +283,20 @@ class SettingsManager(QObject):
             for item in raw
             if isinstance(item, str) and item.strip()
         })
+
+    @staticmethod
+    def _normalize_keybinds(raw: object) -> dict[str, str]:
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, str] = {}
+        for k, v in raw.items():
+            if not isinstance(k, str) or not isinstance(v, str):
+                continue
+            key: str = k.strip()
+            if not key:
+                continue
+            out[key] = v.strip()
+        return out
 
     def is_pack_disabled(self, pack_id: str) -> bool:
         """Returns True if `pack_id` is marked disabled in settings."""
@@ -379,6 +395,7 @@ class SettingsManager(QObject):
         audio_music_volume: Optional[float] = None,
         audio_max_voices: Optional[int] = None,
         tutorial_completed: Optional[bool] = None,
+        keybinds: Optional[dict[str, str]] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
     ) -> None:
@@ -637,6 +654,11 @@ class SettingsManager(QObject):
         ):
             self.settings.tutorial_completed = tutorial_completed
             changed = True
+        if keybinds is not None:
+            norm_binds: dict[str, str] = self._normalize_keybinds(keybinds)
+            if self.settings.keybinds != norm_binds:
+                self.settings.keybinds = norm_binds
+                changed = True
         if disabled_mods is not None:
             norm_mods = self._normalize_id_list(disabled_mods)
             if self.settings.disabled_mods != norm_mods:

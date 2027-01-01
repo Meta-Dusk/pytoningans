@@ -22,9 +22,11 @@ from ..theme import (
     PillTone,
     UiIcon,
     apply_button_icon,
+    format_ui_rich_text,
     get_active_palette,
     get_themed_pixmap,
     repolish,
+    resolve_shortcut_pills,
 )
 from ..ui_animations import mark_no_motion
 from ..ui_sounds import mark_silent_click
@@ -59,6 +61,7 @@ class TutorialCalloutCard(QWidget):
         self.setObjectName("TutorialCalloutWindow")
         mark_no_motion(self)
         self._is_last_step: bool = False
+        self._active_step_meta: Optional[tuple[str, TourStep, int, int]] = None
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -119,7 +122,7 @@ class TutorialCalloutCard(QWidget):
 
         self.body_lbl = QLabel("", self.card)
         self.body_lbl.setObjectName("TutorialStepBody")
-        self.body_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        self.body_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.body_lbl.setWordWrap(True)
         layout.addWidget(self.body_lbl)
 
@@ -182,15 +185,16 @@ class TutorialCalloutCard(QWidget):
         safe_total: int = max(1, total)
         safe_idx: int = max(0, min(index, safe_total - 1))
         self._is_last_step = safe_idx >= safe_total - 1
+        self._active_step_meta = (tour_title, step, safe_idx, safe_total)
 
         self.tour_name_lbl.setText(tour_title)
         self.step_pill.configure(f"Step {safe_idx + 1} / {safe_total}", PillTone.INFO)
         self.title_lbl.setText(step.title)
-        self.body_lbl.setText(step.body)
+        self.body_lbl.setText(format_ui_rich_text(step.body))
 
         if step.tips:
             self.tips_pills.set_pills(
-                [(tip, PillTone.MUTED) for tip in step.tips if tip.strip()]
+                resolve_shortcut_pills(step.tips, default_tone=PillTone.MUTED)
             )
         else:
             self.tips_pills.clear()
@@ -324,6 +328,13 @@ class TutorialCalloutCard(QWidget):
             size=10,
             color_token="helper_text",
         )
+        if self._active_step_meta is not None:
+            t_title, step_obj, s_idx, s_total = self._active_step_meta
+            self.body_lbl.setText(format_ui_rich_text(step_obj.body, pal))
+            if step_obj.tips:
+                self.tips_pills.set_pills(
+                    resolve_shortcut_pills(step_obj.tips, default_tone=PillTone.MUTED)
+                )
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         key: int = event.key()

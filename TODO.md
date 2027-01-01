@@ -47,7 +47,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Add customizable keybinds system and a dedicated Keybinds tab in Application Settings (covering F1 hints/help, dialogue editor, sprite editor, and global controls).
+None for now.
 
 ## Mod Editor Improvements
 

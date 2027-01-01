@@ -15,14 +15,17 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from ...core.keybinds import KeybindAction, KeybindManager
 from ..theme import (
     PillBadge,
     PillGroupWidget,
     PillTone,
     UiIcon,
     apply_button_icon,
+    format_ui_rich_text,
     get_active_palette,
     get_themed_pixmap,
+    resolve_shortcut_pills,
 )
 from ..ui_animations import mark_no_motion
 
@@ -57,6 +60,8 @@ class HintPopup(QWidget):
 
         self._on_hidden: Optional[Callable[[], None]] = on_hidden
         self._current_help_topic: Optional[str] = None
+        self._current_spec: Optional[HintSpec] = None
+        self._allow_help_link: bool = True
         self._tip_labels: list[QLabel] = []
 
         self._setup_ui()
@@ -113,7 +118,7 @@ class HintPopup(QWidget):
         # Summary body
         self.body_lbl = QLabel("", self.card)
         self.body_lbl.setObjectName("HintPopupBody")
-        self.body_lbl.setTextFormat(Qt.TextFormat.PlainText)
+        self.body_lbl.setTextFormat(Qt.TextFormat.RichText)
         self.body_lbl.setWordWrap(True)
         self.body_lbl.setMaximumWidth(_BODY_MAX_WIDTH)
         card_layout.addWidget(self.body_lbl)
@@ -146,11 +151,14 @@ class HintPopup(QWidget):
         footer_row.setContentsMargins(0, 0, 0, 0)
         footer_row.setSpacing(6)
 
-        self.footer_hint_lbl = QLabel("Esc or click outside", self.card)
-        self.footer_hint_lbl.setObjectName("MutedHintLabel")
-        footer_row.addWidget(self.footer_hint_lbl, 1)
+        self.footer_esc_pill = PillBadge("Esc", PillTone.KEYCAP, parent=self.card)
+        footer_row.addWidget(self.footer_esc_pill, 0, Qt.AlignmentFlag.AlignVCenter)
 
-        self.help_link_btn = QPushButton("Help & Docs", self.card)
+        self.footer_hint_lbl = QLabel("or click outside", self.card)
+        self.footer_hint_lbl.setObjectName("MutedHintLabel")
+        footer_row.addWidget(self.footer_hint_lbl, 1, Qt.AlignmentFlag.AlignVCenter)
+
+        self.help_link_btn = QPushButton("Help and Docs", self.card)
         self.help_link_btn.setObjectName("LinkBtn")
         self.help_link_btn.setCursor(Qt.CursorShape.PointingHandCursor)
         self.help_link_btn.setToolTip("Open the related guide in Help and Documentation")
@@ -181,9 +189,11 @@ class HintPopup(QWidget):
             lbl.deleteLater()
 
         for tip_text in tips:
-            lbl = QLabel(f"• {tip_text}", self.tips_container)
+            lbl = QLabel(
+                f"• {format_ui_rich_text(tip_text)}", self.tips_container
+            )
             lbl.setObjectName("HintPopupBullet")
-            lbl.setTextFormat(Qt.TextFormat.PlainText)
+            lbl.setTextFormat(Qt.TextFormat.RichText)
             lbl.setWordWrap(True)
             lbl.setMaximumWidth(_BODY_MAX_WIDTH - 4)
             self.tips_layout.addWidget(lbl)
@@ -193,19 +203,20 @@ class HintPopup(QWidget):
 
     def populate(self, spec: HintSpec, *, allow_help_link: bool = True) -> None:
         """Populates card content from `spec` and resizes cleanly."""
+        self._current_spec = spec
+        self._allow_help_link = allow_help_link
         self.title_lbl.setText(spec.title)
         self.category_pill.configure(spec.category, PillTone.INFO)
-        self.body_lbl.setText(spec.summary)
+        self.body_lbl.setText(format_ui_rich_text(spec.summary))
         self.body_lbl.setVisible(bool(spec.summary.strip()))
         self._rebuild_tips(spec.tips)
 
         if spec.shortcuts:
-            self.shortcuts_pills.set_pills(
-                [(sc, PillTone.NEUTRAL) for sc in spec.shortcuts if sc.strip()]
-            )
+            self.shortcuts_pills.set_pills(resolve_shortcut_pills(spec.shortcuts))
         else:
             self.shortcuts_pills.clear()
 
+        self.footer_hint_lbl.setText("or click outside")
         self._current_help_topic = spec.help_topic
         show_link: bool = bool(allow_help_link and spec.help_topic)
         self.help_link_btn.setVisible(show_link)
@@ -291,9 +302,17 @@ class HintPopup(QWidget):
             size=10,
             color_token="link_btn_text",
         )
+        self.footer_hint_lbl.setText("or click outside")
+        if self._current_spec is not None:
+            self.populate(self._current_spec, allow_help_link=self._allow_help_link)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() in (Qt.Key.Key_Escape, Qt.Key.Key_F1):
+        if (
+            event.key() == Qt.Key.Key_Escape or
+            KeybindManager.get().matches_key_event(
+                KeybindAction.CONTEXT_HINT, event
+            )
+        ):
             self.hide()
             event.accept()
             return

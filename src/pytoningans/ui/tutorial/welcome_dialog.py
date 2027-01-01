@@ -22,8 +22,10 @@ from ..theme import (
     PillTone,
     UiIcon,
     apply_button_icon,
+    format_ui_rich_text,
     get_active_palette,
     get_themed_pixmap,
+    resolve_shortcut_pills,
 )
 from ..title_bar import CustomTitleBar
 from .models import TourId
@@ -112,7 +114,8 @@ class TutorialWelcomeDialog(QDialog):
             ("Mod Manager", PillTone.PACK),
             ("Mod Editor", PillTone.ENTITY),
             ("Sprite Editor", PillTone.STRUCTURE),
-            ("Tips (F1)", PillTone.SUCCESS),
+            ("Tips", PillTone.SUCCESS),
+            *resolve_shortcut_pills(["{key:global.context_hint}"]),
         ])
         layout.addWidget(highlights)
 
@@ -135,11 +138,15 @@ class TutorialWelcomeDialog(QDialog):
         tip_layout.addWidget(bulb_lbl, 0, Qt.AlignmentFlag.AlignTop)
 
         tip_text = QLabel(
-            "Click any ? button beside headers for interactive tip popups, or press "
-            "F1 anywhere to inspect the hovered control or open Help & Docs.",
+            format_ui_rich_text(
+                "Click any {ui:?} button beside headers for interactive tip popups, "
+                "or press {key:global.context_hint} anywhere to inspect the hovered "
+                "control or open {ui:Help & Docs}."
+            ),
             tip_banner,
         )
         tip_text.setObjectName("HelperText")
+        tip_text.setTextFormat(Qt.TextFormat.RichText)
         tip_text.setWordWrap(True)
         tip_layout.addWidget(tip_text, 1)
         layout.addWidget(tip_banner)
@@ -162,11 +169,13 @@ class TutorialWelcomeDialog(QDialog):
         layout.addLayout(tour_row)
 
         re_run_note = QLabel(
-            "You can replay any tour later from Control Panel → Menu → Interactive Tutorials, "
-            "Settings, Help & Docs, or the compass button on window title bars.",
+            format_ui_rich_text(
+                "Replay any tour later from {menu:Control Panel > Menu > Interactive Tutorials}, {ui:Settings}, {ui:Help & Docs}, or the compass button on window title bars."
+            ),
             content,
         )
         re_run_note.setObjectName("MutedHintLabel")
+        re_run_note.setTextFormat(Qt.TextFormat.RichText)
         re_run_note.setWordWrap(True)
         layout.addWidget(re_run_note)
 

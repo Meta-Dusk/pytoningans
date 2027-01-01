@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QMetaObject, QObject, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -20,6 +20,8 @@ from PySide6.QtWidgets import (
 )
 
 from ....core.audio import AudioManager, SystemSound
+from ....core.keybinds import KeybindAction, KeybindManager
+from ....core.settings import SettingsManager
 from ...theme import UiIcon, apply_button_icon
 from ..components import CollapsibleSection, create_info_widget
 from ..dialogs import DialogueLineDialog, TriggerDialog
@@ -71,10 +73,15 @@ class DialoguePanel(BasePanel):
                 "Dialogues randomly spoken while wandering.",
                 title="Plain Dialogue",
                 tips=(
-                    "Select a kaomoji or phrase and press Ctrl+G to wrap it in <g>...</g> so it never splits mid-line.",
-                    "Press Ctrl+Shift+G to strip grouping tags or Ctrl+Enter to save quickly.",
+                    "Select a kaomoji or phrase and press {key:dialogue.group_tag} to wrap it in {tag:<g>...</g>} so it never splits mid-line.",
+                    "Press {key:dialogue.strip_tags} to strip grouping tags or {key:dialogue.submit} to save quickly.",
                 ),
-                shortcuts=("Ctrl+G", "Ctrl+Shift+G", "Ctrl+Enter", "Delete"),
+                shortcuts=(
+                    "{key:dialogue.group_tag}",
+                    "{key:dialogue.strip_tags}",
+                    "{key:dialogue.submit}",
+                    "{key:dialogue.delete}",
+                ),
                 category="Dialogue",
                 help_topic="builtin:mod_editor",
             )
@@ -102,8 +109,12 @@ class DialoguePanel(BasePanel):
                 self.death_header_lbl,
                 "Dialogues spoken when the entity dies or takes fatal damage.",
                 title="Death Dialogue",
-                tips=("Supports <g>...</g> grouping tags just like Plain Dialogue.",),
-                shortcuts=("Ctrl+G", "Ctrl+Enter", "Delete"),
+                tips=("Supports {tag:<g>...</g>} grouping tags just like Plain Dialogue.",),
+                shortcuts=(
+                    "{key:dialogue.group_tag}",
+                    "{key:dialogue.submit}",
+                    "{key:dialogue.delete}",
+                ),
                 category="Dialogue",
                 help_topic="builtin:mod_editor",
             )
@@ -135,7 +146,7 @@ class DialoguePanel(BasePanel):
                     "Matching runs strictly offline on your PC and window titles are never uploaded.",
                     "Use the offline preset dropdown inside the dialog for common apps.",
                 ),
-                shortcuts=("Ctrl+Enter", "Delete"),
+                shortcuts=("{key:dialogue.submit}", "{key:dialogue.delete}"),
                 category="Dialogue",
                 help_topic="builtin:mod_editor",
             )
@@ -196,8 +207,8 @@ class DialoguePanel(BasePanel):
             lambda _item: self._on_edit_plain_dialogue()
         )
         self.plain_filter_input.textChanged.connect(self._apply_plain_filter)
-        QShortcut(
-            QKeySequence.StandardKey.Delete,
+        self._plain_del_sc = QShortcut(
+            QKeySequence(),
             self.plain_dialogue_list,
             self._on_remove_plain_dialogue,
             context=Qt.ShortcutContext.WidgetShortcut,
@@ -211,8 +222,8 @@ class DialoguePanel(BasePanel):
             lambda _item: self._on_edit_death_dialogue()
         )
         self.death_filter_input.textChanged.connect(self._apply_death_filter)
-        QShortcut(
-            QKeySequence.StandardKey.Delete,
+        self._death_del_sc = QShortcut(
+            QKeySequence(),
             self.death_dialogue_list,
             self._on_remove_death_dialogue,
             context=Qt.ShortcutContext.WidgetShortcut,
@@ -226,12 +237,31 @@ class DialoguePanel(BasePanel):
             lambda _row, _col: self._on_edit_window_trigger()
         )
         self.trigger_filter_input.textChanged.connect(self._apply_trigger_filter)
-        QShortcut(
-            QKeySequence.StandardKey.Delete,
+        self._trigger_del_sc = QShortcut(
+            QKeySequence(),
             self.window_triggers_table,
             self._on_remove_window_trigger,
             context=Qt.ShortcutContext.WidgetShortcut,
         )
+        self._sync_delete_shortcuts()
+        self._keybind_settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_delete_shortcuts)
+        )
+        self.destroyed.connect(self._disconnect_keybind_settings)
+
+    def _sync_delete_shortcuts(self) -> None:
+        seq: QKeySequence = KeybindManager.get().get_qkeysequence(
+            KeybindAction.DIALOGUE_DELETE
+        )
+        self._plain_del_sc.setKey(seq)
+        self._death_del_sc.setKey(seq)
+        self._trigger_del_sc.setKey(seq)
+
+    def _disconnect_keybind_settings(self) -> None:
+        conn: Optional[QMetaObject.Connection] = self._keybind_settings_conn
+        if conn is not None:
+            self._keybind_settings_conn = None
+            QObject.disconnect(conn)
 
     def _refresh_counts(self) -> None:
         self.plain_header_lbl.setText(

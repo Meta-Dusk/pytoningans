@@ -4,7 +4,7 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Callable, Optional
 
-from PySide6.QtCore import QEvent, QObject, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect
 from PySide6.QtGui import QCursor, QKeyEvent, QKeySequence
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from ...core.audio import AudioManager, SystemSound
+from ...core.keybinds import KeybindAction, KeybindManager
 from ..tool_tip import CustomToolTipManager
 from .models import HintSpec, clean_hint_title, hint_spec_from_text
 from .popup import HintPopup
@@ -55,8 +56,8 @@ class HintManager(QObject):
         return cls._instance
 
     def get_hint_key_sequence(self) -> QKeySequence:
-        """Returns the active shortcut sequence for contextual hints (`F1` by default)."""
-        return QKeySequence(self.DEFAULT_HINT_KEY)
+        """Returns the active shortcut sequence for contextual hints."""
+        return KeybindManager.get().get_qkeysequence(KeybindAction.CONTEXT_HINT)
 
     def set_help_opener(self, opener: Optional[HelpOpener]) -> None:
         """Registers the callback used by `Help & Docs` links and `F1` fallback."""
@@ -251,11 +252,10 @@ class HintManager(QObject):
         if event.isAutoRepeat():
             return False
 
-        # Match configured hint key sequence (F1 with no modifiers by default).
-        if (
-            event.key() != Qt.Key.Key_F1 or
-            event.modifiers() != Qt.KeyboardModifier.NoModifier
-        ):
+        km: KeybindManager = KeybindManager.get()
+        if km.is_recording:
+            return False
+        if not km.matches_key_event(KeybindAction.CONTEXT_HINT, event):
             return False
 
         focused: Optional[QWidget] = QApplication.focusWidget()

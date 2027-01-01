@@ -38,6 +38,7 @@ from .tabs import (
     DeveloperTab,
     DiscordTab,
     GraphicsTab,
+    KeybindsTab,
     ProfileTab,
     UpdatesTab,
 )
@@ -54,9 +55,10 @@ class SettingsTab(IntEnum):
     Combat = 1
     Graphics = 2
     Audio = 3
-    DeveloperAndDebugging = 4
-    Discord = 5
-    Updates = 6
+    Keybinds = 4
+    DeveloperAndDebugging = 5
+    Discord = 6
+    Updates = 7
 
 
 class SettingsDialog(QDialog):
@@ -130,6 +132,7 @@ class SettingsDialog(QDialog):
         self.combat_tab = CombatTab(self)
         self.graphics_tab = GraphicsTab(self)
         self.audio_tab = AudioTab(self)
+        self.keybinds_tab = KeybindsTab(self)
         self.developer_tab = DeveloperTab(self)
         self.developer_tab.open_console_requested.connect(
             self.open_console_requested.emit
@@ -145,6 +148,7 @@ class SettingsDialog(QDialog):
             self.combat_tab,
             self.graphics_tab,
             self.audio_tab,
+            self.keybinds_tab,
             self.developer_tab,
             self.discord_tab,
             self.updates_tab,
@@ -154,6 +158,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat")
         self.tabs.addTab(wrap_tab_in_scroll(self.graphics_tab), "Graphics")
         self.tabs.addTab(wrap_tab_in_scroll(self.audio_tab), "Audio")
+        self.tabs.addTab(wrap_tab_in_scroll(self.keybinds_tab), "Keybinds")
         self.tabs.addTab(wrap_tab_in_scroll(self.developer_tab), "Developer")
         self.tabs.addTab(wrap_tab_in_scroll(self.discord_tab), get_discord_icon(), "Discord")
         self.tabs.addTab(wrap_tab_in_scroll(self.updates_tab), "Updates")

@@ -97,12 +97,13 @@ def _build_control_panel_tour() -> TourDefinition:
                 step_id="cp_spawn_actions",
                 title="Spawn Random or Place with Cursor",
                 body=(
-                    "Set a count and click Spawn Random, or pick Place with Cursor to "
-                    "drop objects exactly where you click on the desktop."
+                    "Set a count and click {ui:Spawn Random}, or pick "
+                    "{ui:Place with Cursor} to drop objects exactly where you "
+                    "click on the desktop."
                 ),
                 target_getter=lambda w: _attr_widget(w, "spawn_panel", "place_btn"),
                 prepare=lambda w: _select_tab_attr(w, "tabs", 0),
-                tips=("Press Esc to cancel placement mode",),
+                tips=("{key:global.cancel_interactive}", "Cancels placement mode"),
             ),
             TourStep(
                 step_id="cp_live_controls",
@@ -131,11 +132,12 @@ def _build_control_panel_tour() -> TourDefinition:
                 title="Notifications and Instant Tips",
                 body=(
                     "The bell alerts you to updates, mod warnings, and system notices. "
-                    "Click any ? button for structured tip popups, or press F1 anywhere "
-                    "to inspect the hovered control or open Help & Docs."
+                    "Click any {ui:?} button for structured tip popups, or press "
+                    "{key:global.context_hint} anywhere to inspect the hovered control "
+                    "or open {ui:Help & Docs}."
                 ),
                 target_getter=lambda w: _attr_widget(w, "notification_indicator"),
-                tips=("Press F1 anytime for tips", "Right-click X to Shut Down"),
+                tips=("{key:global.context_hint}", "Right-click X to Shut Down"),
             ),
         ),
     )
@@ -282,13 +284,13 @@ def _build_mod_editor_tour() -> TourDefinition:
                 step_id="ed_behavior_save",
                 title="Behavior, Dialogue, Audio and Save",
                 body=(
-                    "Tune stats, Lua/Python hooks, Dialogue (Ctrl+G for grouping tags), "
-                    "and Sound Effects with weights and looping. Click Save config.json "
-                    "or Publish / Export when ready."
+                    "Tune stats, Lua/Python hooks, Dialogue ({key:dialogue.group_tag} "
+                    "for grouping tags), and Sound Effects with weights and looping. "
+                    "Click {ui:Save config.json} or {ui:Publish / Export} when ready."
                 ),
                 target_getter=lambda w: _attr_widget(w, "save_btn"),
                 prepare=lambda w: _select_tab_attr(w, "category_tabs", 3),
-                tips=("Ctrl+G wraps kaomoji in <g> tags",),
+                tips=("{key:dialogue.group_tag}", "{tag:<g>...</g>}"),
             ),
         ),
     )
@@ -316,10 +318,10 @@ def _build_sprite_editor_tour() -> TourDefinition:
                 title="Undo, Redo and Zoom Controls",
                 body=(
                     "Every draw stroke and sheet transform supports Undo/Redo. Use "
-                    "the zoom dropdown or Fit button to frame your sheet quickly."
+                    "the zoom dropdown or {ui:Fit} button to frame your sheet quickly."
                 ),
                 target_getter=lambda w: _attr_widget(w, "undo_btn"),
-                tips=("Ctrl+Z Undo", "Ctrl+Y Redo"),
+                tips=("{key:sprite.undo}", "{key:sprite.redo}"),
             ),
             TourStep(
                 step_id="se_draw",
@@ -330,7 +332,11 @@ def _build_sprite_editor_tour() -> TourDefinition:
                 ),
                 target_getter=lambda w: _attr_widget(w, "right_tabs"),
                 prepare=lambda w: _select_tab_attr(w, "right_tabs", 0),
-                tips=("B/E/G/I/L/R tool keys", "X swaps colors"),
+                tips=(
+                    "{key:sprite.tool_pencil}",
+                    "{key:sprite.tool_eraser}",
+                    "{key:sprite.swap_colors}",
+                ),
             ),
             TourStep(
                 step_id="se_combine",
@@ -467,6 +473,18 @@ def _build_settings_tour() -> TourDefinition:
                 prepare=lambda w: _select_settings_tab(w, 3),
             ),
             TourStep(
+                step_id="st_keybinds",
+                title="Customizable Keybinds",
+                body=(
+                    "Rebind shortcuts across every scope, spot conflicts highlighted "
+                    "in red, and click keys on the interactive visual keyboard map "
+                    "to filter actions. Hint popups and {ui:Help & Docs} update live."
+                ),
+                target_getter=lambda w: _attr_widget(w, "tabs"),
+                prepare=lambda w: _select_settings_tab(w, 4),
+                tips=("{menu:Settings > Keybinds}", "{key:global.context_hint}"),
+            ),
+            TourStep(
                 step_id="st_developer",
                 title="Developer Tools and Stats Overlay",
                 body=(
@@ -475,7 +493,7 @@ def _build_settings_tour() -> TourDefinition:
                     "title bar screenshot button."
                 ),
                 target_getter=lambda w: _attr_widget(w, "tabs"),
-                prepare=lambda w: _select_settings_tab(w, 4),
+                prepare=lambda w: _select_settings_tab(w, 5),
             ),
             TourStep(
                 step_id="st_updates",
@@ -485,7 +503,7 @@ def _build_settings_tour() -> TourDefinition:
                     "opt-in GitHub Releases update checks here."
                 ),
                 target_getter=lambda w: _attr_widget(w, "tabs"),
-                prepare=lambda w: _select_settings_tab(w, 6),
+                prepare=lambda w: _select_settings_tab(w, 7),
                 tips=("Use Interactive Tours button below anytime",),
             ),
         ),

@@ -32,6 +32,12 @@ from .loader import (
     resolve_theme,
 )
 from .tokens import DARK_PALETTE, LIGHT_PALETTE, ThemePalette
+from .rich_text import (
+    format_ui_rich_text,
+    render_rich_token_html,
+    resolve_shortcut_pills,
+    strip_rich_tokens,
+)
 from .widgets import (
     FlowLayout,
     IconLabel,
@@ -82,6 +88,10 @@ __all__ = [
     "PillSpec",
     "PillTone",
     "entity_type_pill_tone",
+    "format_ui_rich_text",
+    "render_rich_token_html",
+    "resolve_shortcut_pills",
+    "strip_rich_tokens",
     "is_supported_glyph",
     "render_glyph_pixmap",
     "render_star_bar_pixmap",

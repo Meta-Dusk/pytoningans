@@ -7,6 +7,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QWidget
 from shiboken6 import isValid
 
+from ...core.keybinds import KeybindAction, KeybindManager
 from ..theme import UiIcon, apply_button_icon
 from ..ui_sounds import mark_silent_click
 
@@ -65,7 +66,13 @@ class HintButton(QPushButton):
         self._sync_tooltip()
 
     def _sync_tooltip(self) -> None:
-        self.setToolTip(f"{self._hint_spec.title} — Click for tip (or press F1)")
+        key_label: str = KeybindManager.get().get_display_text(
+            KeybindAction.CONTEXT_HINT
+        )
+        if key_label.lower() == "unbound":
+            self.setToolTip(f"{self._hint_spec.title} — Click for tip")
+        else:
+            self.setToolTip(f"{self._hint_spec.title} — Click for tip (or press {key_label})")
 
     def _on_clicked(self) -> None:
         if not isValid(self):
@@ -75,6 +82,7 @@ class HintButton(QPushButton):
         HintManager.get().toggle_for_widget(self, self._hint_spec)
 
     def enterEvent(self, event: QEnterEvent) -> None:
+        self._sync_tooltip()
         apply_button_icon(
             self,
             UiIcon.HELP,

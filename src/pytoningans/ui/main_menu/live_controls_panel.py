@@ -201,8 +201,9 @@ class LiveControlsPanel(QWidget):
                     ),
                     tips=(
                         "Right-click the speaker icon on the top status strip for quick audio actions.",
-                        "Tune mixer volumes and max voices in Settings -> Audio.",
+                        "Tune mixer volumes and max voices in {menu:Settings > Audio}.",
                     ),
+                    shortcuts=("{key:global.toggle_mute}",),
                     category="Audio",
                     help_topic="builtin:physics_limits",
                 ),

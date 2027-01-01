@@ -5,8 +5,8 @@ from typing import Optional, cast, TYPE_CHECKING
 from PySide6.QtCore import QEvent, QPoint, Qt, QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QPainter, QHelpEvent, QMouseEvent
 from PySide6.QtWidgets import (
-    QApplication, QGraphicsItem, QHBoxLayout, QLabel, QStyle, QStyleOption, QWidget,
-    QAbstractItemView, QHeaderView, QGraphicsView
+    QApplication, QGraphicsItem, QHBoxLayout, QLabel, QMenu, QStyle, QStyleOption,
+    QTabBar, QWidget, QAbstractItemView, QHeaderView, QGraphicsView,
 )
 
 if TYPE_CHECKING:
@@ -184,6 +184,25 @@ class CustomToolTipManager(QObject):
                         return disp_str
             return item_view.toolTip()
 
+        #? Tab Bars (e.g. Mod Inspector file tabs)
+        if isinstance(watched, QTabBar):
+            tab_idx: int = watched.tabAt(help_pos)
+            if tab_idx >= 0:
+                tab_tip: str = watched.tabToolTip(tab_idx).strip()
+                if tab_tip:
+                    return tab_tip
+            return watched.toolTip()
+
+        #? Menus (QAction tooltips on dropdown/context menus)
+        if isinstance(watched, QMenu):
+            action = watched.actionAt(help_pos)
+            if action is not None and not action.isSeparator():
+                act_tip: str = action.toolTip().strip()
+                plain_lbl: str = action.text().replace("&", "").strip()
+                if act_tip and act_tip != plain_lbl:
+                    return act_tip
+            return ""
+
         # Graphics Views (World overlay and scene items)
         view: Optional[QGraphicsView] = None
         if isinstance(watched, QGraphicsView):
@@ -241,12 +260,15 @@ class CustomToolTipManager(QObject):
 
         elif event_type == QEvent.Type.MouseMove:
             if self._current_widget is not None and watched is self._current_widget:
-                is_view: bool = isinstance(watched, (QGraphicsView, QAbstractItemView)) or (
-                    isinstance(watched, QWidget) and isinstance(
-                        watched.parent(), (QGraphicsView, QAbstractItemView)
+                is_dynamic: bool = (
+                    isinstance(watched, (QGraphicsView, QAbstractItemView, QTabBar, QMenu))
+                    or bool(watched.property("_pyto_dynamic_tooltip"))
+                    or (
+                        isinstance(watched, QWidget)
+                        and isinstance(watched.parent(), (QGraphicsView, QAbstractItemView))
                     )
                 )
-                if not is_view:
+                if not is_dynamic:
                     mouse_pos: QPoint = (
                         event.globalPos() if isinstance(event, (QMouseEvent, QHelpEvent))
                         else QPoint()

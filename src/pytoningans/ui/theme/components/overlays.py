@@ -20,6 +20,16 @@ QWidget#ToolTipLabel {{
     border-radius: 6px;
 }}
 
+QToolTip {{
+    background-color: {p.tooltip_bg};
+    color: {p.tooltip_text};
+    border: 1px solid {p.tooltip_border};
+    border-radius: 6px;
+    padding: 6px 8px;
+    font-family: {p.font_family};
+    font-size: 12px;
+}}
+
 QWidget#CustomTitleBar {{
     background-color: {p.titlebar_bg};
     border: 1px solid {p.titlebar_border};
@@ -67,6 +77,11 @@ QLabel#HintPopupBody {{
 QLabel#HintPopupBullet {{
     color: {p.helper_text};
     font-size: 11px;
+}}
+
+QWidget#HintPopupTips {{
+    background: transparent;
+    border: none;
 }}
 
 QFrame#HintPopupDivider {{

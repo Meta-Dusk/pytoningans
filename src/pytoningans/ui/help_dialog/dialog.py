@@ -4,7 +4,7 @@ from __future__ import annotations
 import threading
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import Qt, QThread, QUrl, Signal
+from PySide6.QtCore import QMetaObject, QObject, Qt, QThread, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QGuiApplication
 from PySide6.QtWidgets import (
     QDialog,
@@ -32,6 +32,7 @@ from ...core.docs_manager import (
     download_offline_docs,
     resolve_offline_docs_status,
 )
+from ...core.settings import SettingsManager
 from ...utils import formatted_size, get_main_icon, track_worker
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import UiIcon, apply_button_icon, get_active_palette
@@ -92,6 +93,9 @@ class HelpDialog(QDialog):
         self._setup_ui()
         self._reload_catalog(preserve_topic_id="builtin:quickstart")
         self._center_window()
+        self._settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self.refresh_theme)
+        )
 
     def _setup_ui(self) -> None:
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
@@ -569,9 +573,16 @@ class HelpDialog(QDialog):
             self.height() - self.grip.height(),
         )
 
+    def _disconnect_settings(self) -> None:
+        conn: Optional[QMetaObject.Connection] = self._settings_conn
+        if conn is not None:
+            self._settings_conn = None
+            QObject.disconnect(conn)
+
     def force_close(self) -> None:
         """Permanently closes the dialog and cancels any active download."""
         self._force_close = True
+        self._disconnect_settings()
         if self._download_worker is not None:
             self._download_worker.cancel()
         self.close()
@@ -581,6 +592,7 @@ class HelpDialog(QDialog):
             self.hide()
             event.ignore()
             return
+        self._disconnect_settings()
         if self._download_worker is not None:
             self._download_worker.cancel()
         super().closeEvent(event)

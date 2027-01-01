@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QMetaObject, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -26,9 +26,11 @@ from PySide6.QtWidgets import (
 
 from ...core.audio import AudioManager, SystemSound
 from ...core.discord_rpc import DiscordRPCManager
+from ...core.keybinds import KeybindAction, KeybindManager
 from ...core.mod_manager import ModManager, resolve_mod_path
 from ...core.mod_manager.pixel_ops import DrawTool
 from ...core.mod_manager.sprite_ops import CombineSheetResult, save_sheet_image
+from ...core.settings import SettingsManager
 from ...utils import get_main_icon
 from ..hints import set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
@@ -238,8 +240,36 @@ class SpriteEditorWindow(QWidget):
         self.grip = CustomSizeGrip(self)
         self.grip.setFixedSize(16, 16)
 
-        self._undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
-        self._redo_shortcut = QShortcut(QKeySequence.StandardKey.Redo, self)
+        self._undo_shortcut = QShortcut(QKeySequence(), self)
+        self._redo_shortcut = QShortcut(QKeySequence(), self)
+        self._sync_keybinds()
+        self._keybind_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_keybinds)
+        )
+
+    def _sync_keybinds(self) -> None:
+        km: KeybindManager = KeybindManager.get()
+        self._undo_shortcut.setKey(km.get_qkeysequence(KeybindAction.SPRITE_UNDO))
+        self._redo_shortcut.setKey(km.get_qkeysequence(KeybindAction.SPRITE_REDO))
+        undo_txt: str = km.get_display_text(KeybindAction.SPRITE_UNDO)
+        redo_txt: str = km.get_display_text(KeybindAction.SPRITE_REDO)
+        self.undo_btn.setToolTip(
+            f"Undo last sprite edit ({undo_txt})"
+            if undo_txt != "Unbound"
+            else "Undo last sprite edit"
+        )
+        self.redo_btn.setToolTip(
+            f"Redo sprite edit ({redo_txt})"
+            if redo_txt != "Unbound"
+            else "Redo sprite edit"
+        )
+        self.draw_panel.refresh_keybind_labels()
+
+    def _disconnect_keybind_settings(self) -> None:
+        conn: Optional[QMetaObject.Connection] = self._keybind_conn
+        if conn is not None:
+            self._keybind_conn = None
+            QObject.disconnect(conn)
 
     def _connect_signals(self) -> None:
         self.undo_btn.clicked.connect(self.undo)
@@ -531,20 +561,21 @@ class SpriteEditorWindow(QWidget):
             self.right_tabs.currentIndex() == self._draw_tab_idx
             and not isinstance(focus, (QLineEdit, QAbstractSpinBox))
         ):
-            key_map: dict[int, DrawTool] = {
-                Qt.Key.Key_B: DrawTool.PENCIL,
-                Qt.Key.Key_E: DrawTool.ERASER,
-                Qt.Key.Key_G: DrawTool.BUCKET,
-                Qt.Key.Key_I: DrawTool.EYEDROPPER,
-                Qt.Key.Key_L: DrawTool.LINE,
-                Qt.Key.Key_R: DrawTool.RECT,
-            }
-            key: int = event.key()
-            if key in key_map:
-                self.draw_panel.select_tool(key_map[key])
-                event.accept()
-                return
-            if key == Qt.Key.Key_X:
+            km: KeybindManager = KeybindManager.get()
+            action_map: tuple[tuple[KeybindAction, DrawTool], ...] = (
+                (KeybindAction.SPRITE_TOOL_PENCIL, DrawTool.PENCIL),
+                (KeybindAction.SPRITE_TOOL_ERASER, DrawTool.ERASER),
+                (KeybindAction.SPRITE_TOOL_BUCKET, DrawTool.BUCKET),
+                (KeybindAction.SPRITE_TOOL_EYEDROPPER, DrawTool.EYEDROPPER),
+                (KeybindAction.SPRITE_TOOL_LINE, DrawTool.LINE),
+                (KeybindAction.SPRITE_TOOL_RECT, DrawTool.RECT),
+            )
+            for action, tool in action_map:
+                if km.matches_key_event(action, event):
+                    self.draw_panel.select_tool(tool)
+                    event.accept()
+                    return
+            if km.matches_key_event(KeybindAction.SPRITE_SWAP_COLORS, event):
                 self.draw_panel.swap_colors()
                 event.accept()
                 return
@@ -722,6 +753,7 @@ class SpriteEditorWindow(QWidget):
     def force_close(self) -> None:
         """Closes permanently without unsaved-changes prompts."""
         self._force_close = True
+        self._disconnect_keybind_settings()
         self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -729,6 +761,7 @@ class SpriteEditorWindow(QWidget):
             if not self._confirm_discard("closing"):
                 event.ignore()
                 return
+        self._disconnect_keybind_settings()
         DiscordRPCManager.get().pop_context("sprite_editor")
         self.canvas.cleanup()
         super().closeEvent(event)

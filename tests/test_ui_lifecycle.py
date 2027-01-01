@@ -153,9 +153,10 @@ def test_settings_dialog_splits_combat_and_graphics_tabs(
     apply_theme(theme)
     dlg = SettingsDialog(defer_initial_load=False)
     try:
-        assert dlg.tabs.count() == 7
+        assert dlg.tabs.count() == 8
         assert dlg.tabs.tabText(SettingsTab.Combat) == "Combat"
         assert dlg.tabs.tabText(SettingsTab.Graphics) == "Graphics"
+        assert dlg.tabs.tabText(SettingsTab.Keybinds) == "Keybinds"
         assert hasattr(dlg.graphics_tab, "run_benchmark_btn")
         assert hasattr(dlg.graphics_tab, "startup_anim_cb")
         assert hasattr(dlg.graphics_tab, "shutdown_anim_cb")

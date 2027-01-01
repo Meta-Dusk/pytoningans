@@ -595,5 +595,27 @@ QLabel#PillTagPack {{
     font-size: 10px;
     font-weight: bold;
 }}
+
+QLabel#PillTagKeycap {{
+    background-color: {p.input_bg};
+    color: {p.text_base};
+    border: 1px solid {p.input_border};
+    border-bottom: 2px solid {p.accent};
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-family: {p.font_family};
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagMenu {{
+    background-color: {p.badge_info_bg};
+    color: {p.badge_info_text};
+    border: 1px solid {p.badge_info_border};
+    border-radius: 6px;
+    padding: 1px 7px;
+    font-size: 10px;
+    font-weight: bold;
+}}
 """
 

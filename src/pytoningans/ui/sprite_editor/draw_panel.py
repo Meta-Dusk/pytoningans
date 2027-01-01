@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.keybinds import KeybindAction, KeybindManager
 from ...core.mod_manager.pixel_ops import (
     MAX_BRUSH_SIZE,
     BrushShape,
@@ -97,10 +98,20 @@ class DrawToolsPanel(QWidget):
                         "brush sizes, flood fill, eyedropper, and single-cell isolation."
                     ),
                     tips=(
-                        "Use the scroll wheel to zoom and middle-mouse drag to pan.",
-                        "Enable Single-Cell Isolation to edit one animation frame safely.",
+                        "Use {kbd:Scroll} to zoom and {kbd:Middle-Drag} to pan.",
+                        "Enable {ui:Single-Cell Isolation} to edit one animation frame safely.",
                     ),
-                    shortcuts=("B", "E", "G", "I", "L", "R", "X", "Ctrl+Z", "Ctrl+Y"),
+                    shortcuts=(
+                        "{key:sprite.tool_pencil}",
+                        "{key:sprite.tool_eraser}",
+                        "{key:sprite.tool_bucket}",
+                        "{key:sprite.tool_eyedropper}",
+                        "{key:sprite.tool_line}",
+                        "{key:sprite.tool_rect}",
+                        "{key:sprite.swap_colors}",
+                        "{key:sprite.undo}",
+                        "{key:sprite.redo}",
+                    ),
                     category="Sprite Editor",
                     help_topic="builtin:mod_editor",
                 ),
@@ -158,6 +169,7 @@ class DrawToolsPanel(QWidget):
         self.swap_btn.setToolTip("Swap primary and secondary colors (X)")
         self.swap_btn.clicked.connect(self.swap_colors)
         swatch_row.addWidget(self.swap_btn)
+        self.refresh_keybind_labels()
 
         self.secondary_btn = QPushButton()
         self.secondary_btn.setObjectName("RowBtn")
@@ -310,6 +322,40 @@ class DrawToolsPanel(QWidget):
         layout.addStretch()
 
     # --- Public helpers ---
+    def refresh_keybind_labels(self) -> None:
+        """Updates tool and swap button labels/tooltips from active keybinds."""
+        km: KeybindManager = KeybindManager.get()
+        tool_meta: tuple[tuple[DrawTool, str, str, KeybindAction], ...] = (
+            (DrawTool.PENCIL, "Pencil", "Paint pixels", KeybindAction.SPRITE_TOOL_PENCIL),
+            (DrawTool.ERASER, "Eraser", "Erase to transparent", KeybindAction.SPRITE_TOOL_ERASER),
+            (DrawTool.BUCKET, "Fill", "Flood fill contiguous region", KeybindAction.SPRITE_TOOL_BUCKET),
+            (DrawTool.EYEDROPPER, "Picker", "Sample pixel color", KeybindAction.SPRITE_TOOL_EYEDROPPER),
+            (DrawTool.LINE, "Line", "Draw straight pixel line", KeybindAction.SPRITE_TOOL_LINE),
+            (DrawTool.RECT, "Rect", "Draw pixel rectangle", KeybindAction.SPRITE_TOOL_RECT),
+        )
+        for tool, name, desc, action in tool_meta:
+            btn: Optional[QPushButton] = self._tool_buttons.get(tool)
+            if btn is None:
+                continue
+            key_txt: str = km.get_display_text(action)
+            if key_txt == "Unbound":
+                btn.setText(name)
+                btn.setToolTip(
+                    f"{desc} (Right-click)" if tool == DrawTool.EYEDROPPER else desc
+                )
+            else:
+                btn.setText(f"{name} ({key_txt})")
+                extra: str = f"{key_txt} / Right-click" if tool == DrawTool.EYEDROPPER else key_txt
+                btn.setToolTip(f"{desc} ({extra})")
+
+        swap_key: str = km.get_display_text(KeybindAction.SPRITE_SWAP_COLORS)
+        if swap_key == "Unbound":
+            self.swap_btn.setText("Swap")
+            self.swap_btn.setToolTip("Swap primary and secondary colors")
+        else:
+            self.swap_btn.setText(f"Swap ({swap_key})")
+            self.swap_btn.setToolTip(f"Swap primary and secondary colors ({swap_key})")
+
     def select_tool(self, tool: DrawTool) -> None:
         btn: Optional[QPushButton] = self._tool_buttons.get(tool)
         if btn is not None:
