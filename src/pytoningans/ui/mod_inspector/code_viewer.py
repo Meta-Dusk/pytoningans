@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import QRect, QSize, Qt
+from PySide6.QtCore import QMetaObject, QObject, QRect, QSize, Qt
 from PySide6.QtGui import (
     QColor,
     QFont,
@@ -25,7 +25,9 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.keybinds import KeybindAction, KeybindManager
 from ...core.mod_manager.security import SecuritySeverity
+from ...core.settings import SettingsManager
 from ..theme import UiIcon, apply_button_icon, get_active_palette
 from .highlighters import JsonSyntaxHighlighter, PythonSyntaxHighlighter
 
@@ -301,13 +303,29 @@ class CodeViewerWidget(QWidget):
         self.editor = _CodeTextEdit(self)
         layout.addWidget(self.editor, stretch=1)
 
-        find_sc = QShortcut(QKeySequence.StandardKey.Find, self)
-        find_sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        find_sc.activated.connect(self.show_find_bar)
+        self._find_shortcut = QShortcut(QKeySequence(), self)
+        self._find_shortcut.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._find_shortcut.activated.connect(self.show_find_bar)
+        self._sync_find_shortcut()
+        self._keybind_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_find_shortcut)
+        )
+        self.destroyed.connect(self._disconnect_keybind_settings)
 
         esc_sc = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
         esc_sc.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         esc_sc.activated.connect(self.hide_find_bar)
+
+    def _sync_find_shortcut(self) -> None:
+        self._find_shortcut.setKey(
+            KeybindManager.get().get_qkeysequence(KeybindAction.INSPECTOR_FIND)
+        )
+
+    def _disconnect_keybind_settings(self) -> None:
+        conn: Optional[QMetaObject.Connection] = self._keybind_conn
+        if conn is not None:
+            self._keybind_conn = None
+            QObject.disconnect(conn)
 
     def show_find_bar(self) -> None:
         self.find_bar.show()

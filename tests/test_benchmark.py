@@ -7,6 +7,8 @@ from pytoningans.core.benchmark import (
     BenchmarkStageResult,
     recommend_from_stages,
     run_benchmark_stage,
+    run_entity_accel_comparison,
+    run_particle_accel_comparison,
     run_system_benchmark,
 )
 from pytoningans.core.settings import SettingsManager
@@ -56,6 +58,7 @@ def test_run_benchmark_stage_and_report(qapp: QApplication) -> None:
     report = run_system_benchmark(
         counts=(5, 10),
         ticks_per_stage=5,
+        include_accel_comparisons=False,
         on_progress=lambda idx, _total, _msg: seen.append(idx),
     )
     assert seen == [1, 2]
@@ -67,13 +70,18 @@ def test_benchmark_dialog_applies_recommendations(
     qapp: QApplication,
     isolated_settings: SettingsManager,
 ) -> None:
-    report = run_system_benchmark(counts=(5, 20), ticks_per_stage=4)
+    report = run_system_benchmark(
+        counts=(5, 20),
+        ticks_per_stage=4,
+        include_accel_comparisons=False,
+    )
     dlg = SystemBenchmarkDialog()
     applied_events: list[int] = []
     dlg.recommendations_applied.connect(lambda: applied_events.append(1))
     try:
         dlg.set_report(report)
         assert dlg.results_table.rowCount() == 2
+        assert dlg.accel_table.rowCount() == 0
         assert dlg.apply_btn.isEnabled() is True
         assert dlg.apply_recommendations() is True
         assert len(applied_events) == 1
@@ -81,7 +89,41 @@ def test_benchmark_dialog_applies_recommendations(
         assert isolated_settings.settings.max_entities == rec.max_entities
         assert isolated_settings.settings.max_structures == rec.max_structures
         assert isolated_settings.settings.max_items == rec.max_items
-        assert isolated_settings.settings.enable_ui_animations == rec.enable_ui_animations
+        assert (
+            isolated_settings.settings.enable_ui_animations == rec.enable_ui_animations
+        )
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        qapp.processEvents()
+
+
+def test_accel_comparisons_and_dialog_table(qapp: QApplication) -> None:
+    ent_cmp = run_entity_accel_comparison(entity_count=120, ticks=4)
+    assert ent_cmp.object_count == 120
+    assert ent_cmp.standard_avg_ms >= 0.0
+    assert ent_cmp.accelerated_avg_ms >= 0.0
+    assert ent_cmp.speedup_factor > 0.0
+
+    part_cmp = run_particle_accel_comparison(particle_count=200, ticks=4)
+    assert part_cmp.object_count == 200
+    assert part_cmp.standard_avg_ms >= 0.0
+    assert part_cmp.accelerated_avg_ms >= 0.0
+    assert part_cmp.speedup_factor > 0.0
+
+    report = run_system_benchmark(
+        counts=(5, 20),
+        ticks_per_stage=3,
+        include_accel_comparisons=False,
+    )
+    from dataclasses import replace
+
+    full_report = replace(report, comparisons=(ent_cmp, part_cmp))
+    dlg = SystemBenchmarkDialog()
+    try:
+        dlg.set_report(full_report)
+        assert dlg.results_table.rowCount() == 2
+        assert dlg.accel_table.rowCount() == 2
     finally:
         dlg.close()
         dlg.deleteLater()

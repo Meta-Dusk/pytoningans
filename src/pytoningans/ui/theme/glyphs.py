@@ -61,6 +61,8 @@ class UiIcon(StrEnum):
     MOON = "moon"
     CAMERA = "camera"
     HELP = "help"
+    LIGHTBULB = "lightbulb"
+    COMPASS = "compass"
     VOLUME_ON = "volume_on"
     VOLUME_OFF = "volume_off"
 
@@ -522,6 +524,38 @@ def _draw_help(p: QPainter, c: QColor) -> None:
     p.drawEllipse(QPointF(8.0, 11.4), 0.9, 0.9)
 
 
+def _draw_lightbulb(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    bulb = QPainterPath()
+    bulb.moveTo(5.8, 10.6)
+    bulb.cubicTo(4.0, 9.6, 3.6, 6.2, 5.2, 4.1)
+    bulb.cubicTo(6.6, 2.3, 9.4, 2.3, 10.8, 4.1)
+    bulb.cubicTo(12.4, 6.2, 12.0, 9.6, 10.2, 10.6)
+    bulb.lineTo(10.0, 11.6)
+    bulb.lineTo(6.0, 11.6)
+    bulb.closeSubpath()
+    p.drawPath(bulb)
+    p.drawLine(QPointF(6.2, 13.4), QPointF(9.8, 13.4))
+    p.drawLine(QPointF(7.0, 14.5), QPointF(9.0, 14.5))
+
+
+def _draw_compass(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawEllipse(QRectF(2.2, 2.2, 11.6, 11.6))
+    needle = QPolygonF([
+        QPointF(10.8, 5.2),
+        QPointF(9.0, 9.0),
+        QPointF(5.2, 10.8),
+        QPointF(7.0, 7.0),
+    ])
+    p.drawPolygon(needle)
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawEllipse(QPointF(8.0, 8.0), 0.9, 0.9)
+
+
 def _draw_volume_on(p: QPainter, c: QColor) -> None:
     p.setPen(_make_pen(c, 1.35))
     p.setBrush(Qt.BrushStyle.NoBrush)
@@ -631,6 +665,8 @@ _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.MOON: _draw_moon,
     UiIcon.CAMERA: _draw_camera,
     UiIcon.HELP: _draw_help,
+    UiIcon.LIGHTBULB: _draw_lightbulb,
+    UiIcon.COMPASS: _draw_compass,
     UiIcon.VOLUME_ON: _draw_volume_on,
     UiIcon.VOLUME_OFF: _draw_volume_off,
 }

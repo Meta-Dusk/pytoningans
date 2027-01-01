@@ -16,7 +16,9 @@ from ..utils import (
 )
 
 if TYPE_CHECKING:
+    from http.client import HTTPMessage
     import threading
+    from typing import IO
 
 DOCS_SITE_URL: str = "https://meta-dusk.github.io/pytoningans/docs/"
 DOCS_ARCHIVE_URLS: tuple[str, ...] = (
@@ -315,7 +317,15 @@ def extract_docs_from_archive(zip_path: Path, target_dir: Path) -> DocsDownloadR
 class _SafeDocsRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Restricts redirects strictly to allowlisted HTTPS GitHub hosts."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> Optional[urllib.request.Request]:
         if not is_allowed_docs_url(newurl):
             raise urllib.error.URLError(
                 f"Blocked redirect to untrusted host: {newurl}"

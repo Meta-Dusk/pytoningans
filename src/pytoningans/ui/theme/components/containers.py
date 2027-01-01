@@ -485,5 +485,137 @@ QFrame#CustomHUDFrame {{
     border: 1px solid {p.card_border};
     border-radius: 8px;
 }}
+
+/* --- Compact Pill Badges & Banner Strips --- */
+QWidget#PillGroupWidget {{
+    background: transparent;
+    border: none;
+}}
+
+QFrame#BannerStrip {{
+    background-color: {p.banner_bg};
+    border: 1px solid {p.table_border};
+    border-radius: 4px;
+}}
+
+QLabel#PillTagNeutral {{
+    background-color: rgba(148, 163, 184, 0.14);
+    color: {p.text_base};
+    border: 1px solid rgba(148, 163, 184, 0.35);
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+}}
+
+QLabel#PillTagMuted {{
+    background-color: rgba(148, 163, 184, 0.08);
+    color: {p.helper_text};
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+}}
+
+QLabel#PillTagInfo {{
+    background-color: {p.badge_info_bg};
+    color: {p.badge_info_text};
+    border: 1px solid {p.badge_info_border};
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagSuccess {{
+    background-color: {p.badge_success_bg};
+    color: {p.badge_success_text};
+    border: 1px solid {p.badge_success_border};
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagWarning {{
+    background-color: {p.badge_warning_bg};
+    color: {p.badge_warning_text};
+    border: 1px solid {p.badge_warning_border};
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagDanger {{
+    background-color: {p.badge_danger_bg};
+    color: {p.badge_danger_text};
+    border: 1px solid {p.badge_danger_border};
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagEntity {{
+    background-color: {p.badge_entity_bg};
+    color: white;
+    border: none;
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagStructure {{
+    background-color: {p.badge_structure_bg};
+    color: white;
+    border: none;
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagItem {{
+    background-color: {p.badge_item_bg};
+    color: white;
+    border: none;
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagPack {{
+    background-color: {p.badge_pack_bg};
+    color: white;
+    border: none;
+    border-radius: 9px;
+    padding: 2px 8px;
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagKeycap {{
+    background-color: {p.input_bg};
+    color: {p.text_base};
+    border: 1px solid {p.input_border};
+    border-bottom: 2px solid {p.accent};
+    border-radius: 4px;
+    padding: 1px 6px;
+    font-family: {p.font_family};
+    font-size: 10px;
+    font-weight: bold;
+}}
+
+QLabel#PillTagMenu {{
+    background-color: {p.badge_info_bg};
+    color: {p.badge_info_text};
+    border: 1px solid {p.badge_info_border};
+    border-radius: 6px;
+    padding: 1px 7px;
+    font-size: 10px;
+    font-weight: bold;
+}}
 """
 

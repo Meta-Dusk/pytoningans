@@ -24,8 +24,10 @@ from PySide6.QtWidgets import (
 from ....core.discord_rpc import DiscordRPCManager
 from ....core.settings import SettingsManager
 from ....utils import get_main_icon
+from ...hints import set_window_help_topic
 from ...mod_editor.components import CustomSizeGrip
 from ...title_bar import CustomTitleBar
+from ...tutorial import TourId, create_titlebar_tour_button
 from ..auth import AuthManager
 from ..client import ModBrowserClient
 from ..components import FilterBarWidget
@@ -61,6 +63,7 @@ class ModBrowserDialog(
         self.settings_manager = SettingsManager.get()
         self._active_workers = []
         self._force_close = False
+        self._initial_load_started = False
         self._render_generation = 0
         self._pending_render_items = []
         self._pending_render_installed = 0
@@ -106,6 +109,9 @@ class ModBrowserDialog(
 
     def _on_initial_load(self) -> None:
         """Starts initial catalog sync and admin check after the window is shown."""
+        if self._initial_load_started:
+            return
+        self._initial_load_started = True
         self._update_admin_verify_visibility()
         self._refresh_catalog()
 
@@ -115,6 +121,10 @@ class ModBrowserDialog(
         main_layout.setSpacing(0)
 
         self.title_bar = CustomTitleBar(self, "Community Mod Browser")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.MOD_BROWSER)
+        )
+        set_window_help_topic(self, "builtin:mod_manager")
         main_layout.addWidget(self.title_bar)
 
         content = QWidget(self)

@@ -6,7 +6,7 @@ from PySide6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QScrollArea, QFrame, QSplitter,
     QMessageBox, QLabel, QLineEdit, QTabWidget
 )
-from PySide6.QtCore import Qt, Signal, QTimer
+from PySide6.QtCore import QEvent, Qt, Signal, QTimer
 from PySide6.QtGui import QGuiApplication
 from shiboken6 import isValid
 
@@ -20,7 +20,9 @@ from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
 
 from ...ui.title_bar import CustomTitleBar
-from ...ui.theme import UiIcon, apply_button_icon, repolish
+from ...ui.hints import set_window_help_topic
+from ...ui.theme import PillGroupWidget, UiIcon, apply_button_icon, repolish
+from ...ui.tutorial import TourId, create_titlebar_tour_button
 from ...ui.mod_editor.actions_mixin import _ModEditorActionsMixin
 from ...ui.mod_editor.components import CollapsibleSection, CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
@@ -61,6 +63,8 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         self._pending_load_warning: Optional[tuple[str, str]] = None
         self._force_close: bool = False
         self._has_unsaved_changes: bool = False
+        self._was_maximized: bool = False
+        self._pre_maximize_preview_height: Optional[int] = None
         self._dirty_check_timer: QTimer = QTimer(self)
         self._dirty_check_timer.setInterval(250)
         self._dirty_check_timer.timeout.connect(self._refresh_unsaved_indicator)
@@ -239,15 +243,29 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         self.title_bar = CustomTitleBar(self, "Mod Editor")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.MOD_EDITOR)
+        )
+        set_window_help_topic(self, "builtin:mod_editor")
         main_layout.addWidget(self.title_bar)
         
         content_widget = QWidget()
         content_layout = QVBoxLayout(content_widget)
         content_layout.setContentsMargins(16, 12, 16, 5)
 
-        self.sheet_info_label = QLabel()
-        self.sheet_info_label.setObjectName("BannerText")
-        self.sheet_info_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.sheet_info_strip = QFrame()
+        self.sheet_info_strip.setObjectName("BannerStrip")
+        strip_layout = QHBoxLayout(self.sheet_info_strip)
+        strip_layout.setContentsMargins(8, 5, 8, 5)
+        strip_layout.setSpacing(0)
+        self.sheet_info_pills = PillGroupWidget(
+            self.sheet_info_strip,
+            h_spacing=6,
+            v_spacing=3,
+            align_center=True,
+            hide_when_empty=False,
+        )
+        strip_layout.addWidget(self.sheet_info_pills)
 
         # Instantiate Subsystems
         self.dialogue_panel = DialoguePanel(self.controller)
@@ -256,7 +274,7 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         self.behavior_script = BehaviorScriptPanel(self.controller)
         self.structure_behavior = StructureBehaviorPanel(self.controller)
         self.item_behavior = ItemBehaviorPanel(self.controller)
-        self.anim_sys = AnimationSubsystem(self.controller, self.sheet_info_label)
+        self.anim_sys = AnimationSubsystem(self.controller, self.sheet_info_pills)
         self.anim_sys.preview_label.physics_editable = True
         self.physics_panel = PhysicsPanel(
             self.controller, preview_label=self.anim_sys.preview_label
@@ -336,7 +354,7 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         mod_header_layout.addLayout(pill_row)
 
         self.left_layout.addLayout(mod_header_layout)
-        self.left_layout.addWidget(self.sheet_info_label)
+        self.left_layout.addWidget(self.sheet_info_strip)
         self.left_layout.addWidget(self.anim_sys.preview_panel)
 
         # Replace and Resize Sprite Sheet Buttons below preview
@@ -632,6 +650,28 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         geom.moveCenter(screen.availableGeometry().center())
         self.move(geom.topLeft())
     
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            is_max: bool = bool(self.windowState() & Qt.WindowState.WindowMaximized)
+            if is_max and not self._was_maximized:
+                cur_h: int = self.anim_sys.preview_label.height()
+                self._pre_maximize_preview_height = cur_h
+                target_h: int = max(420, min(620, int(self.height() * 0.50)))
+                if cur_h < target_h:
+                    self.anim_sys.preview_panel.set_expanded(
+                        True, expanded_height=target_h
+                    )
+            elif not is_max and self._was_maximized:
+                restore_h: int = (
+                    self._pre_maximize_preview_height
+                    if self._pre_maximize_preview_height is not None
+                    else 220
+                )
+                self.anim_sys.preview_panel.set_preview_height(restore_h)
+                self._pre_maximize_preview_height = None
+            self._was_maximized = is_max
+
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         # Move the grip to the absolute bottom-right corner

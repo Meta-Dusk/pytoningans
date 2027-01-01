@@ -38,7 +38,7 @@ type PixmapTypes = Union[QPixmap, str, ProceduralShape]
 class ParticleEmitterConfig:
     """Single source of truth for emitted particles' visual, physical, and collision properties."""
     
-    pixmap: QPixmap
+    pixmap: PixmapTypes
     pos: Pos2D = field(default_factory=Pos2D)
     """Initial position."""
     target: Optional[QGraphicsItem] = None

@@ -32,6 +32,13 @@ class ScreenshotSaveMode(StrEnum):
     ASK_SAVE_AS = "ask_save_as"
 
 
+@unique
+class HardwareAccelerationMode(StrEnum):
+    AUTO = "auto"
+    OFF = "off"
+    ALWAYS = "always"
+
+
 @dataclass(slots=True, kw_only=True)
 class AppSettings:
     """Global user preferences and application configuration settings."""
@@ -50,6 +57,7 @@ class AppSettings:
     enable_file_logging: bool = True
     max_log_files: int = 10
     show_fps: bool = False
+    show_fps_verbose: bool = False
     enable_window_screenshots: bool = False
     screenshot_save_mode: str = ScreenshotSaveMode.SAVE_FILE
     mod_catalog_sort_by: str = "name"
@@ -67,6 +75,8 @@ class AppSettings:
     max_structures: int = 0
     max_items: int = 0
     preload_menus_on_startup: bool = False
+    hardware_acceleration_mode: str = HardwareAccelerationMode.AUTO
+    hardware_accel_threshold: int = 250
     enable_startup_animation: bool = True
     enable_shutdown_animation: bool = True
     enable_ui_animations: bool = True
@@ -78,6 +88,8 @@ class AppSettings:
     audio_ui_volume: float = 1.0
     audio_music_volume: float = 0.8
     audio_max_voices: int = 8
+    tutorial_completed: bool = False
+    keybinds: dict[str, str] = field(default_factory=dict)
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
 
@@ -122,6 +134,7 @@ class SettingsManager(QObject):
                 enable_file_logging=data.get("enable_file_logging", True),
                 max_log_files=self._clamp_max_log_files(data.get("max_log_files", 10)),
                 show_fps=data.get("show_fps", False),
+                show_fps_verbose=bool(data.get("show_fps_verbose", False)),
                 enable_window_screenshots=bool(
                     data.get("enable_window_screenshots", False)
                 ),
@@ -148,6 +161,15 @@ class SettingsManager(QObject):
                 max_items=self._clamp_entity_limit(data.get("max_items", 0)),
                 preload_menus_on_startup=bool(
                     data.get("preload_menus_on_startup", False)
+                ),
+                hardware_acceleration_mode=self._normalize_hw_accel_mode(
+                    data.get(
+                        "hardware_acceleration_mode",
+                        HardwareAccelerationMode.AUTO,
+                    )
+                ),
+                hardware_accel_threshold=self._clamp_hw_accel_threshold(
+                    data.get("hardware_accel_threshold", 250)
                 ),
                 enable_startup_animation=bool(
                     data.get("enable_startup_animation", True)
@@ -176,6 +198,8 @@ class SettingsManager(QObject):
                 audio_max_voices=self._clamp_audio_voices(
                     data.get("audio_max_voices", 8)
                 ),
+                tutorial_completed=bool(data.get("tutorial_completed", False)),
+                keybinds=self._normalize_keybinds(data.get("keybinds")),
                 disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
                 disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
@@ -231,6 +255,20 @@ class SettingsManager(QObject):
         return self.settings.max_entities
 
     @staticmethod
+    def _normalize_hw_accel_mode(raw: Any) -> str:
+        valid: set[str] = {m.value for m in HardwareAccelerationMode}
+        val: str = str(raw or "").strip().lower()
+        return val if val in valid else HardwareAccelerationMode.AUTO
+
+    @staticmethod
+    def _clamp_hw_accel_threshold(raw: Any) -> int:
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            value = 250
+        return max(50, min(5000, value))
+
+    @staticmethod
     def _normalize_screenshot_mode(raw: Any) -> str:
         valid: set[str] = {m.value for m in ScreenshotSaveMode}
         val: str = str(raw or "").strip()
@@ -245,6 +283,20 @@ class SettingsManager(QObject):
             for item in raw
             if isinstance(item, str) and item.strip()
         })
+
+    @staticmethod
+    def _normalize_keybinds(raw: object) -> dict[str, str]:
+        if not isinstance(raw, dict):
+            return {}
+        out: dict[str, str] = {}
+        for k, v in raw.items():
+            if not isinstance(k, str) or not isinstance(v, str):
+                continue
+            key: str = k.strip()
+            if not key:
+                continue
+            out[key] = v.strip()
+        return out
 
     def is_pack_disabled(self, pack_id: str) -> bool:
         """Returns True if `pack_id` is marked disabled in settings."""
@@ -311,6 +363,7 @@ class SettingsManager(QObject):
         enable_file_logging: Optional[bool] = None,
         max_log_files: Optional[int] = None,
         show_fps: Optional[bool] = None,
+        show_fps_verbose: Optional[bool] = None,
         enable_window_screenshots: Optional[bool] = None,
         screenshot_save_mode: Optional[str] = None,
         mod_catalog_sort_by: Optional[str] = None,
@@ -328,6 +381,8 @@ class SettingsManager(QObject):
         max_structures: Optional[int] = None,
         max_items: Optional[int] = None,
         preload_menus_on_startup: Optional[bool] = None,
+        hardware_acceleration_mode: Optional[str] = None,
+        hardware_accel_threshold: Optional[int] = None,
         enable_startup_animation: Optional[bool] = None,
         enable_shutdown_animation: Optional[bool] = None,
         enable_ui_animations: Optional[bool] = None,
@@ -339,6 +394,8 @@ class SettingsManager(QObject):
         audio_ui_volume: Optional[float] = None,
         audio_music_volume: Optional[float] = None,
         audio_max_voices: Optional[int] = None,
+        tutorial_completed: Optional[bool] = None,
+        keybinds: Optional[dict[str, str]] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
     ) -> None:
@@ -428,6 +485,12 @@ class SettingsManager(QObject):
                 changed = True
         if show_fps is not None and self.settings.show_fps != show_fps:
             self.settings.show_fps = show_fps
+            changed = True
+        if (
+            show_fps_verbose is not None
+            and self.settings.show_fps_verbose != show_fps_verbose
+        ):
+            self.settings.show_fps_verbose = show_fps_verbose
             changed = True
         if (
             enable_window_screenshots is not None
@@ -520,6 +583,16 @@ class SettingsManager(QObject):
         ):
             self.settings.preload_menus_on_startup = preload_menus_on_startup
             changed = True
+        if hardware_acceleration_mode is not None:
+            norm_hw: str = self._normalize_hw_accel_mode(hardware_acceleration_mode)
+            if self.settings.hardware_acceleration_mode != norm_hw:
+                self.settings.hardware_acceleration_mode = norm_hw
+                changed = True
+        if hardware_accel_threshold is not None:
+            clamped_hw: int = self._clamp_hw_accel_threshold(hardware_accel_threshold)
+            if self.settings.hardware_accel_threshold != clamped_hw:
+                self.settings.hardware_accel_threshold = clamped_hw
+                changed = True
         if (
             enable_startup_animation is not None and
             self.settings.enable_startup_animation != enable_startup_animation
@@ -574,6 +647,17 @@ class SettingsManager(QObject):
             clamped_voices: int = self._clamp_audio_voices(audio_max_voices)
             if self.settings.audio_max_voices != clamped_voices:
                 self.settings.audio_max_voices = clamped_voices
+                changed = True
+        if (
+            tutorial_completed is not None and
+            self.settings.tutorial_completed != tutorial_completed
+        ):
+            self.settings.tutorial_completed = tutorial_completed
+            changed = True
+        if keybinds is not None:
+            norm_binds: dict[str, str] = self._normalize_keybinds(keybinds)
+            if self.settings.keybinds != norm_binds:
+                self.settings.keybinds = norm_binds
                 changed = True
         if disabled_mods is not None:
             norm_mods = self._normalize_id_list(disabled_mods)

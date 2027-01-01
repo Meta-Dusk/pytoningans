@@ -241,14 +241,14 @@ class AvatarLabel(QLabel):
             else Qt.CursorShape.ArrowCursor
         )
 
-    def mouseReleaseEvent(self, ev: QMouseEvent) -> None:
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         if (
             self._clickable and
-            ev.button() == Qt.MouseButton.LeftButton and
-            self.rect().contains(ev.position().toPoint())
+            event.button() == Qt.MouseButton.LeftButton and
+            self.rect().contains(event.position().toPoint())
         ):
             self.clicked.emit()
-        super().mouseReleaseEvent(ev)
+        super().mouseReleaseEvent(event)
 
     def _apply_border_style(self) -> None:
         radius: int = self._size // 2

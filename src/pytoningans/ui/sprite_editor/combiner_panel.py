@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.audio import AudioManager, SystemSound
 from ...core.mod_manager.sprite_ops import (
     MAX_CELL_PADDING_PX,
     CellAlignment,
@@ -31,8 +32,9 @@ from ...core.mod_manager.sprite_ops import (
     CombineSourceSheet,
     combine_sprite_sheets,
 )
+from ...utils import run_async_task
 from ..settings_dialog.helpers import create_separator
-from ..theme import UiIcon, apply_button_icon
+from ..theme import PillGroupWidget, PillTone, UiIcon, apply_button_icon
 
 type CurrentSheetProvider = Callable[[], Optional[tuple[QImage, int, int, str]]]
 
@@ -60,6 +62,7 @@ class SheetCombinerPanel(QWidget):
         self._current_sheet_provider = current_sheet_provider
         self._entries: list[_SourceEntry] = []
         self._syncing: bool = False
+        self._combining: bool = False
         self._setup_ui()
         self._update_summary()
 
@@ -217,6 +220,9 @@ class SheetCombinerPanel(QWidget):
         self.summary_label.setWordWrap(True)
         layout.addWidget(self.summary_label)
 
+        self.summary_pills = PillGroupWidget(self, h_spacing=5, v_spacing=3)
+        layout.addWidget(self.summary_pills)
+
         self.combine_btn = QPushButton("Combine into Workspace")
         self.combine_btn.setObjectName("SuccessBtn")
         self.combine_btn.setMinimumHeight(34)
@@ -263,6 +269,7 @@ class SheetCombinerPanel(QWidget):
         self._append_entry(
             _SourceEntry(label=label, image=img.copy(), columns=cols, rows=rows)
         )
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_add_files(self) -> None:
         files, _ = QFileDialog.getOpenFileNames(
@@ -273,6 +280,7 @@ class SheetCombinerPanel(QWidget):
         )
         if not files:
             return
+        added_any: bool = False
         for raw_path in files:
             path = Path(raw_path)
             img = QImage(str(path))
@@ -287,6 +295,9 @@ class SheetCombinerPanel(QWidget):
                     source_path=path,
                 )
             )
+            added_any = True
+        if added_any:
+            AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_selection_changed(self, row: int) -> None:
         self._syncing = True
@@ -333,12 +344,16 @@ class SheetCombinerPanel(QWidget):
         self.source_list.takeItem(row)
         self._sync_controls_enabled()
         self._update_summary()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_clear_all(self) -> None:
+        if not self._entries:
+            return
         self._entries.clear()
         self.source_list.clear()
         self._sync_controls_enabled()
         self._update_summary()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_output_setting_changed(self) -> None:
         self._sync_controls_enabled()
@@ -361,7 +376,11 @@ class SheetCombinerPanel(QWidget):
 
     def _update_summary(self) -> None:
         if not self._entries:
-            self.summary_label.setText("Add one or more sheets to preview output dimensions.")
+            self.summary_pills.clear()
+            self.summary_label.setText(
+                "Add one or more sheets to preview output dimensions."
+            )
+            self.summary_label.show()
             return
         pad: int = self.padding_spin.value()
         max_cw: int = max(max(1, e.image.width() // e.columns) for e in self._entries)
@@ -381,18 +400,20 @@ class SheetCombinerPanel(QWidget):
             out_cols = max(1, min(self.pack_cols_spin.value(), total))
             out_rows = math.ceil(total / out_cols)
 
-        self.summary_label.setText(
-            f"Output: {out_cols * cell_w} x {out_rows * cell_h} px  |  "
-            f"Grid: {out_cols} x {out_rows}  |  Tile: {cell_w} x {cell_h} px"
-        )
+        self.summary_label.hide()
+        self.summary_pills.set_pills([
+            (f"Output: {out_cols * cell_w} x {out_rows * cell_h} px", PillTone.INFO),
+            (f"Grid: {out_cols} x {out_rows}", PillTone.NEUTRAL),
+            (f"Tile: {cell_w} x {cell_h} px", PillTone.MUTED),
+        ])
 
     def _on_combine_clicked(self) -> None:
-        if not self._entries:
+        if not self._entries or self._combining:
             return
         sources: tuple[CombineSourceSheet, ...] = tuple(
             CombineSourceSheet(
                 label=e.label,
-                image=e.image,
+                image=e.image.copy(),
                 columns=e.columns,
                 rows=e.rows,
                 source_path=e.source_path,
@@ -408,8 +429,31 @@ class SheetCombinerPanel(QWidget):
             cell_width=self.cell_w_spin.value(),
             cell_height=self.cell_h_spin.value(),
         )
-        result: CombineSheetResult = combine_sprite_sheets(spec)
-        if not result.success:
-            QMessageBox.warning(self, "Combine Failed", result.error)
-            return
-        self.combine_applied.emit(result)
+        self._combining = True
+        orig_text: str = self.combine_btn.text()
+        self.combine_btn.setEnabled(False)
+        self.combine_btn.setText("Combining...")
+
+        def _on_success(result: CombineSheetResult) -> None:
+            if not result.success:
+                QMessageBox.warning(self, "Combine Failed", result.error)
+                return
+            self.combine_applied.emit(result)
+
+        def _on_error(exc: Exception) -> None:
+            QMessageBox.warning(
+                self, "Combine Failed", f"Failed to combine sprite sheets: {exc}"
+            )
+
+        def _on_finished() -> None:
+            self._combining = False
+            self.combine_btn.setText(orig_text)
+            self._sync_controls_enabled()
+
+        run_async_task(
+            lambda: combine_sprite_sheets(spec),
+            on_success=_on_success,
+            on_error=_on_error,
+            on_finished=_on_finished,
+            guard=self,
+        )

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import dataclasses, json
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from PySide6.QtWidgets import QAbstractButton, QApplication
 from shiboken6 import isValid
@@ -151,21 +151,53 @@ def resolve_theme(
     return ResolvedTheme(palette=DARK_PALETTE, qss=build_theme(DARK_PALETTE))
 
 
-def _refresh_live_widgets(app: QApplication) -> None:
+def _refresh_live_widgets(
+    app: QApplication,
+    *,
+    on_progress: Optional[Callable[[str], None]] = None,
+    chunk_size: int = 36,
+) -> None:
     """Re-tints themed buttons and invokes `refresh_theme()` on open widgets."""
+    targets: list[tuple[QWidget, bool, Optional[Callable[[], object]]]] = []
     for widget in list(app.allWidgets()):
         if not isValid(widget):
             continue
-        if isinstance(widget, QAbstractButton) and widget.property("_themed_icon_spec"):
+        has_icon_spec: bool = (
+            isinstance(widget, QAbstractButton)
+            and bool(widget.property("_themed_icon_spec"))
+        )
+        refresh_attr: object = getattr(widget, "refresh_theme", None)
+        refresh_fn: Optional[Callable[[], object]] = (
+            refresh_attr if callable(refresh_attr) else None
+        )
+        if has_icon_spec or refresh_fn is not None:
+            targets.append((widget, has_icon_spec, refresh_fn))
+
+    total: int = len(targets)
+    if total == 0:
+        return
+    step: int = max(1, int(chunk_size))
+    for idx, (widget, has_icon_spec, refresh_fn) in enumerate(targets, start=1):
+        if not isValid(widget):
+            continue
+        if has_icon_spec and isinstance(widget, QAbstractButton):
             refresh_button_icon(widget)
-        refresh_fn = getattr(widget, "refresh_theme", None)
-        if callable(refresh_fn):
+        if refresh_fn is not None:
             refresh_fn()
+        if on_progress is not None and (idx % step == 0 or idx == total):
+            on_progress(f"Refreshing widgets ({idx}/{total})...")
 
 
-def apply_theme(name: str = "dark", themes_dir: Optional[Path] = None) -> str:
+def apply_theme(
+    name: str = "dark",
+    themes_dir: Optional[Path] = None,
+    *,
+    on_progress: Optional[Callable[[str], None]] = None,
+) -> str:
     """Applies a built-in or JSON theme to the active QApplication and icon registry."""
     global _active_theme_name, _active_palette
+    if on_progress is not None:
+        on_progress("Building theme styles...")
     resolved = resolve_theme(name, themes_dir=themes_dir)
     _active_theme_name = name
     _active_palette = resolved.palette
@@ -174,6 +206,31 @@ def apply_theme(name: str = "dark", themes_dir: Optional[Path] = None) -> str:
 
     app: Optional[QCoreApplication] = QApplication.instance()
     if isinstance(app, QApplication):
+        if on_progress is not None:
+            on_progress("Applying stylesheet...")
         app.setStyleSheet(resolved.qss)
-        _refresh_live_widgets(app)
+        _refresh_live_widgets(app, on_progress=on_progress)
     return resolved.qss
+
+
+def apply_theme_with_loading(
+    name: str = "dark",
+    *,
+    themes_dir: Optional[Path] = None,
+    anchor: Optional[QWidget] = None,
+) -> str:
+    """Applies a theme while showing the reusable ring-spinner loading overlay."""
+    from ..loading_screen import run_with_ring_loading
+
+    label_name: str = name.strip().capitalize() or "Dark"
+    status: str = f"Switching to {label_name} Theme..."
+    return run_with_ring_loading(
+        status,
+        lambda overlay: apply_theme(
+            name,
+            themes_dir=themes_dir,
+            on_progress=lambda msg: overlay.set_status(status, msg),
+        ),
+        detail="Preparing theme...",
+        anchor=anchor,
+    )

@@ -178,7 +178,7 @@ class PreviewLabel(QLabel):
             self.pan_offset = QPoint(0, 0)
         self.update()
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.fillRect(self.rect(), self.palette().base().color())
         painter.setPen(self.palette().shadow().color())

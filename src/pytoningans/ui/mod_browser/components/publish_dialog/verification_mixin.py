@@ -8,6 +8,7 @@ from shiboken6 import isValid
 
 from pytoningans.core.constants import VerificationStatus
 from pytoningans.core.mod_manager import SecurityRiskLevel, scan_mod_or_pack
+from pytoningans.utils import run_async_task
 
 from ....theme import repolish
 from ...async_workers import track_worker
@@ -41,64 +42,121 @@ class PublishVerificationMixin(PublishModDialogBase):
     def _apply_security_scan(self, target_dir: Optional[Path]) -> None:
         if not target_dir or not target_dir.exists():
             return
-        report: SecurityReport = scan_mod_or_pack(target_dir)
-        if report.risk_level == SecurityRiskLevel.DANGEROUS:
-            self.security_frame.setObjectName("SecurityDangerous")
-            self.security_status_label.setText(
-                "Prohibited: Dangerous operations detected (network or process execution). "
-                "Cannot publish."
-            )
-            self.publish_btn.setEnabled(False)
-        elif report.risk_level == SecurityRiskLevel.MEDIUM:
-            self.security_frame.setObjectName("SecurityWarning")
-            self.security_status_label.setText(
-                "Warning: File write operations detected. Proceed with caution."
-            )
-            self.publish_btn.setEnabled(True)
-        else:
-            self.security_frame.setObjectName("SecurityClean")
-            self.security_status_label.setText(
-                "Security Verified: Clean AST scan. Approved for community publication."
-            )
-            self.publish_btn.setEnabled(True)
+        self._security_scan_gen += 1
+        gen: int = self._security_scan_gen
 
+        self.security_frame.setObjectName("SecurityWarning")
+        self.security_status_label.setText(
+            "Scanning mod scripts for security issues..."
+        )
+        self.publish_btn.setEnabled(False)
         repolish(self.security_frame)
         repolish(self.security_status_label)
 
+        resolved_dir: Path = target_dir
+
+        def _on_success(report: SecurityReport) -> None:
+            if gen != self._security_scan_gen:
+                return
+            if report.risk_level == SecurityRiskLevel.DANGEROUS:
+                self.security_frame.setObjectName("SecurityDangerous")
+                self.security_status_label.setText(
+                    "Prohibited: Dangerous operations detected "
+                    "(network or process execution). Cannot publish."
+                )
+                self.publish_btn.setEnabled(False)
+            elif report.risk_level == SecurityRiskLevel.MEDIUM:
+                self.security_frame.setObjectName("SecurityWarning")
+                self.security_status_label.setText(
+                    "Warning: File write operations detected. Proceed with caution."
+                )
+                self.publish_btn.setEnabled(not self._is_publishing)
+            else:
+                self.security_frame.setObjectName("SecurityClean")
+                self.security_status_label.setText(
+                    "Security Verified: Clean AST scan. Approved for community publication."
+                )
+                self.publish_btn.setEnabled(not self._is_publishing)
+
+            repolish(self.security_frame)
+            repolish(self.security_status_label)
+
+        def _on_error(exc: Exception) -> None:
+            if gen != self._security_scan_gen:
+                return
+            self.security_frame.setObjectName("SecurityWarning")
+            self.security_status_label.setText(
+                f"Security scan failed: {exc}"
+            )
+            self.publish_btn.setEnabled(False)
+            repolish(self.security_frame)
+            repolish(self.security_status_label)
+
+        run_async_task(
+            lambda: scan_mod_or_pack(resolved_dir),
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
+        )
+
     def _update_verification_status(self, item: CommunityModItem) -> None:
         """Updates the verification status banner for an existing catalog item."""
-        verifier_name: str = "admin"
-        if item.verified_by:
-            resolved: Optional[str] = AuthManager.get().get_user_name_by_uuid(
-                item.verified_by
+        self._verifier_lookup_gen += 1
+        gen: int = self._verifier_lookup_gen
+        fallback_name: str = (
+            f"User {item.verified_by[:8]}" if item.verified_by else "admin"
+        )
+        verified_at: str = item.verified_at or "unknown date"
+
+        def _render_banner(verifier_name: str) -> None:
+            match item.verification_status:
+                case VerificationStatus.APPROVED:
+                    self.verification_frame.setObjectName("SecurityClean")
+                    self.verification_status_label.setText(
+                        "Verification Status: Approved"
+                    )
+                    self.verification_info_label.setText(
+                        f"Approved by {verifier_name} on {verified_at}."
+                    )
+                case VerificationStatus.REJECTED:
+                    self.verification_frame.setObjectName("SecurityDangerous")
+                    self.verification_status_label.setText(
+                        "Verification Status: Rejected"
+                    )
+                    self.verification_info_label.setText(
+                        f"Rejected by {verifier_name} on {verified_at}."
+                    )
+                case VerificationStatus.PENDING:
+                    self.verification_frame.setObjectName("SecurityWarning")
+                    self.verification_status_label.setText(
+                        "Verification Status: Pending"
+                    )
+                    self.verification_info_label.setText(
+                        "Awaiting admin review before public visibility."
+                    )
+
+            repolish(self.verification_frame)
+            repolish(self.verification_status_label)
+            repolish(self.verification_info_label)
+
+        _render_banner(fallback_name)
+
+        if item.verified_by and item.verification_status in (
+            VerificationStatus.APPROVED,
+            VerificationStatus.REJECTED,
+        ):
+            verifier_id: str = item.verified_by
+
+            def _on_name_resolved(resolved: Optional[str]) -> None:
+                if gen != self._verifier_lookup_gen or not resolved:
+                    return
+                _render_banner(resolved)
+
+            run_async_task(
+                lambda: AuthManager.get().get_user_name_by_uuid(verifier_id),
+                on_success=_on_name_resolved,
+                guard=self,
             )
-            verifier_name = resolved if resolved else f"User {item.verified_by[:8]}"
-
-        match item.verification_status:
-            case VerificationStatus.APPROVED:
-                self.verification_frame.setObjectName("SecurityClean")
-                self.verification_status_label.setText("Verification Status: Approved")
-                self.verification_info_label.setText(
-                    f"Approved by {verifier_name} on "
-                    f"{item.verified_at or 'unknown date'}."
-                )
-            case VerificationStatus.REJECTED:
-                self.verification_frame.setObjectName("SecurityDangerous")
-                self.verification_status_label.setText("Verification Status: Rejected")
-                self.verification_info_label.setText(
-                    f"Rejected by {verifier_name} on "
-                    f"{item.verified_at or 'unknown date'}."
-                )
-            case VerificationStatus.PENDING:
-                self.verification_frame.setObjectName("SecurityWarning")
-                self.verification_status_label.setText("Verification Status: Pending")
-                self.verification_info_label.setText(
-                    "Awaiting admin review before public visibility."
-                )
-
-        repolish(self.verification_frame)
-        repolish(self.verification_status_label)
-        repolish(self.verification_info_label)
 
     def _on_repo_url_edited(self, _text: str) -> None:
         self._verified_repo = None

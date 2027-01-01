@@ -24,8 +24,11 @@ from PySide6.QtWidgets import (
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...core.settings import SettingsManager
+from ..hints import set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
+from ..theme import UiIcon, apply_button_icon
 from ..title_bar import CustomTitleBar
+from ..tutorial import TourId, TutorialManager, create_titlebar_tour_button
 from ...utils import get_discord_icon
 from .helpers import wrap_tab_in_scroll
 from .tabs import (
@@ -35,6 +38,7 @@ from .tabs import (
     DeveloperTab,
     DiscordTab,
     GraphicsTab,
+    KeybindsTab,
     ProfileTab,
     UpdatesTab,
 )
@@ -51,9 +55,10 @@ class SettingsTab(IntEnum):
     Combat = 1
     Graphics = 2
     Audio = 3
-    DeveloperAndDebugging = 4
-    Discord = 5
-    Updates = 6
+    Keybinds = 4
+    DeveloperAndDebugging = 5
+    Discord = 6
+    Updates = 7
 
 
 class SettingsDialog(QDialog):
@@ -110,6 +115,10 @@ class SettingsDialog(QDialog):
         self.title_bar = CustomTitleBar(
             self, "Application Settings", can_minimize=False, can_maximize=True
         )
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.SETTINGS)
+        )
+        set_window_help_topic(self, "builtin:physics_limits")
         main_layout.addWidget(self.title_bar)
 
         content = QWidget()
@@ -123,6 +132,7 @@ class SettingsDialog(QDialog):
         self.combat_tab = CombatTab(self)
         self.graphics_tab = GraphicsTab(self)
         self.audio_tab = AudioTab(self)
+        self.keybinds_tab = KeybindsTab(self)
         self.developer_tab = DeveloperTab(self)
         self.developer_tab.open_console_requested.connect(
             self.open_console_requested.emit
@@ -138,6 +148,7 @@ class SettingsDialog(QDialog):
             self.combat_tab,
             self.graphics_tab,
             self.audio_tab,
+            self.keybinds_tab,
             self.developer_tab,
             self.discord_tab,
             self.updates_tab,
@@ -147,6 +158,7 @@ class SettingsDialog(QDialog):
         self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat")
         self.tabs.addTab(wrap_tab_in_scroll(self.graphics_tab), "Graphics")
         self.tabs.addTab(wrap_tab_in_scroll(self.audio_tab), "Audio")
+        self.tabs.addTab(wrap_tab_in_scroll(self.keybinds_tab), "Keybinds")
         self.tabs.addTab(wrap_tab_in_scroll(self.developer_tab), "Developer")
         self.tabs.addTab(wrap_tab_in_scroll(self.discord_tab), get_discord_icon(), "Discord")
         self.tabs.addTab(wrap_tab_in_scroll(self.updates_tab), "Updates")
@@ -162,10 +174,18 @@ class SettingsDialog(QDialog):
         self.reset_btn.setToolTip("Restore all settings back to original defaults")
         self.reset_btn.clicked.connect(self._on_reset_defaults)
 
+        self.tutorials_btn = QPushButton("Interactive Tours")
+        self.tutorials_btn.setToolTip(
+            "Launch guided interactive tours for PyToNingans windows"
+        )
+        apply_button_icon(self.tutorials_btn, UiIcon.COMPASS, size=13)
+        self.tutorials_btn.clicked.connect(self._show_tours_menu)
+
         self.close_btn = QPushButton("Close")
         self.close_btn.clicked.connect(self.close)
 
         btn_layout.addWidget(self.reset_btn)
+        btn_layout.addWidget(self.tutorials_btn)
         btn_layout.addStretch()
         btn_layout.addWidget(self.close_btn)
         content_layout.addLayout(btn_layout)
@@ -182,35 +202,20 @@ class SettingsDialog(QDialog):
 
     def _apply_initial_size(self) -> None:
         """
-        Sizes the dialog once on open so compact tabs render fully without
-        scrolling while taller tabs (like Developer) scroll cleanly inside
+        Sizes the dialog once on open to match the Profile tab's natural
+        dimensions so taller tabs (Graphics, Developer) scroll cleanly inside
         their QScrollArea. Switching tabs never resizes the dialog.
         """
-        compact_tabs: tuple[BaseSettingsTab, ...] = (
-            self.profile_tab,
-            self.combat_tab,
-            self.graphics_tab,
-            self.discord_tab,
-            self.updates_tab,
-        )
-        max_compact_h: int = 0
-        for tab in compact_tabs:
-            hint: QSize = tab.sizeHint()
-            max_compact_h = max(max_compact_h, hint.height())
-
-        max_tab_w: int = max(
-            (tab.minimumSizeHint().width() for tab in self._tab_widgets),
-            default=0,
-        )
+        profile_hint: QSize = self.profile_tab.sizeHint()
         tab_bar_w: int = self.tabs.tabBar().sizeHint().width()
-        target_w: int = max(780, tab_bar_w + 56, max_tab_w + 90)
-        target_h: int = max(620, max_compact_h + 170)
+        target_w: int = max(760, tab_bar_w + 56, profile_hint.width() + 72)
+        target_h: int = max(560, profile_hint.height() + 150)
 
         screen: Optional[QScreen] = QGuiApplication.primaryScreen()
         if screen is not None:
             avail_geom: QRect = screen.availableGeometry()
             target_w = min(target_w, int(avail_geom.width() * 0.85))
-            target_h = min(target_h, int(avail_geom.height() * 0.85))
+            target_h = min(target_h, int(avail_geom.height() * 0.82))
 
         self.setMinimumSize(min(target_w, 680), 440)
         self.resize(target_w, target_h)
@@ -234,9 +239,16 @@ class SettingsDialog(QDialog):
         self._load_current_values()
         self.audio_tab.refresh_audio_cache_label()
 
+    def _cleanup_tabs(self) -> None:
+        if self._cleaned_up: return
+        self._cleaned_up = True
+        for tab in self._tab_widgets:
+            tab.cleanup()
+
     def force_close(self) -> None:
         """Performs permanent shutdown and signal cleanup."""
         self._force_close = True
+        self._cleanup_tabs()
         self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -245,10 +257,7 @@ class SettingsDialog(QDialog):
             self.hide()
             event.ignore()
             return
-        if not self._cleaned_up:
-            self._cleaned_up = True
-            for tab in self._tab_widgets:
-                tab.cleanup()
+        self._cleanup_tabs()
         super().closeEvent(event)
 
     def resizeEvent(self, event: QResizeEvent) -> None:
@@ -279,6 +288,16 @@ class SettingsDialog(QDialog):
 
         self.settings_manager.update_settings(**merged)
         DiscordRPCManager.get().sync_with_settings()
+
+    def _show_tours_menu(self) -> None:
+        menu = TutorialManager.get().build_tours_menu(
+            self.tutorials_btn,
+            current_tour_id=TourId.SETTINGS,
+            current_window=self,
+        )
+        menu.exec(
+            self.tutorials_btn.mapToGlobal(self.tutorials_btn.rect().topLeft())
+        )
 
     def _on_reset_defaults(self) -> None:
         self._is_loading = True

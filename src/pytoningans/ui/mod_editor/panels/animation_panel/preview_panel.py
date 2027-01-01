@@ -121,13 +121,22 @@ class AnimationPreviewPanel(QWidget):
         layout.addLayout(preview_ctrls)
         layout.addLayout(manual_ctrls)
 
+    def is_expanded(self) -> bool:
+        """Returns True when the sprite viewer height is in expanded mode."""
+        return self.preview_label.height() >= 360
+
+    def set_preview_height(self, height: int) -> None:
+        """Clamps and applies the sprite viewer height and syncs the toggle label."""
+        clamped: int = max(120, min(750, int(height)))
+        self.preview_label.setFixedHeight(clamped)
+        self._on_height_changed(clamped)
+
+    def set_expanded(self, expanded: bool, *, expanded_height: int = 420) -> None:
+        """Switches the sprite viewer between compact (220px) and expanded height."""
+        self.set_preview_height(expanded_height if expanded else 220)
+
     def _toggle_expand(self) -> None:
-        if self.preview_label.height() >= 360:
-            self.preview_label.setFixedHeight(220)
-            self.expand_btn.setText("[+] Expand")
-        else:
-            self.preview_label.setFixedHeight(420)
-            self.expand_btn.setText("[-] Compact")
+        self.set_expanded(not self.is_expanded())
 
     def _on_height_changed(self, height: int) -> None:
         if height >= 360:

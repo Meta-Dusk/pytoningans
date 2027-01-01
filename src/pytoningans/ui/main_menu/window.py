@@ -1,9 +1,10 @@
 from __future__ import annotations
 
-from typing import Optional, TYPE_CHECKING
+import weakref
+from typing import Any, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -15,13 +16,16 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.keybinds import KeybindAction, KeybindManager
 from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult
 from ...utils import get_main_icon
+from ..hints import HintManager, set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
 from ..notifications import NotificationIndicatorWidget
 from ..theme import UiIcon, apply_button_icon, get_themed_pixmap
 from ..title_bar import CustomTitleBar
+from ..tutorial import TourId, TutorialManager, create_titlebar_tour_button
 from ..ui_sounds import mark_silent_click
 from .controls_mixin import _MainMenuControlsMixin
 from .dialogs_mixin import PreloadProgressCallback, _MainMenuDialogsMixin
@@ -68,6 +72,10 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         self.help_dialog: Optional[HelpDialog] = None
         self._latest_update_result: Optional[UpdateCheckResult] = None
         self._update_check_worker: Optional[UpdateCheckWorker] = None
+        self._preload_queue: list[tuple[str, Any]] = []
+        self._preload_timer: Optional[QTimer] = None
+        self._preload_cancelled: bool = False
+        self._preload_started: bool = False
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -90,6 +98,9 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         self.notification_indicator = NotificationIndicatorWidget(self.title_bar)
         self.notification_indicator.clicked.connect(self.open_notifications)
         self.title_bar.add_action_widget(self.notification_indicator)
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.CONTROL_PANEL)
+        )
         main_layout.addWidget(self.title_bar)
 
         content_widget = QWidget(self)
@@ -231,16 +242,62 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         if self.isVisible():
             self.stats_timer.start(500)
         self._mute_settings_conn: Optional[QMetaObject.Connection] = (
-            SettingsManager.get().settings_changed.connect(self._sync_mute_button)
+            SettingsManager.get().settings_changed.connect(self._on_main_settings_changed)
         )
         self._sync_mute_button()
         self._refresh_live_summary()
-        self._help_shortcut = QShortcut(
-            QKeySequence("F1"),
-            self,
-            self.open_help,
-            context=Qt.ShortcutContext.WindowShortcut,
-        )
+        set_window_help_topic(self, "builtin:quickstart")
+        self._pause_shortcut = QShortcut(self)
+        self._pause_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._pause_shortcut.activated.connect(self._on_strip_toggle_pause)
+        self._mute_shortcut = QShortcut(self)
+        self._mute_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._mute_shortcut.activated.connect(self._on_strip_toggle_mute)
+        self._settings_shortcut = QShortcut(self)
+        self._settings_shortcut.setContext(Qt.ShortcutContext.WindowShortcut)
+        self._settings_shortcut.activated.connect(lambda: self.open_settings())
+        self._sync_keybind_shortcuts()
+        self._register_global_helpers()
+
+    def _sync_keybind_shortcuts(self) -> None:
+        km: KeybindManager = KeybindManager.get()
+        self._pause_shortcut.setKey(km.get_qkeysequence(KeybindAction.TOGGLE_PAUSE))
+        self._mute_shortcut.setKey(km.get_qkeysequence(KeybindAction.TOGGLE_MUTE))
+        self._settings_shortcut.setKey(km.get_qkeysequence(KeybindAction.OPEN_SETTINGS))
+
+    def _register_global_helpers(self) -> None:
+        menu_ref: weakref.ref[MainMenu] = weakref.ref(self)
+
+        def _open_help(topic_id: Optional[str] = None) -> None:
+            menu = menu_ref()
+            if menu is not None:
+                menu.open_help(topic_id)
+
+        HintManager.get().set_help_opener(_open_help)
+
+        tm: TutorialManager = TutorialManager.get()
+        for tid in TourId:
+            def _make_opener(tour_id: TourId):
+                def _opener() -> Optional[QWidget]:
+                    menu = menu_ref()
+                    if menu is None:
+                        return None
+                    return menu._open_window_for_tour(tour_id)
+
+                return _opener
+
+            tm.register_window_opener(tid, _make_opener(tid))
+
+    def _on_main_settings_changed(self) -> None:
+        self._sync_mute_button()
+        self._sync_keybind_shortcuts()
+        if (
+            SettingsManager.get().settings.preload_menus_on_startup and
+            not self._preload_started and
+            not self._preload_cancelled and
+            self.isVisible()
+        ):
+            self.start_idle_menu_prewarming()
 
     def _adjust_size_if_needed(self) -> None:
         """Expands the window when dynamic banners (like Outdated warnings) appear."""
@@ -252,7 +309,12 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
             self.resize(target_w, target_h)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Escape and self.manager.spawning_system.is_active:
+        if self.manager.spawning_system.is_active and (
+            event.key() == Qt.Key.Key_Escape
+            or KeybindManager.get().matches_key_event(
+                KeybindAction.CANCEL_INTERACTIVE, event
+            )
+        ):
             self.manager.spawning_system.cancel_all()
             event.accept()
             return
@@ -276,6 +338,7 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         )
 
     def closeEvent(self, event: QCloseEvent) -> None:
+        self.cancel_idle_menu_prewarming()
         conn = self._mute_settings_conn
         if conn is not None:
             self._mute_settings_conn = None

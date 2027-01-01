@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, Any
+from typing import TYPE_CHECKING, Callable, Optional
 
 from PySide6.QtCore import Qt, QPoint
 from PySide6.QtGui import QGuiApplication
@@ -16,7 +16,7 @@ from .actions import populate_actions
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect, QRectF
-    from PySide6.QtGui import QPixmap, QScreen, QResizeEvent, QMouseEvent
+    from PySide6.QtGui import QCloseEvent, QPixmap, QScreen, QResizeEvent, QMouseEvent
     from pytoningans.core.entity.base_entity import BaseEntity
 
 
@@ -247,7 +247,7 @@ class EntityContextMenu(QDialog):
     # =========================================================================
     # Action Execution and Cleanup
     # =========================================================================
-    def execute_action(self, action_fn: Any) -> None:
+    def execute_action(self, action_fn: Optional[Callable[[], object]]) -> None:
         """Executes an action and dynamically updates the UI while keeping the window open."""
         try:
             if action_fn is not None:
@@ -260,7 +260,7 @@ class EntityContextMenu(QDialog):
             return
         self._refresh_actions()
 
-    def execute_and_close(self, action_fn: Any) -> None:
+    def execute_and_close(self, action_fn: Optional[Callable[[], object]]) -> None:
         """Executes action and closes window (used for entity despawn/destroy)."""
         try:
             if action_fn is not None:
@@ -280,7 +280,7 @@ class EntityContextMenu(QDialog):
         self._combos.clear()
         self.entity = None
 
-    def closeEvent(self, event: Any) -> None:
+    def closeEvent(self, event: QCloseEvent) -> None:
         if self.entity is not None:
             self.entity.set_highlighted(False)
             self.entity.resume_death_animations()

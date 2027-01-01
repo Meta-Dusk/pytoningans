@@ -5,9 +5,12 @@ import html, re
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
+from ..theme.rich_text import render_rich_token_html
+
 if TYPE_CHECKING:
     from ..theme.tokens import ThemePalette
 
+_RICH_REF_RE = re.compile(r"\{(key|kbd|menu|ui|tag):([^{}]+)\}")
 _IMAGE_RE = re.compile(r"!\[([^\]]*)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _LINK_RE = re.compile(r"\[([^\]]+)\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
 _CODE_SPAN_RE = re.compile(r"`([^`]+)`")
@@ -73,9 +76,13 @@ def _render_inline(
             f"<a href='{href}' style='color:{p.accent}; text-decoration:underline;'>{label}</a>"
         )
 
+    def _replace_rich_ref(match: re.Match[str]) -> str:
+        return _stash(render_rich_token_html(match.group(1), match.group(2), p))
+
     working: str = _CODE_SPAN_RE.sub(_replace_code, text)
     working = _IMAGE_RE.sub(_replace_image, working)
     working = _LINK_RE.sub(_replace_link, working)
+    working = _RICH_REF_RE.sub(_replace_rich_ref, working)
     working = html.escape(working)
     working = _BOLD_RE.sub(
         lambda m: f"<b>{m.group(1) or m.group(2)}</b>", working

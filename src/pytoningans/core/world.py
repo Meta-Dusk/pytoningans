@@ -4,7 +4,7 @@ import ctypes, sys
 from ctypes import wintypes
 from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
-from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QRect
+from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QMetaObject, QObject, QRect
 from PySide6.QtGui import QColor, QBrush, QGuiApplication
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
@@ -13,12 +13,19 @@ from .constants import EntityState, RenderLayer
 from .entity.indicators import DamageNumberItem, FloatingTextItem
 from .entity.physics.helpers import get_body_hitboxes_local, get_compound_body_bounds
 from .settings import SettingsManager
+from .hardware_accel import (
+    BatchedFieldItem,
+    BatchedParticleField,
+    HardwareAccelStatus,
+    SpatialHashGrid,
+    evaluate_accel_status,
+)
 from .vision_worker import HTCLIENT, HTTRANSPARENT
 from .particle import ParticleManager
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRectF, QObject, QByteArray
-    from PySide6.QtGui import QScreen, QKeyEvent, QMouseEvent
+    from PySide6.QtGui import QScreen, QKeyEvent, QMouseEvent, QCloseEvent
     from PySide6.QtWidgets import QGraphicsItem, QGraphicsRectItem, QWidget
     from .entity_manager import EntityManager
     from .entity import BaseEntity, BaseStructure, BaseItem, Entity
@@ -106,7 +113,11 @@ class WorldView(QGraphicsView):
         return super().eventFilter(watched, event)
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        if event.key() == Qt.Key.Key_Escape:
+        from .keybinds import KeybindAction, KeybindManager
+
+        if event.key() == Qt.Key.Key_Escape or KeybindManager.get().matches_key_event(
+            KeybindAction.CANCEL_INTERACTIVE, event
+        ):
             for entity in self.overlay.active_entities:
                 if not entity.is_cursor_grabbed: continue
                 entity.release_cursor()
@@ -141,6 +152,12 @@ class WorldOverlay(QMainWindow):
         self._frame_aabbs: Optional[
             dict[BaseEntity, tuple[float, float, float, float]]
         ] = None
+        self._frame_spatial_centers: Optional[
+            SpatialHashGrid[tuple[BaseEntity, float, float]]
+        ] = None
+        self._frame_spatial_solids: Optional[
+            SpatialHashGrid[tuple[BaseEntity, QRect]]
+        ] = None
         
         flags: Qt.WindowType = (
             Qt.WindowType.FramelessWindowHint | 
@@ -163,7 +180,18 @@ class WorldOverlay(QMainWindow):
         self.capture_item.setZValue(RenderLayer.CAPTURE_BACKING)
         self.capture_item.setVisible(False)
         
-        self.particle_manager = ParticleManager(self.scene)
+        self.batched_field = BatchedParticleField()
+        self.particle_manager = ParticleManager(
+            self.scene, batched_field=self.batched_field
+        )
+        self._batched_field_item = BatchedFieldItem(self.batched_field)
+        self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
+        self._batched_field_item.setVisible(False)
+        self.scene.addItem(self._batched_field_item)
+        self._accel_status: HardwareAccelStatus = evaluate_accel_status(0)
+        self._accel_settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_batched_z)
+        )
         self.ui = manager.ui_manager
 
         self.view = WorldView(self.scene, self)
@@ -227,11 +255,27 @@ class WorldOverlay(QMainWindow):
             return avail.adjusted(0, 0, -2, 0)
         return avail.adjusted(0, 0, 0, -2)
 
+    def _sync_batched_z(self) -> None:
+        self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
+
+    def get_acceleration_status(self) -> HardwareAccelStatus:
+        """Returns the latest smart hardware-acceleration status for this world."""
+        return self._accel_status
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        conn: Optional[QMetaObject.Connection] = self._accel_settings_conn
+        if conn is not None:
+            self._accel_settings_conn = None
+            QObject.disconnect(conn)
+        self.particle_manager.cleanup()
+        super().closeEvent(event)
+
     def _apply_screen_geometry(self) -> None:
         old_height: int = self._last_scene_height
         overlay_geom: QRect = self._compute_overlay_geometry(self.target_screen)
         self.scene.setSceneRect(0, 0, overlay_geom.width(), overlay_geom.height())
         self.capture_item.setRect(0, 0, overlay_geom.width(), overlay_geom.height())
+        self._batched_field_item.set_bounds(overlay_geom.width(), overlay_geom.height())
         self.setGeometry(overlay_geom)
         self._last_scene_height = overlay_geom.height()
         if (
@@ -499,6 +543,14 @@ class WorldOverlay(QMainWindow):
         frame_solids: list[tuple[BaseEntity, QRect]] = []
         centers_qpt: dict[BaseEntity, QPointF] = {}
 
+        use_spatial: bool = self._accel_status.engaged
+        spatial_centers: Optional[SpatialHashGrid[tuple[BaseEntity, float, float]]] = (
+            SpatialHashGrid(cell_size=128.0) if use_spatial else None
+        )
+        spatial_solids: Optional[SpatialHashGrid[tuple[BaseEntity, QRect]]] = (
+            SpatialHashGrid(cell_size=128.0) if use_spatial else None
+        )
+
         for obj in all_objs:
             ox: float = obj.x()
             oy: float = obj.y()
@@ -510,29 +562,45 @@ class WorldOverlay(QMainWindow):
             frame_aabbs[obj] = obj._compute_union_aabb_world()
 
             mm: Optional[ModManager] = obj.mod_manager
+            is_solid: bool = bool(mm is not None and mm.solid_collision)
             if (
-                mm is not None and
-                mm.solid_collision and
+                spatial_centers is not None
+                and not is_solid
+                and not getattr(obj, "is_dead", False)
+            ):
+                spatial_centers.insert_point((obj, cx, cy), cx, cy)
+
+            if (
+                is_solid and
                 not obj.is_dragged and
                 not getattr(obj, "is_dead", False) and
                 not getattr(obj, "is_held", False)
             ):
                 for lhb in get_body_hitboxes_local(obj):
                     if lhb.width() <= 0 or lhb.height() <= 0: continue
-                    frame_solids.append((
-                        obj,
-                        QRect(
-                            int(round(ox + lhb.x())),
-                            int(round(oy + lhb.y())),
-                            lhb.width(),
-                            lhb.height(),
-                        ),
-                    ))
+                    world_rect = QRect(
+                        int(round(ox + lhb.x())),
+                        int(round(oy + lhb.y())),
+                        lhb.width(),
+                        lhb.height(),
+                    )
+                    entry: tuple[BaseEntity, QRect] = (obj, world_rect)
+                    frame_solids.append(entry)
+                    if spatial_solids is not None:
+                        spatial_solids.insert_rect(
+                            entry,
+                            float(world_rect.left()),
+                            float(world_rect.top()),
+                            float(world_rect.right()),
+                            float(world_rect.bottom()),
+                        )
 
         self._frame_all_objects = all_objs
         self._frame_centers = frame_centers
         self._frame_aabbs = frame_aabbs
         self._frame_solid_colliders = frame_solids
+        self._frame_spatial_centers = spatial_centers
+        self._frame_spatial_solids = spatial_solids
         return centers_qpt
 
     def update_systems(self, dt: int) -> None:
@@ -542,6 +610,9 @@ class WorldOverlay(QMainWindow):
         centers: Optional[dict[BaseEntity, QPointF]] = (
             self._build_frame_snapshot() if has_objs else None
         )
+        frame_aabbs_ref: Optional[
+            dict[BaseEntity, tuple[float, float, float, float]]
+        ] = None
         try:
             # Tick static/interactive structures first
             if self.active_structures:
@@ -557,11 +628,14 @@ class WorldOverlay(QMainWindow):
             if self.active_items:
                 for item in list(self.active_items):
                     item.update_systems(dt, centers)
+            frame_aabbs_ref = self._frame_aabbs
         finally:
             self._frame_all_objects = None
             self._frame_solid_colliders = None
             self._frame_centers = None
             self._frame_aabbs = None
+            self._frame_spatial_centers = None
+            self._frame_spatial_solids = None
 
         # Tick particles, emitters, and projectile collisions
         if (
@@ -576,7 +650,31 @@ class WorldOverlay(QMainWindow):
                 bounds_h=scene_rect.height(),
                 window_tracker=self.entity_manager.window_tracker,
                 active_entities=cast(list["BaseEntity"], self.active_entities),
+                entity_aabbs=frame_aabbs_ref,
             )
+
+        # Step high-density batched particle field in one flat-array pass
+        if self.batched_field.count > 0:
+            scene_rect_bf: QRectF = self.scene.sceneRect()
+            surviving: int = self.batched_field.step(
+                dt / 1000.0,
+                scene_rect_bf.width(),
+                scene_rect_bf.height(),
+                obstacle_rects=self.active_window_rects,
+            )
+            self._batched_field_item.setVisible(surviving > 0)
+            self._batched_field_item.update()
+        elif self._batched_field_item.isVisible():
+            self._batched_field_item.setVisible(False)
+
+        total_load: int = (
+            len(self.active_entities)
+            + len(self.active_structures)
+            + len(self.active_items)
+            + len(self.particle_manager.active_particles)
+            + self.batched_field.count
+        )
+        self._accel_status = evaluate_accel_status(total_load)
 
         # Tick floating text and combat numbers in a single O(N) pass
         if self.active_floating_texts:

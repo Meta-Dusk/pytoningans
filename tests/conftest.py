@@ -75,6 +75,9 @@ def isolated_settings(
     try:
         yield fresh
     finally:
+        from pytoningans.utils import wait_for_active_workers
+
+        wait_for_active_workers(timeout_ms=2000)
         SettingsManager._instance = old_instance
 
 

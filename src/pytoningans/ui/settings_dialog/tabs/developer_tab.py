@@ -1,10 +1,11 @@
 """Developer and Debugging tab for SettingsDialog."""
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import QMetaObject, QObject, QTimer, QUrl, Signal
+from PySide6.QtCore import QObject, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices
 from shiboken6 import isValid
 from PySide6.QtWidgets import (
@@ -23,6 +24,8 @@ from ....core.logging import LogManager
 from ....core.mod_manager import get_local_api_version, sync_mods_api
 from ....core.settings import ScreenshotSaveMode, SettingsManager
 from ...mod_browser.client import ModBrowserClient
+from ...hints import HintSpec, create_hint_widget
+from ...theme import PillGroupWidget, PillTone
 from ....utils import (
     clear_app_caches,
     formatted_size,
@@ -34,12 +37,24 @@ from ....utils import (
     get_screenshots_directory,
     get_settings_path,
     open_folder_in_vscode,
+    run_async_task,
 )
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
 
 if TYPE_CHECKING:
+    from PySide6.QtCore import QMetaObject
+    from ....core.logging import LogsStorageStats
     from ....core.settings import AppSettings
+    from ....utils.cache import CacheStorageStats
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class _DevStorageSnapshot:
+    log_stats: LogsStorageStats
+    cache_stats: CacheStorageStats
+    local_api_status: str
+    app_ver: str
 
 
 class DeveloperTab(BaseSettingsTab):
@@ -50,6 +65,7 @@ class DeveloperTab(BaseSettingsTab):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._alive: bool = True
+        self._storage_scan_gen: int = 0
         self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
         self._settings_conn: Optional[QMetaObject.Connection] = (
@@ -64,18 +80,26 @@ class DeveloperTab(BaseSettingsTab):
 
     def cleanup(self) -> None:
         self._alive = False
-        conn = self._settings_conn
+        conn: Optional[QMetaObject.Connection] = self._settings_conn
         if conn is not None:
             self._settings_conn = None
             QObject.disconnect(conn)
 
     def _on_external_settings_changed(self) -> None:
-        if not self._alive or not isValid(self) or not isValid(self.show_fps_cb):
+        if (
+            not self._alive
+            or not isValid(self)
+            or not isValid(self.show_fps_cb)
+            or not isValid(self.show_fps_verbose_cb)
+        ):
             return
         cfg = SettingsManager.get().settings
         self._is_loading = True
         if self.show_fps_cb.isChecked() != cfg.show_fps:
             self.show_fps_cb.setChecked(cfg.show_fps)
+        if self.show_fps_verbose_cb.isChecked() != cfg.show_fps_verbose:
+            self.show_fps_verbose_cb.setChecked(cfg.show_fps_verbose)
+        self.show_fps_verbose_cb.setEnabled(cfg.show_fps)
         self._is_loading = False
 
     def _setup_ui(self) -> None:
@@ -103,10 +127,43 @@ class DeveloperTab(BaseSettingsTab):
         self.show_fps_cb = QCheckBox("Show FPS / System Stats Overlay")
         self.show_fps_cb.setToolTip(
             "Displays a draggable FPS counter overlay on the desktop.\n"
-            "Shows live frame-rate and active entity count."
+            "Right-click the overlay to toggle Verbose Mode or hide it."
         )
+        self.show_fps_cb.toggled.connect(self._on_show_fps_toggled)
         self.show_fps_cb.toggled.connect(self._notify_values_changed)
-        dev_layout.addWidget(self.show_fps_cb)
+        dev_layout.addWidget(
+            create_hint_widget(
+                self.show_fps_cb,
+                HintSpec(
+                    title="System Stats Overlay",
+                    summary=(
+                        "Shows a compact draggable FPS overlay on your desktop, "
+                        "or expands into Verbose Mode with TPS, entity counts, "
+                        "particles, and Smart Acceleration status."
+                    ),
+                    tips=(
+                        "Right-click the overlay at any time to toggle Verbose Mode or hide it.",
+                    ),
+                    category="Diagnostics",
+                    help_topic="builtin:controls",
+                ),
+            )
+        )
+
+        verbose_row = QHBoxLayout()
+        verbose_row.setContentsMargins(22, 0, 0, 0)
+        self.show_fps_verbose_cb = QCheckBox(
+            "Verbose System Stats (TPS, per-type counts, particles, accel)"
+        )
+        self.show_fps_verbose_cb.setToolTip(
+            "Expands the floating stats overlay to show simulation TPS, living/dead "
+            "entities, structures, items, particles, batched particles, emitters, "
+            "and live Smart Acceleration status."
+        )
+        self.show_fps_verbose_cb.setEnabled(False)
+        self.show_fps_verbose_cb.toggled.connect(self._notify_values_changed)
+        verbose_row.addWidget(self.show_fps_verbose_cb)
+        dev_layout.addLayout(verbose_row)
 
         self.file_logging_cb = QCheckBox("Save Console Logs to File")
         self.file_logging_cb.setToolTip(
@@ -131,10 +188,11 @@ class DeveloperTab(BaseSettingsTab):
         log_limit_row.addStretch()
         dev_layout.addLayout(log_limit_row)
 
-        self.logs_storage_lbl = QLabel("Logs: 0 files (0 B)")
-        self.logs_storage_lbl.setObjectName("HelperText")
-        self.logs_storage_lbl.setWordWrap(True)
-        dev_layout.addWidget(self.logs_storage_lbl)
+        self.logs_storage_pills = PillGroupWidget(
+            self, h_spacing=5, v_spacing=3, hide_when_empty=False
+        )
+        self.logs_storage_pills.set_pills([("Logs: 0 files (0 B)", PillTone.MUTED)])
+        dev_layout.addWidget(self.logs_storage_pills)
 
         log_clear_row = QHBoxLayout()
         log_clear_row.setSpacing(8)
@@ -153,10 +211,11 @@ class DeveloperTab(BaseSettingsTab):
         log_clear_row.addWidget(self.clear_crash_logs_btn)
         dev_layout.addLayout(log_clear_row)
 
-        self.cache_storage_lbl = QLabel("Cache: 0 files (0 B)")
-        self.cache_storage_lbl.setObjectName("HelperText")
-        self.cache_storage_lbl.setWordWrap(True)
-        dev_layout.addWidget(self.cache_storage_lbl)
+        self.cache_storage_pills = PillGroupWidget(
+            self, h_spacing=5, v_spacing=3, hide_when_empty=False
+        )
+        self.cache_storage_pills.set_pills([("Cache: 0 files (0 B)", PillTone.MUTED)])
+        dev_layout.addWidget(self.cache_storage_pills)
 
         cache_clear_row = QHBoxLayout()
         cache_clear_row.setSpacing(8)
@@ -304,6 +363,8 @@ class DeveloperTab(BaseSettingsTab):
         self.debug_mode_cb.setChecked(settings.enable_debug_mode)
         self.dev_actions_box.setEnabled(settings.enable_debug_mode)
         self.show_fps_cb.setChecked(settings.show_fps)
+        self.show_fps_verbose_cb.setChecked(settings.show_fps_verbose)
+        self.show_fps_verbose_cb.setEnabled(settings.show_fps)
         self.file_logging_cb.setChecked(settings.enable_file_logging)
         self.max_log_files_spin.setValue(settings.max_log_files)
         self.window_screenshots_cb.setChecked(settings.enable_window_screenshots)
@@ -316,14 +377,44 @@ class DeveloperTab(BaseSettingsTab):
         QTimer.singleShot(0, self._deferred_refresh)
 
     def refresh_storage_labels(self) -> None:
-        """Immediately refreshes log, app cache, and local API labels."""
+        """Asynchronously refreshes log, app cache, and local API storage labels."""
         if not self._alive or not isValid(self):
             return
-        self._refresh_logs_storage_label()
-        self._refresh_cache_storage_label()
-        self._refresh_api_version_label()
+        self._storage_scan_gen += 1
+        gen: int = self._storage_scan_gen
+        avatar_path: str = SettingsManager.get().settings.creator_avatar_path
+
+        def _collect() -> _DevStorageSnapshot:
+            log_stats = LogManager.get().get_logs_storage_stats()
+            cache_stats = get_cache_storage_stats(preserve_avatar_path=avatar_path)
+            api_dir: Path = get_mods_directory() / "api"
+            app_ver: str = get_app_version()
+            if not api_dir.exists():
+                local_status = "Not installed"
+            else:
+                local_ver: Optional[str] = get_local_api_version(api_dir)
+                local_status = f"v{local_ver}" if local_ver else "Unversioned"
+            return _DevStorageSnapshot(
+                log_stats=log_stats,
+                cache_stats=cache_stats,
+                local_api_status=local_status,
+                app_ver=app_ver,
+            )
+
+        def _on_success(snap: _DevStorageSnapshot) -> None:
+            if gen != self._storage_scan_gen or not self._alive or not isValid(self):
+                return
+            self._apply_logs_storage_stats(snap.log_stats)
+            self._apply_cache_storage_stats(snap.cache_stats)
+            self.api_version_lbl.setText(
+                f"Local API: {snap.local_api_status} (App: v{snap.app_ver})"
+            )
+
+        run_async_task(_collect, on_success=_on_success, guard=self)
 
     def _deferred_refresh(self) -> None:
+        if not self._alive or not isValid(self):
+            return
         self.refresh_storage_labels()
 
     def collect_values(self) -> dict[str, Any]:
@@ -332,12 +423,16 @@ class DeveloperTab(BaseSettingsTab):
             "enable_file_logging": self.file_logging_cb.isChecked(),
             "max_log_files": self.max_log_files_spin.value(),
             "show_fps": self.show_fps_cb.isChecked(),
+            "show_fps_verbose": self.show_fps_verbose_cb.isChecked(),
             "enable_window_screenshots": self.window_screenshots_cb.isChecked(),
             "screenshot_save_mode": str(
                 self.screenshot_mode_combo.currentData()
                 or ScreenshotSaveMode.SAVE_FILE.value
             ),
         }
+
+    def _on_show_fps_toggled(self, checked: bool) -> None:
+        self.show_fps_verbose_cb.setEnabled(checked)
 
     def _on_window_screenshots_toggled(self, checked: bool) -> None:
         self.screenshot_mode_combo.setEnabled(checked)
@@ -351,16 +446,21 @@ class DeveloperTab(BaseSettingsTab):
         self._notify_values_changed()
         self._refresh_logs_storage_label()
 
-    def _refresh_logs_storage_label(self) -> None:
-        stats = LogManager.get().get_logs_storage_stats()
+    def _apply_logs_storage_stats(self, stats: LogsStorageStats) -> None:
         sess_size: str = formatted_size(stats.session_bytes)
         crash_size: str = formatted_size(stats.crash_bytes)
-        self.logs_storage_lbl.setText(
-            f"Logs: {stats.session_count} session ({sess_size}) "
-            f"| {stats.crash_count} crash ({crash_size})"
-        )
+        self.logs_storage_pills.set_pills([
+            (f"Logs: {stats.session_count} session ({sess_size})", PillTone.NEUTRAL),
+            (
+                f"Crash: {stats.crash_count} ({crash_size})",
+                PillTone.WARNING if stats.crash_count > 0 else PillTone.MUTED,
+            ),
+        ])
         self.clear_session_logs_btn.setEnabled(stats.session_count > 0)
         self.clear_crash_logs_btn.setEnabled(stats.crash_count > 0)
+
+    def _refresh_logs_storage_label(self) -> None:
+        self._apply_logs_storage_stats(LogManager.get().get_logs_storage_stats())
 
     def _on_clear_session_logs(self) -> None:
         reply: QMessageBox.StandardButton = QMessageBox.question(
@@ -373,12 +473,27 @@ class DeveloperTab(BaseSettingsTab):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        removed: int = LogManager.get().clear_session_logs()
-        self._refresh_logs_storage_label()
-        QMessageBox.information(
-            self,
-            "Session Logs Cleared",
-            f"Deleted {removed} session log {'file' if removed == 1 else 'files'}.",
+        self.clear_session_logs_btn.setEnabled(False)
+
+        def _on_success(removed: int) -> None:
+            self.refresh_storage_labels()
+            QMessageBox.information(
+                self,
+                "Session Logs Cleared",
+                f"Deleted {removed} session log {'file' if removed == 1 else 'files'}.",
+            )
+
+        def _on_error(exc: Exception) -> None:
+            self.clear_session_logs_btn.setEnabled(True)
+            QMessageBox.warning(
+                self, "Session Logs", f"Failed to clear session logs: {exc}"
+            )
+
+        run_async_task(
+            LogManager.get().clear_session_logs,
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
         )
 
     def _on_clear_crash_logs(self) -> None:
@@ -392,24 +507,44 @@ class DeveloperTab(BaseSettingsTab):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        removed: int = LogManager.get().clear_crash_logs()
-        self._refresh_logs_storage_label()
-        QMessageBox.information(
-            self,
-            "Crash Logs Cleared",
-            f"Deleted {removed} crash log {'file' if removed == 1 else 'files'}.",
+        self.clear_crash_logs_btn.setEnabled(False)
+
+        def _on_success(removed: int) -> None:
+            self.refresh_storage_labels()
+            QMessageBox.information(
+                self,
+                "Crash Logs Cleared",
+                f"Deleted {removed} crash log {'file' if removed == 1 else 'files'}.",
+            )
+
+        def _on_error(exc: Exception) -> None:
+            self.clear_crash_logs_btn.setEnabled(True)
+            QMessageBox.warning(
+                self, "Crash Logs", f"Failed to clear crash logs: {exc}"
+            )
+
+        run_async_task(
+            LogManager.get().clear_crash_logs,
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
         )
 
-    def _refresh_cache_storage_label(self) -> None:
-        stats = get_cache_storage_stats()
+    def _apply_cache_storage_stats(self, stats: CacheStorageStats) -> None:
         file_word: str = "file" if stats.total_count == 1 else "files"
-        self.cache_storage_lbl.setText(
-            f"Cache: {stats.total_count} {file_word} ({formatted_size(stats.total_bytes)}) "
-            f"— Media: {formatted_size(stats.media_bytes)} "
-            f"| Updates: {formatted_size(stats.updates_bytes)} "
-            f"| Catalog: {formatted_size(stats.metadata_bytes)}"
-        )
+        self.cache_storage_pills.set_pills([
+            (
+                f"Cache: {stats.total_count} {file_word} ({formatted_size(stats.total_bytes)})",
+                PillTone.NEUTRAL,
+            ),
+            (f"Media: {formatted_size(stats.media_bytes)}", PillTone.MUTED),
+            (f"Updates: {formatted_size(stats.updates_bytes)}", PillTone.MUTED),
+            (f"Catalog: {formatted_size(stats.metadata_bytes)}", PillTone.MUTED),
+        ])
         self.clear_all_cache_btn.setEnabled(stats.total_count > 0)
+
+    def _refresh_cache_storage_label(self) -> None:
+        self._apply_cache_storage_stats(get_cache_storage_stats())
 
     def _on_clear_app_cache(self) -> None:
         reply: QMessageBox.StandardButton = QMessageBox.question(
@@ -423,13 +558,31 @@ class DeveloperTab(BaseSettingsTab):
         )
         if reply != QMessageBox.StandardButton.Yes:
             return
-        removed, freed = clear_app_caches()
-        self._refresh_cache_storage_label()
-        file_word: str = "file" if removed == 1 else "files"
-        QMessageBox.information(
-            self,
-            "App Cache Cleared",
-            f"Deleted {removed} cached {file_word} ({formatted_size(freed)} freed).",
+        self.clear_all_cache_btn.setEnabled(False)
+
+        def _on_success(res: tuple[int, int]) -> None:
+            removed, freed = res
+            self.refresh_storage_labels()
+            file_word: str = "file" if removed == 1 else "files"
+            QMessageBox.information(
+                self,
+                "App Cache Cleared",
+                f"Deleted {removed} cached {file_word} ({formatted_size(freed)} freed).",
+            )
+
+        def _on_error(exc: Exception) -> None:
+            self.clear_all_cache_btn.setEnabled(True)
+            QMessageBox.warning(
+                self, "App Cache", f"Failed to clear app cache: {exc}"
+            )
+
+        avatar_path: str = SettingsManager.get().settings.creator_avatar_path
+
+        run_async_task(
+            lambda: clear_app_caches(preserve_avatar_path=avatar_path),
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
         )
 
     def _on_debug_mode_toggled(self, checked: bool) -> None:

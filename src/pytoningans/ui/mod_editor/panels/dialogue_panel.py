@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QMetaObject, QObject, Qt
 from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
@@ -19,6 +19,9 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
+from ....core.audio import AudioManager, SystemSound
+from ....core.keybinds import KeybindAction, KeybindManager
+from ....core.settings import SettingsManager
 from ...theme import UiIcon, apply_button_icon
 from ..components import CollapsibleSection, create_info_widget
 from ..dialogs import DialogueLineDialog, TriggerDialog
@@ -67,8 +70,20 @@ class DialoguePanel(BasePanel):
         sec_layout.addWidget(
             create_info_widget(
                 self.plain_header_lbl,
-                "Dialogues randomly spoken while wandering.\n"
-                "Tip: Select text and press Ctrl+G to wrap kaomoji or phrases in <g>...</g>.",
+                "Dialogues randomly spoken while wandering.",
+                title="Plain Dialogue",
+                tips=(
+                    "Select a kaomoji or phrase and press {key:dialogue.group_tag} to wrap it in {tag:<g>...</g>} so it never splits mid-line.",
+                    "Press {key:dialogue.strip_tags} to strip grouping tags or {key:dialogue.submit} to save quickly.",
+                ),
+                shortcuts=(
+                    "{key:dialogue.group_tag}",
+                    "{key:dialogue.strip_tags}",
+                    "{key:dialogue.submit}",
+                    "{key:dialogue.delete}",
+                ),
+                category="Dialogue",
+                help_topic="builtin:mod_editor",
             )
         )
 
@@ -93,6 +108,15 @@ class DialoguePanel(BasePanel):
             create_info_widget(
                 self.death_header_lbl,
                 "Dialogues spoken when the entity dies or takes fatal damage.",
+                title="Death Dialogue",
+                tips=("Supports {tag:<g>...</g>} grouping tags just like Plain Dialogue.",),
+                shortcuts=(
+                    "{key:dialogue.group_tag}",
+                    "{key:dialogue.submit}",
+                    "{key:dialogue.delete}",
+                ),
+                category="Dialogue",
+                help_topic="builtin:mod_editor",
             )
         )
 
@@ -117,6 +141,14 @@ class DialoguePanel(BasePanel):
             create_info_widget(
                 self.trigger_header_lbl,
                 "Dialogues triggered locally by matching active window titles.",
+                title="Window Triggers",
+                tips=(
+                    "Matching runs strictly offline on your PC and window titles are never uploaded.",
+                    "Use the offline preset dropdown inside the dialog for common apps.",
+                ),
+                shortcuts=("{key:dialogue.submit}", "{key:dialogue.delete}"),
+                category="Dialogue",
+                help_topic="builtin:mod_editor",
             )
         )
 
@@ -175,8 +207,8 @@ class DialoguePanel(BasePanel):
             lambda _item: self._on_edit_plain_dialogue()
         )
         self.plain_filter_input.textChanged.connect(self._apply_plain_filter)
-        QShortcut(
-            QKeySequence.StandardKey.Delete,
+        self._plain_del_sc = QShortcut(
+            QKeySequence(),
             self.plain_dialogue_list,
             self._on_remove_plain_dialogue,
             context=Qt.ShortcutContext.WidgetShortcut,
@@ -190,8 +222,8 @@ class DialoguePanel(BasePanel):
             lambda _item: self._on_edit_death_dialogue()
         )
         self.death_filter_input.textChanged.connect(self._apply_death_filter)
-        QShortcut(
-            QKeySequence.StandardKey.Delete,
+        self._death_del_sc = QShortcut(
+            QKeySequence(),
             self.death_dialogue_list,
             self._on_remove_death_dialogue,
             context=Qt.ShortcutContext.WidgetShortcut,
@@ -205,12 +237,31 @@ class DialoguePanel(BasePanel):
             lambda _row, _col: self._on_edit_window_trigger()
         )
         self.trigger_filter_input.textChanged.connect(self._apply_trigger_filter)
-        QShortcut(
-            QKeySequence.StandardKey.Delete,
+        self._trigger_del_sc = QShortcut(
+            QKeySequence(),
             self.window_triggers_table,
             self._on_remove_window_trigger,
             context=Qt.ShortcutContext.WidgetShortcut,
         )
+        self._sync_delete_shortcuts()
+        self._keybind_settings_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_delete_shortcuts)
+        )
+        self.destroyed.connect(self._disconnect_keybind_settings)
+
+    def _sync_delete_shortcuts(self) -> None:
+        seq: QKeySequence = KeybindManager.get().get_qkeysequence(
+            KeybindAction.DIALOGUE_DELETE
+        )
+        self._plain_del_sc.setKey(seq)
+        self._death_del_sc.setKey(seq)
+        self._trigger_del_sc.setKey(seq)
+
+    def _disconnect_keybind_settings(self) -> None:
+        conn: Optional[QMetaObject.Connection] = self._keybind_settings_conn
+        if conn is not None:
+            self._keybind_settings_conn = None
+            QObject.disconnect(conn)
 
     def _refresh_counts(self) -> None:
         self.plain_header_lbl.setText(
@@ -311,6 +362,7 @@ class DialoguePanel(BasePanel):
         self._save_dialogue_state()
         self._apply_plain_filter(self.plain_filter_input.text())
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove_plain_dialogue(self) -> None:
         current_row: int = self.plain_dialogue_list.currentRow()
@@ -318,6 +370,7 @@ class DialoguePanel(BasePanel):
         self.plain_dialogue_list.takeItem(current_row)
         self._save_dialogue_state()
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_edit_plain_dialogue(self) -> None:
         current_item: Optional[QListWidgetItem] = self.plain_dialogue_list.currentItem()
@@ -332,6 +385,7 @@ class DialoguePanel(BasePanel):
         current_item.setText(text)
         self._save_dialogue_state()
         self._apply_plain_filter(self.plain_filter_input.text())
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _save_dialogue_state(self) -> None:
         if self._is_updating_ui:
@@ -351,6 +405,7 @@ class DialoguePanel(BasePanel):
         self._save_death_dialogue_state()
         self._apply_death_filter(self.death_filter_input.text())
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove_death_dialogue(self) -> None:
         current_row: int = self.death_dialogue_list.currentRow()
@@ -358,6 +413,7 @@ class DialoguePanel(BasePanel):
         self.death_dialogue_list.takeItem(current_row)
         self._save_death_dialogue_state()
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _on_edit_death_dialogue(self) -> None:
         current_item: Optional[QListWidgetItem] = self.death_dialogue_list.currentItem()
@@ -372,6 +428,7 @@ class DialoguePanel(BasePanel):
         current_item.setText(text)
         self._save_death_dialogue_state()
         self._apply_death_filter(self.death_filter_input.text())
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _save_death_dialogue_state(self) -> None:
         if self._is_updating_ui:
@@ -394,6 +451,7 @@ class DialoguePanel(BasePanel):
         self._save_trigger_state()
         self._apply_trigger_filter(self.trigger_filter_input.text())
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_remove_window_trigger(self) -> None:
         current_row: int = self.window_triggers_table.currentRow()
@@ -401,6 +459,7 @@ class DialoguePanel(BasePanel):
         self.window_triggers_table.removeRow(current_row)
         self._save_trigger_state()
         self._refresh_counts()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
 
     def _save_trigger_state(self) -> None:
         if self._is_updating_ui:
@@ -468,3 +527,4 @@ class DialoguePanel(BasePanel):
 
         self._save_trigger_state()
         self._apply_trigger_filter(self.trigger_filter_input.text())
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)

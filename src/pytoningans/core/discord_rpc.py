@@ -22,11 +22,14 @@ if TYPE_CHECKING:
 
 DEFAULT_DISCORD_CLIENT_ID: str = "1579151064412725278"
 
+type _JsonDict = dict[str, Any]
+type _QueueItem = tuple[str, Optional[str | _JsonDict]]
+
 _OP_HANDSHAKE = 0
 _OP_FRAME = 1
 _OP_CLOSE = 2
 
-
+# TODO: Refactor DiscordIPCClient to be more modular or have mixins instead
 class _DiscordIPCClient:
     """Minimal pure-stdlib Discord local IPC transport."""
 
@@ -218,7 +221,7 @@ class DiscordRPCManager(QObject):
     def __init__(self) -> None:
         super().__init__()
         self._ipc = _DiscordIPCClient()
-        self._queue: queue.Queue[tuple[str, Any]] = queue.Queue()
+        self._queue: queue.Queue[_QueueItem] = queue.Queue()
         self._lock = threading.Lock()
         self._start_timestamp: int = int(time.time())
         self._status_key: str = "disabled"
@@ -697,7 +700,7 @@ class DiscordRPCManager(QObject):
             if cmd == "update":
                 if self._on_update(arg): continue
     
-    def _on_connect(self, arg: Any) -> bool:
+    def _on_connect(self, arg: object) -> bool:
         """Returns True if loop must be skipped."""
         with self._lock:
             should_connect: bool = self._desired_enabled
@@ -730,10 +733,10 @@ class DiscordRPCManager(QObject):
             self._set_status("failed", f"Not connected: {exc}")
         return True
     
-    def _on_update(self, arg: Any) -> bool:
+    def _on_update(self, arg: Optional[str | _JsonDict]) -> bool:
         """Returns True if loop must be skipped."""
-        latest_activity = arg
-        deferred: list[tuple[str, Any]] = []
+        latest_activity: Optional[str | _JsonDict] = arg
+        deferred: list[_QueueItem] = []
         while True:
             try:
                 next_cmd, next_arg = self._queue.get_nowait()
@@ -752,6 +755,8 @@ class DiscordRPCManager(QObject):
         if not self._ipc.is_connected:
             return True
 
+        if not isinstance(latest_activity, dict):
+            return True
         try:
             self._ipc.set_activity(latest_activity)
         except Exception as exc:

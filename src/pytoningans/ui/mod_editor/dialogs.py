@@ -22,6 +22,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.entity.speech_bubble import parse_dialogue_tokens
+from ...core.keybinds import KeybindAction, KeybindManager
 from ...utils import get_main_icon
 from ..theme import UiIcon, apply_button_icon, get_active_palette
 from ..title_bar import CustomTitleBar
@@ -46,25 +47,19 @@ class DialogueTextEdit(QPlainTextEdit):
     submit_requested = Signal()
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
-        mods: Qt.KeyboardModifier = event.modifiers()
-        key: int = event.key()
-        has_ctrl: bool = bool(mods & Qt.KeyboardModifier.ControlModifier)
-        has_shift: bool = bool(mods & Qt.KeyboardModifier.ShiftModifier)
-        has_alt: bool = bool(mods & Qt.KeyboardModifier.AltModifier)
-
-        if has_ctrl and not has_alt:
-            if key == Qt.Key.Key_G and not has_shift:
-                self.wrap_or_unwrap_group_tag()
-                event.accept()
-                return
-            if key == Qt.Key.Key_G and has_shift:
-                self.strip_group_tags_action()
-                event.accept()
-                return
-            if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-                self.submit_requested.emit()
-                event.accept()
-                return
+        km: KeybindManager = KeybindManager.get()
+        if km.matches_key_event(KeybindAction.DIALOGUE_GROUP_TAG, event):
+            self.wrap_or_unwrap_group_tag()
+            event.accept()
+            return
+        if km.matches_key_event(KeybindAction.DIALOGUE_STRIP_TAGS, event):
+            self.strip_group_tags_action()
+            event.accept()
+            return
+        if km.matches_key_event(KeybindAction.DIALOGUE_SUBMIT, event):
+            self.submit_requested.emit()
+            event.accept()
+            return
 
         super().keyPressEvent(event)
 
@@ -264,8 +259,15 @@ class DialogueLineDialog(QDialog):
         layout.setContentsMargins(16, 14, 16, 14)
         layout.setSpacing(10)
 
+        group_key: str = KeybindManager.get().get_display_text(
+            KeybindAction.DIALOGUE_GROUP_TAG
+        )
         self.editor = _DialogueEditorWidget(
-            placeholder="Type dialogue here. Select text and press Ctrl+G to group.",
+            placeholder=(
+                f"Type dialogue here. Select text and press {group_key} to group."
+                if group_key != "Unbound"
+                else "Type dialogue here. Use the Group button to wrap selections."
+            ),
             parent=body,
         )
         self.editor.set_text(initial_text)

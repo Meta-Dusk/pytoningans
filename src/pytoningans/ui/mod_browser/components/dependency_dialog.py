@@ -39,6 +39,7 @@ from ...theme import IconLabel, UiIcon, get_active_palette
 from ...title_bar import CustomTitleBar
 
 if TYPE_CHECKING:
+    from PySide6.QtGui import QResizeEvent
     from ...theme import ThemePalette
     from ..models import CommunityModItem
 
@@ -409,7 +410,7 @@ class DependencyInstallDialog(QDialog):
             self.height() - self.grip.height(),
         )
 
-    def resizeEvent(self, event) -> None:
+    def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self.grip.move(
             self.width() - self.grip.width(),

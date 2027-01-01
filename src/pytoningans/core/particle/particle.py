@@ -44,12 +44,13 @@ class Particle(QGraphicsPixmapItem):
                 pos.y - self._pix_h / 2.0,
             )
         else:
-            self.setPos(*pos)
+            self.setPos(pos.x, pos.y)
         self.setTransformOriginPoint(self._pix_w / 2.0, self._pix_h / 2.0)
-        
+
         self.velocity: Pos2D = velocity
         self.time_alive: float = 0.0
         self.is_dead: bool = False
+        self._last_opacity: float = 1.0
 
         # Mutable instance copies for runtime state
         self.tags: set[str] = set(self.config.tags)
@@ -70,6 +71,51 @@ class Particle(QGraphicsPixmapItem):
                 SettingsManager.get().settings.particles_in_front_of_ui else
                 RenderLayer.PARTICLE_BEHIND_UI
             )
+
+    def reset_for_pool(
+        self,
+        pixmap: QPixmap,
+        pos: Pos2D,
+        velocity: Pos2D,
+        config: Optional[ParticleConfig] = None,
+        particle_manager: Optional[ParticleManager] = None,
+    ) -> None:
+        """Reinitializes a pooled `Particle` instance for reuse without reallocation."""
+        cfg: ParticleConfig = config or ParticleConfig()
+        self.config = cfg
+        self.setPixmap(pixmap)
+        self._pix_w = pixmap.width()
+        self._pix_h = pixmap.height()
+        self.setTransformOriginPoint(self._pix_w / 2.0, self._pix_h / 2.0)
+        if cfg.center_on_spawn:
+            self.setPos(pos.x - self._pix_w / 2.0, pos.y - self._pix_h / 2.0)
+        else:
+            self.setPos(pos.x, pos.y)
+
+        self.velocity = velocity
+        self.time_alive = 0.0
+        self.is_dead = False
+        self._last_opacity = 1.0
+        self.setOpacity(1.0)
+        self.setScale(1.0)
+        self.setRotation(
+            random.uniform(*cfg.initial_rotation_range)
+            if cfg.initial_rotation_range != (0.0, 0.0)
+            else 0.0
+        )
+
+        self.tags.clear()
+        if cfg.tags:
+            self.tags.update(cfg.tags)
+        self.particle_manager = particle_manager
+        self.attached_emitters.clear()
+
+        if cfg.passthrough_mouse:
+            self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
+            self.setAcceptHoverEvents(False)
+        else:
+            self.setAcceptedMouseButtons(Qt.MouseButton.AllButtons)
+        self.setVisible(True)
 
     def position(self) -> Pos2D:
         """Returns the particle's current world position as a Pos2D."""
@@ -139,6 +185,9 @@ class Particle(QGraphicsPixmapItem):
         bounds_h: float,
         window_tracker: Optional[WindowTracker] = None,
         active_entities: Optional[list[BaseEntity]] = None,
+        entity_aabbs: Optional[
+            dict[BaseEntity, tuple[float, float, float, float]]
+        ] = None,
     ) -> None:
         if self.is_dead:
             return
@@ -164,9 +213,15 @@ class Particle(QGraphicsPixmapItem):
             self.destroy()
             return
 
-        # Visual Effects
+        # Visual Effects (quantized opacity skips redundant Qt scene updates)
         if cfg.fade_out:
-            self.setOpacity(max(0.0, 1.0 - progress))
+            new_opacity: float = max(0.0, 1.0 - progress)
+            if (
+                abs(new_opacity - self._last_opacity) >= 0.02
+                or (new_opacity <= 0.0 and self._last_opacity != 0.0)
+            ):
+                self._last_opacity = new_opacity
+                self.setOpacity(new_opacity)
 
         if cfg.scale_over_time != 1.0:
             current_scale = 1.0 + (cfg.scale_over_time - 1.0) * progress
@@ -207,9 +262,11 @@ class Particle(QGraphicsPixmapItem):
             return
 
         # Collisions
-        if self._handle_collisions(cfg, window_tracker, nx, ny, active_entities):
+        if self._handle_collisions(
+            cfg, window_tracker, nx, ny, active_entities, entity_aabbs
+        ):
             return
-    
+
     def _handle_collisions(
         self,
         cfg: ParticleConfig,
@@ -217,6 +274,9 @@ class Particle(QGraphicsPixmapItem):
         new_x: float,
         new_y: float,
         active_entities: Optional[list[BaseEntity]],
+        entity_aabbs: Optional[
+            dict[BaseEntity, tuple[float, float, float, float]]
+        ] = None,
     ) -> bool:
         """Returns True if self will be destroyed."""
         if cfg.collide_windows and window_tracker is not None:
@@ -239,10 +299,20 @@ class Particle(QGraphicsPixmapItem):
 
         if cfg.collide_entities and active_entities:
             hitbox: QRectF = self.sceneBoundingRect()
+            hx1: float = hitbox.left()
+            hy1: float = hitbox.top()
+            hx2: float = hitbox.right()
+            hy2: float = hitbox.bottom()
             for entity in active_entities:
                 if entity is self.parentItem():
                     continue
-                if not entity.sceneBoundingRect().intersects(hitbox):
+                if entity_aabbs is not None:
+                    aabb = entity_aabbs.get(entity)
+                    if aabb is not None:
+                        ex1, ey1, ex2, ey2 = aabb
+                        if ex1 > hx2 or ex2 < hx1 or ey1 > hy2 or ey2 < hy1:
+                            continue
+                elif not entity.sceneBoundingRect().intersects(hitbox):
                     continue
                 if not any(
                     hitbox_shape_intersects_rect(shape, hitbox)
@@ -290,7 +360,7 @@ class Particle(QGraphicsPixmapItem):
         if dist <= 1e-3:
             return
 
-        current_speed: float = math.hypot(*self.velocity)
+        current_speed: float = math.hypot(self.velocity.x, self.velocity.y)
         if current_speed <= 1e-4:
             return
 
@@ -308,10 +378,8 @@ class Particle(QGraphicsPixmapItem):
         max_turn: float = turn_rate * dt_sec
         turn: float = math.copysign(min(abs(angle_diff), max_turn), angle_diff)
         new_angle: float = cur_angle + turn
-        self.velocity = Pos2D(
-            math.cos(new_angle) * current_speed,
-            math.sin(new_angle) * current_speed
-        )
+        self.velocity.x = math.cos(new_angle) * current_speed
+        self.velocity.y = math.sin(new_angle) * current_speed
 
     def destroy(self) -> None:
         """

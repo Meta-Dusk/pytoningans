@@ -115,9 +115,9 @@ class FloatingTextItem(QGraphicsItem):
     def paint(
         self,
         painter: QPainter,
-        _: QStyleOptionGraphicsItem,
+        option: QStyleOptionGraphicsItem,
         /,
-        widget: Optional[QWidget] = None
+        widget: Optional[QWidget] = None,
     ) -> None:
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)

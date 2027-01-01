@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable, Optional, cast
 
+from PySide6.QtCore import QTimer
 from shiboken6 import isValid
 
 from ...core.logging import LogLevel, LogManager
@@ -10,12 +11,14 @@ from ...core.settings import SettingsManager
 from ...utils import request_application_quit
 from ..developer_console import DeveloperConsoleDialog
 from ..help_dialog import HelpDialog
+from ..hints import HintManager
 from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_browser import ModBrowserDialog
 from ..mod_manager_hub import ModManagerHub
 from ..mod_settings_dialog import ModSettingsDialog
 from ..notifications import NotificationsDialog
 from ..settings_dialog import SettingsDialog, SettingsTab
+from ..tutorial import TourId, TutorialManager, TutorialWelcomeDialog
 from ..updater import AppUpdateDialog
 
 if TYPE_CHECKING:
@@ -46,6 +49,10 @@ class _MainMenuDialogsMixin:
         help_dialog: Optional[HelpDialog]
         notification_indicator: NotificationIndicatorWidget
         _latest_update_result: Optional[UpdateCheckResult]
+        _preload_queue: list[_PreloadStep]
+        _preload_timer: Optional[QTimer]
+        _preload_cancelled: bool
+        _preload_started: bool
 
         def _hide_update_banner(self) -> None: ...
         def _on_update_version_skipped(self, skipped_ver: str) -> None: ...
@@ -56,11 +63,7 @@ class _MainMenuDialogsMixin:
         if self.hub_window is not None:
             self.hub_window.mark_dirty()
 
-    def preload_heavy_menus(
-        self,
-        on_progress: Optional[PreloadProgressCallback] = None,
-    ) -> None:
-        """Preloads heavy child dialogs hidden during startup for instant menu opens."""
+    def _build_preload_steps(self) -> tuple[_PreloadStep, ...]:
         parent = cast("QWidget", self)
         menu = cast("MainMenu", self)
 
@@ -101,10 +104,9 @@ class _MainMenuDialogsMixin:
                 self.manager.mod_manager, main_menu=menu, defer_initial_load=True
             )
             dlg.mods_updated.connect(self._on_external_mods_updated)
-            dlg._on_initial_load()
             self.browser_dialog = dlg
 
-        steps: tuple[_PreloadStep, ...] = (
+        return (
             ("Application Settings", _preload_settings),
             ("Mod Settings", _preload_mod_settings),
             ("Mod Manager Hub", _preload_hub),
@@ -112,6 +114,13 @@ class _MainMenuDialogsMixin:
             ("Mod Browser", _preload_browser),
             ("Mod Selector", self.spawn_panel.preload_picker),
         )
+
+    def preload_heavy_menus(
+        self,
+        on_progress: Optional[PreloadProgressCallback] = None,
+    ) -> None:
+        """Synchronously preloads heavy child dialogs hidden (legacy/tests)."""
+        steps: tuple[_PreloadStep, ...] = self._build_preload_steps()
         total: int = len(steps)
         for idx, (label, fn) in enumerate(steps, start=1):
             if on_progress is not None:
@@ -123,6 +132,51 @@ class _MainMenuDialogsMixin:
                     LogLevel.WARN,
                     f"[Preload] Failed to preload {label}: {e}",
                 )
+
+    def start_idle_menu_prewarming(self, *, step_interval_ms: int = 120) -> None:
+        """Preloads heavy dialogs one-by-one during idle ticks after launch."""
+        if (
+            self._preload_started or
+            self._preload_cancelled or
+            not SettingsManager.get().settings.preload_menus_on_startup
+        ):
+            return
+        self._preload_started = True
+        self._preload_queue = list(self._build_preload_steps())
+        if self._preload_timer is None:
+            timer = QTimer(cast("QWidget", self))
+            timer.setInterval(max(16, int(step_interval_ms)))
+            timer.timeout.connect(self._run_next_preload_step)
+            self._preload_timer = timer
+        self._preload_timer.start()
+
+    def _run_next_preload_step(self) -> None:
+        if (
+            self._preload_cancelled or
+            not isValid(cast("QWidget", self)) or
+            not SettingsManager.get().settings.preload_menus_on_startup or
+            not self._preload_queue
+        ):
+            if self._preload_timer is not None and isValid(self._preload_timer):
+                self._preload_timer.stop()
+            return
+        label, fn = self._preload_queue.pop(0)
+        try:
+            fn()
+        except Exception as e:
+            LogManager.get().log(
+                LogLevel.WARN,
+                f"[Preload] Failed to prewarm {label}: {e}",
+            )
+        if not self._preload_queue and self._preload_timer is not None:
+            self._preload_timer.stop()
+
+    def cancel_idle_menu_prewarming(self) -> None:
+        """Stops any pending post-startup menu prewarming timer."""
+        self._preload_cancelled = True
+        self._preload_queue.clear()
+        if self._preload_timer is not None and isValid(self._preload_timer):
+            self._preload_timer.stop()
 
     def _run_with_loading(
         self,
@@ -375,8 +429,68 @@ class _MainMenuDialogsMixin:
             self.help_dialog.raise_()
             self.help_dialog.activateWindow()
 
+    def maybe_show_first_launch_tutorial(self) -> None:
+        """Displays the welcome tour prompt once on first launch."""
+        self_widget = cast("QWidget", self)
+        if (
+            not isValid(self_widget) or
+            not self_widget.isVisible() or
+            SettingsManager.get().settings.tutorial_completed
+        ):
+            return
+        self.show_tutorial_welcome()
+
+    def show_tutorial_welcome(self) -> None:
+        """Shows the Welcome & Interactive Tour launcher dialog."""
+        parent = cast("QWidget", self)
+        dlg = TutorialWelcomeDialog(parent)
+        accepted: bool = dlg.exec() == dlg.DialogCode.Accepted
+        sm = SettingsManager.get()
+        if not sm.settings.tutorial_completed:
+            sm.update_settings(tutorial_completed=True)
+        if accepted and dlg.start_requested:
+            self.start_tutorial(dlg.selected_tour_id)
+
+    def start_tutorial(self, tour_id: TourId = TourId.CONTROL_PANEL) -> bool:
+        """Starts the requested interactive tour, opening its target window if needed."""
+        return TutorialManager.get().start_tour(tour_id)
+
+    def _open_window_for_tour(self, tour_id: TourId) -> Optional[QWidget]:
+        """Ensures the window corresponding to `tour_id` is open and returns it."""
+        menu_widget = cast("QWidget", self)
+        if tour_id == TourId.CONTROL_PANEL:
+            if not menu_widget.isVisible():
+                menu_widget.show()
+            return menu_widget
+        if tour_id == TourId.MOD_MANAGER_HUB:
+            self._open_hub()
+            return self.hub_window
+        if tour_id == TourId.MOD_EDITOR:
+            self._open_hub()
+            if self.hub_window is not None:
+                return self.hub_window.open_editor_for_tour()
+            return None
+        if tour_id == TourId.SPRITE_EDITOR:
+            self._open_hub()
+            if self.hub_window is not None:
+                return self.hub_window.open_sprite_editor_for_tour()
+            return None
+        if tour_id == TourId.MOD_BROWSER:
+            self.open_browser()
+            return self.browser_dialog
+        if tour_id == TourId.SETTINGS:
+            self.open_settings()
+            return self.settings_dialog
+        if tour_id == TourId.MOD_SETTINGS:
+            self.open_mod_settings()
+            return self.mod_settings_dialog
+        return None
+
     def shutdown_dialogs(self) -> None:
         """Permanently closes all cached dialogs and cleans up child resources."""
+        TutorialManager.get().stop()
+        HintManager.get().hide_popup()
+        self.cancel_idle_menu_prewarming()
         for child in (
             self.hub_window,
             self.browser_dialog,

@@ -4,7 +4,7 @@ from typing import Optional, TYPE_CHECKING
 import weakref
 
 from PySide6.QtWidgets import (
-    QWidget, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QStyle, QStyleOption, QToolTip
+    QWidget, QHBoxLayout, QLabel, QMenu, QMessageBox, QPushButton, QStyle, QStyleOption
 )
 from PySide6.QtCore import Qt, QPoint, QEvent, QMetaObject, QObject, QRect, QTimer
 from PySide6.QtGui import QColor, QDesktopServices, QPainter, QPen
@@ -19,6 +19,7 @@ from ..utils import (
     request_application_quit,
 )
 from .theme import UiIcon, apply_button_icon, get_active_palette, get_themed_icon
+from .tool_tip import CustomToolTipManager
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QAction, QMouseEvent, QPaintEvent
@@ -49,7 +50,7 @@ class _WindowBorderOverlay(QWidget):
             self.raise_()
             self.update()
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         color = QColor(get_active_palette().input_border)
         color.setAlpha(180)
         painter = QPainter(self)
@@ -184,7 +185,7 @@ class CustomTitleBar(QWidget):
         self._layout.insertWidget(self._action_insert_idx, widget)
         self._action_insert_idx += 1
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         """Forces the QSS engine to render backgrounds and borders on custom QWidgets."""
         opt = QStyleOption()
         opt.initFrom(self)
@@ -321,12 +322,12 @@ class CustomTitleBar(QWidget):
             )
             QTimer.singleShot(1400, self._restore_camera_icon)
         if isValid(self) and isValid(self.screenshot_btn):
-            QToolTip.showText(
+            CustomToolTipManager.get().show_tip(
+                self.screenshot_btn,
+                result.message,
                 self.screenshot_btn.mapToGlobal(
                     QPoint(0, self.screenshot_btn.height())
                 ),
-                result.message,
-                self.screenshot_btn,
             )
 
     def _restore_camera_icon(self) -> None:

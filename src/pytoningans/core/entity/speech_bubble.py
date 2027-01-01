@@ -267,8 +267,11 @@ class SpeechBubble(QGraphicsItem):
         return QRectF(-w / 2.0, -height, w, height)
 
     def paint(
-        self, painter: QPainter, _: QStyleOptionGraphicsItem, /,
-        widget: Optional[QWidget] = None
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        /,
+        widget: Optional[QWidget] = None,
     ) -> None:
         padding: int = 10
         text_w: float = (

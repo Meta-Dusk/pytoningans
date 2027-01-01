@@ -27,7 +27,7 @@ from ...core.mod_manager import (
     get_available_packs,
     get_detailed_mod_list,
 )
-from ...utils import AvatarLabel, track_worker
+from ...utils import AvatarLabel, run_fire_and_forget, track_worker
 from ..mod_browser.async_workers import CollectionPublishWorker, CollectionsSyncWorker
 from ..mod_browser.auth import AuthManager
 from ..mod_browser.components.creator_profile_dialog import (
@@ -684,8 +684,10 @@ class CommunityCollectionsTab(QWidget):
 
         if sync_state == "not_saved":
             col.downloads += 1
-            self.browser_client.cloud.increment_collection_downloads(
-                col.id, col.downloads
+            run_fire_and_forget(
+                lambda cid=col.id, dl=col.downloads: (
+                    self.browser_client.cloud.increment_collection_downloads(cid, dl)
+                )
             )
             self.browser_client._save_collections_cache()
         self._render_list(select_id=col.id)

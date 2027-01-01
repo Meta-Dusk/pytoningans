@@ -5,6 +5,7 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QHBoxLayout,
     QLabel,
     QPushButton,
@@ -13,7 +14,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ....core.settings import SettingsManager
+from ....core.hardware_accel import probe_hardware_capabilities
+from ....core.settings import HardwareAccelerationMode, SettingsManager
+from ...hints import HintSpec, create_section_header_with_hint
+from ...theme import PillGroupWidget, PillTone
 from ..benchmark_dialog import SystemBenchmarkDialog
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
@@ -89,9 +93,24 @@ class GraphicsTab(BaseSettingsTab):
         layout.addWidget(create_separator())
 
         # Performance and Spawn Limits
-        limits_header = QLabel("Performance and Spawn Limits:")
-        limits_header.setObjectName("SectionHeader")
-        layout.addWidget(limits_header)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Performance and Spawn Limits:",
+                HintSpec(
+                    title="Performance and Spawn Limits",
+                    summary=(
+                        "Set per-type hard caps to keep your desktop responsive. "
+                        "A value of 0 means unlimited."
+                    ),
+                    tips=(
+                        "Run the System Benchmark below for tailored spawn cap recommendations.",
+                        "Spawning stops with a warning banner once a cap is reached.",
+                    ),
+                    category="Performance",
+                    help_topic="builtin:physics_limits",
+                ),
+            )
+        )
 
         limits_note = QLabel(
             "Limit how many objects of each type can exist at once. Set to 0 for unlimited."
@@ -142,15 +161,102 @@ class GraphicsTab(BaseSettingsTab):
             lbl.setFixedWidth(max_lbl_w)
 
         self.preload_menus_cb = QCheckBox(
-            "Maximize Menu Performance (Preload heavy menus on startup)"
+            "Maximize Menu Performance (Preload heavy menus during startup)"
         )
         self.preload_menus_cb.setToolTip(
-            "Preloads Settings, Mod Settings, Mod Manager Hub, Mod Editor, Mod Browser, "
-            "and the Mod Selector during startup so menus open instantly. Uses slightly "
-            "more startup time and memory."
+            "Preloads Settings, Mod Settings, Mod Manager Hub, Mod Editor, "
+            "Mod Browser, and the Mod Selector on the startup loading screen "
+            "so menus open instantly later (adds a brief startup delay)."
         )
         self.preload_menus_cb.toggled.connect(self._on_control_changed)
         layout.addWidget(self.preload_menus_cb)
+
+        layout.addWidget(create_separator())
+
+        # Hardware Acceleration (High-Density Simulation Groundwork)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Hardware Acceleration (High-Density Simulation):",
+                HintSpec(
+                    title="Smart Hardware Acceleration",
+                    summary=(
+                        "Keeps light everyday loads on the CPU and automatically "
+                        "engages the batched high-density pipeline once active "
+                        "objects reach the threshold."
+                    ),
+                    tips=(
+                        "Ideal for particle-heavy or fluid simulation modpacks.",
+                        "Switch to 'Disabled' if troubleshooting visual artifacts.",
+                    ),
+                    category="Performance",
+                    help_topic="builtin:physics_limits",
+                ),
+            )
+        )
+
+        hw_note = QLabel(
+            "Everyday desktop entities run lightest on CPU. Smart Auto keeps normal "
+            "loads on CPU and switches to the batched high-density pipeline only when active entities/particles reach the threshold "
+            "(e.g. fluid or particle modpacks)."
+        )
+        hw_note.setObjectName("HelperText")
+        hw_note.setWordWrap(True)
+        layout.addWidget(hw_note)
+
+        hw_mode_row = QHBoxLayout()
+        hw_mode_lbl = QLabel("Acceleration Mode:")
+        self.hw_accel_combo = QComboBox()
+        self.hw_accel_combo.addItem(
+            "Smart Auto (Kick in at High Load)",
+            HardwareAccelerationMode.AUTO.value,
+        )
+        self.hw_accel_combo.addItem(
+            "Disabled (Standard CPU Only)",
+            HardwareAccelerationMode.OFF.value,
+        )
+        self.hw_accel_combo.addItem(
+            "Always Active (Experimental)",
+            HardwareAccelerationMode.ALWAYS.value,
+        )
+        self.hw_accel_combo.currentIndexChanged.connect(self._on_hw_mode_changed)
+        hw_mode_row.addWidget(hw_mode_lbl)
+        hw_mode_row.addWidget(self.hw_accel_combo, stretch=1)
+        layout.addLayout(hw_mode_row)
+
+        hw_thresh_row = QHBoxLayout()
+        hw_thresh_lbl = QLabel("Auto Threshold:")
+        self.hw_threshold_spin = QSpinBox()
+        self.hw_threshold_spin.setRange(50, 5000)
+        self.hw_threshold_spin.setSingleStep(50)
+        self.hw_threshold_spin.setSuffix(" objects")
+        self.hw_threshold_spin.setToolTip(
+            "Total active entities, structures, items, and particles required before "
+            "Smart Auto engages the accelerated batched pipeline."
+        )
+        self.hw_threshold_spin.valueChanged.connect(self._on_control_changed)
+        hw_thresh_row.addWidget(hw_thresh_lbl)
+        hw_thresh_row.addWidget(self.hw_threshold_spin, stretch=1)
+        layout.addLayout(hw_thresh_row)
+
+        hw_labels: tuple[QLabel, ...] = (hw_mode_lbl, hw_thresh_lbl)
+        max_hw_lbl_w: int = max(lbl.sizeHint().width() for lbl in hw_labels) + 12
+        for lbl in hw_labels:
+            lbl.setFixedWidth(max_hw_lbl_w)
+
+        caps = probe_hardware_capabilities()
+        hw_caps_row = QHBoxLayout()
+        hw_caps_row.setSpacing(6)
+        hw_caps_title = QLabel("Detected Pipeline:")
+        hw_caps_title.setObjectName("HelperText")
+        hw_caps_row.addWidget(hw_caps_title)
+        self.hw_caps_pills = PillGroupWidget(self, h_spacing=5, v_spacing=3)
+        self.hw_caps_pills.set_pills([
+            (part.strip(), PillTone.INFO)
+            for part in caps.summary.split("|")
+            if part.strip()
+        ])
+        hw_caps_row.addWidget(self.hw_caps_pills, stretch=1)
+        layout.addLayout(hw_caps_row)
 
         layout.addWidget(create_separator())
 
@@ -179,6 +285,14 @@ class GraphicsTab(BaseSettingsTab):
 
         layout.addStretch()
 
+    def _on_hw_mode_changed(self, *_: Any) -> None:
+        is_auto: bool = (
+            str(self.hw_accel_combo.currentData() or "")
+            == HardwareAccelerationMode.AUTO.value
+        )
+        self.hw_threshold_spin.setEnabled(is_auto)
+        self._notify_values_changed()
+
     def _on_control_changed(self, *_: Any) -> None:
         self._notify_values_changed()
 
@@ -199,6 +313,12 @@ class GraphicsTab(BaseSettingsTab):
         self.max_structures_spin.setValue(settings.max_structures)
         self.max_items_spin.setValue(settings.max_items)
         self.preload_menus_cb.setChecked(settings.preload_menus_on_startup)
+        hw_idx: int = self.hw_accel_combo.findData(settings.hardware_acceleration_mode)
+        self.hw_accel_combo.setCurrentIndex(hw_idx if hw_idx >= 0 else 0)
+        self.hw_threshold_spin.setValue(settings.hardware_accel_threshold)
+        self.hw_threshold_spin.setEnabled(
+            settings.hardware_acceleration_mode == HardwareAccelerationMode.AUTO.value
+        )
         self._is_loading = False
 
     def collect_values(self) -> dict[str, Any]:
@@ -211,4 +331,9 @@ class GraphicsTab(BaseSettingsTab):
             "max_structures": self.max_structures_spin.value(),
             "max_items": self.max_items_spin.value(),
             "preload_menus_on_startup": self.preload_menus_cb.isChecked(),
+            "hardware_acceleration_mode": str(
+                self.hw_accel_combo.currentData() or
+                HardwareAccelerationMode.AUTO.value
+            ),
+            "hardware_accel_threshold": self.hw_threshold_spin.value(),
         }

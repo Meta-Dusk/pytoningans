@@ -21,6 +21,7 @@ but around medium effort required.
 
 ## Planned Features
 
+- [P4] Add more types of mod/packs (such as mod/packs that only add UI, or a library mod, etc.); just in case a modder just wants to extend specific areas of the app, and not just the usual entities.
 - [P6] Make a GitHub banner for the repo.
 
 ### [P6] Immersive Conversations Modpack

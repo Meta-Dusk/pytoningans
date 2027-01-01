@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QUrl
 from shiboken6 import isValid
@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from collections import OrderedDict
     from pathlib import Path
     from PySide6.QtCore import QObject
+    from PySide6.QtMultimedia import QAudioOutput, QMediaDevices, QMediaPlayer
     from .models import AudioCategory
 
 MAX_MEDIA_PLAYERS: int = 8
@@ -23,8 +24,8 @@ class _MediaStreamEntry:
     path_key: str
     path: Path
     file_bytes: int
-    player: Any
-    output: Any
+    player: QMediaPlayer
+    output: QAudioOutput
     category: AudioCategory | str
     local_volume: float
     owner_id: Optional[int]
@@ -37,9 +38,9 @@ class _MediaStreamPoolMixin:
     if TYPE_CHECKING:
         _media_streams: OrderedDict[_MediaStreamKey, _MediaStreamEntry]
         _stream_seq: int
-        _media_player_cls: Optional[type[Any]]
-        _audio_output_cls: Optional[type[Any]]
-        _media_devices_cls: Optional[type[Any]]
+        _media_player_cls: Optional[type[QMediaPlayer]]
+        _audio_output_cls: Optional[type[QAudioOutput]]
+        _media_devices_cls: Optional[type[QMediaDevices]]
         _audio_host: Optional[QObject]
 
     @staticmethod

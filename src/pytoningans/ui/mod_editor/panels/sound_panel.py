@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 
 from ....core.audio import AudioManager, SystemSound
 from ....core.constants import EntityType
+from ...hints import HintButton, HintSpec
 from ...theme import UiIcon, apply_button_icon
 from ..components import CollapsibleSection
 from .audio_preview_bar import AudioPreviewBar, AudioPreviewRequest
@@ -78,6 +79,24 @@ class SoundPanel(BasePanel):
         apply_button_icon(self.stop_all_btn, UiIcon.STOP, size=10)
         self.stop_all_btn.clicked.connect(self._on_stop_all_clicked)
         selector_row.addWidget(self.stop_all_btn)
+
+        self.sound_hint_btn = HintButton(
+            HintSpec(
+                title="Sound Effects and Mapping",
+                summary=(
+                    "Declare reusable sound configs first, then map them to built-in "
+                    "hooks (spawn, click, drag, attack, hurt) or custom triggers."
+                ),
+                tips=(
+                    "Use .wav for lowest-latency SFX; .ogg, .mp3, and .flac are great for looping music.",
+                    "Assign higher weights to make specific files play more often in a pool.",
+                    "Toggle Overlap to allow repeated triggers to layer instead of restarting.",
+                ),
+                category="Audio",
+                help_topic="builtin:mod_editor",
+            )
+        )
+        selector_row.addWidget(self.sound_hint_btn)
         configs_layout.addLayout(selector_row)
 
         crud_row = QHBoxLayout()

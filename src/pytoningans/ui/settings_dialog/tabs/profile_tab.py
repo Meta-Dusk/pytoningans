@@ -39,6 +39,7 @@ from pytoningans.utils import (
     get_avatar_cache_dir,
     get_github_icon,
     get_google_icon,
+    run_async_task,
 )
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
@@ -56,12 +57,17 @@ class ProfileTab(BaseSettingsTab):
     def __init__(self, parent: Optional[QWidget] = None) -> None:
         super().__init__(parent)
         self._alive: bool = True
+        self._saving_profile: bool = False
+        self.destroyed.connect(self._mark_destroyed)
         self._setup_ui()
         self._auth_state_connection: Optional[QMetaObject.Connection] = (
             AuthManager.get().auth_state_changed.connect(
                 self._on_auth_state_changed
             )
         )
+
+    def _mark_destroyed(self) -> None:
+        self._alive = False
 
     def _on_auth_state_changed(self, _user: Optional[UserProfile]) -> None:
         if not self._alive or not isValid(self):
@@ -506,27 +512,49 @@ class ProfileTab(BaseSettingsTab):
         try:
             shutil.copyfile(src, dest_file)
             auth: AuthManager = AuthManager.get()
+            username: str = self.creator_name_input.text().strip() or auth.get_creator_name()
+            bio: str = self.creator_bio_input.text().strip()
             auth.update_profile(
-                new_username=self.creator_name_input.text().strip() or auth.get_creator_name(),
-                bio=self.creator_bio_input.text().strip(),
+                new_username=username,
+                bio=bio,
                 custom_avatar_path=str(dest_file),
+                sync_cloud=False,
             )
             self.update_profile_status_ui()
-            QMessageBox.information(self, "Avatar Updated", "Custom profile picture saved and applied!")
+            self._sync_profile_cloud_async(
+                username,
+                bio,
+                success_title="Avatar Updated",
+                success_msg="Custom profile picture saved and applied!",
+                busy_btn=self.change_avatar_btn,
+                busy_text="Syncing...",
+            )
         except Exception as e:
-            QMessageBox.warning(self, "Avatar Error", f"Failed to save profile picture: {e}")
+            QMessageBox.warning(
+                self, "Avatar Error", f"Failed to save profile picture: {e}"
+            )
 
     def _on_reset_avatar_clicked(self) -> None:
         auth: AuthManager = AuthManager.get()
+        username: str = self.creator_name_input.text().strip() or auth.get_creator_name()
+        bio: str = self.creator_bio_input.text().strip()
         auth.update_profile(
-            new_username=self.creator_name_input.text().strip() or auth.get_creator_name(),
-            bio=self.creator_bio_input.text().strip(),
+            new_username=username,
+            bio=bio,
             custom_avatar_path="",
+            sync_cloud=False,
         )
         self.update_profile_status_ui()
-        QMessageBox.information(
-            self, "Avatar Reset",
-            "Custom picture removed. Restored account provider avatar / default badge."
+        self._sync_profile_cloud_async(
+            username,
+            bio,
+            success_title="Avatar Reset",
+            success_msg=(
+                "Custom picture removed. Restored account provider "
+                "avatar / default badge."
+            ),
+            busy_btn=self.reset_avatar_btn,
+            busy_text="Syncing...",
         )
 
     def _on_github_action_clicked(self) -> None:
@@ -555,7 +583,61 @@ class ProfileTab(BaseSettingsTab):
             else:
                 QMessageBox.warning(self, "OAuth Error", msg)
 
+    def _sync_profile_cloud_async(
+        self,
+        username: str,
+        bio: str,
+        *,
+        success_title: str,
+        success_msg: str,
+        busy_btn: Optional[QPushButton] = None,
+        busy_text: str = "Saving...",
+    ) -> None:
+        auth: AuthManager = AuthManager.get()
+        is_cloud_user: bool = (
+            auth.is_authenticated and
+            auth.is_cloud_configured and
+            auth.current_user is not None and
+            not auth.current_user.id.startswith("local_")
+        )
+        if not is_cloud_user:
+            QMessageBox.information(self, success_title, success_msg)
+            return
+
+        orig_text: str = busy_btn.text() if busy_btn is not None else ""
+        if busy_btn is not None:
+            busy_btn.setEnabled(False)
+            busy_btn.setText(busy_text)
+        self._saving_profile = True
+
+        def _on_success(_result: object) -> None:
+            QMessageBox.information(self, success_title, success_msg)
+
+        def _on_error(exc: Exception) -> None:
+            QMessageBox.warning(
+                self,
+                success_title,
+                f"{success_msg}\n\nNote: "
+                f"Cloud sync could not complete right now ({exc}).",
+            )
+
+        def _on_finished() -> None:
+            self._saving_profile = False
+            if busy_btn is not None and isValid(busy_btn):
+                busy_btn.setText(orig_text)
+                busy_btn.setEnabled(True)
+
+        run_async_task(
+            lambda: auth.sync_profile_to_cloud(username, bio),
+            on_success=_on_success,
+            on_error=_on_error,
+            on_finished=_on_finished,
+            guard=self,
+        )
+
     def _save_profile(self) -> None:
+        if self._saving_profile:
+            return
         auth: AuthManager = AuthManager.get()
         new_name: str = self.creator_name_input.text().strip() or "Modder"
         bio: str = self.creator_bio_input.text().strip()
@@ -567,18 +649,25 @@ class ProfileTab(BaseSettingsTab):
         if not ok_b:
             QMessageBox.warning(self, "Invalid Bio", msg_b)
             return
-        ok, msg = auth.update_profile(new_name, bio=bio)
+        ok, msg = auth.update_profile(new_name, bio=bio, sync_cloud=False)
         self.update_profile_status_ui()
-        if ok:
-            QMessageBox.information(self, "Profile Saved", msg)
-        else:
+        if not ok:
             QMessageBox.warning(self, "Profile", msg)
+            return
+        self._sync_profile_cloud_async(
+            new_name.strip().replace(" ", "_"),
+            bio,
+            success_title="Profile Saved",
+            success_msg=msg,
+            busy_btn=self.save_profile_btn,
+            busy_text="Saving...",
+        )
 
     def _on_profile_auth_action(self) -> None:
         auth: AuthManager = AuthManager.get()
         if (
-            auth.is_authenticated
-            and auth.current_user is not None and
+            auth.is_authenticated and
+            auth.current_user is not None and
             not auth.current_user.id.startswith("local_")
         ):
             menu = QMenu(self)
@@ -588,7 +677,9 @@ class ProfileTab(BaseSettingsTab):
             settings_act: QAction = menu.addAction("Cloud Server Settings")
             sign_out_act: QAction = menu.addAction("Sign Out")
             action: QAction = menu.exec(
-                self.auth_action_btn.mapToGlobal(self.auth_action_btn.rect().bottomLeft())
+                self.auth_action_btn.mapToGlobal(
+                    self.auth_action_btn.rect().bottomLeft()
+                )
             )
             if action == settings_act:
                 dlg = AuthDialog(self)

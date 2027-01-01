@@ -312,8 +312,11 @@ class HealthBarItem(QGraphicsItem):
         return QRectF(-pad, -pad / 2.0, self.card_w + pad * 2.0, self.card_h + pad)
 
     def paint(
-        self, painter: QPainter, _: QStyleOptionGraphicsItem,
-        widget: Optional[QWidget] = None
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        /,
+        widget: Optional[QWidget] = None,
     ) -> None:
         if not self.isVisible() or self.opacity() <= 0.01 or self.entity is None:
             return

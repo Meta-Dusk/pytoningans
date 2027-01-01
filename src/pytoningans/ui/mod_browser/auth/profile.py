@@ -309,10 +309,13 @@ class AuthProfileMixin(AuthUserLookupMixin):
         bio: str = "",
         avatar_url: Optional[str] = None,
         custom_avatar_path: Optional[str] = None,
+        *,
+        sync_cloud: bool = True,
     ) -> tuple[bool, str]:
         """
         Updates the active creator's username, bio, and custom avatar.
-        Persists locally in session and AppSettings, and syncs to Supabase Cloud if authenticated.
+        Persists locally in session and AppSettings, and syncs to Supabase Cloud
+        if authenticated.
         """
         clean_name: str = new_username.strip().replace(" ", "_")
         clean_bio: str = bio.strip()
@@ -346,6 +349,7 @@ class AuthProfileMixin(AuthUserLookupMixin):
         self._public_profile_cache.pop(f"name:{clean_name.lower()}", None)
 
         if (
+            sync_cloud and
             manager.is_authenticated and
             manager.is_cloud_configured and
             current_sesh is not None and
@@ -359,6 +363,19 @@ class AuthProfileMixin(AuthUserLookupMixin):
         manager.auth_state_changed.emit(manager.current_user)
         return True, f"Profile updated! Creator handle set to '{clean_name}'."
 
+    def sync_profile_to_cloud(self, username: str, bio: str) -> None:
+        """Public cloud-sync entry point for background profile updates."""
+        manager: Optional[AuthManager] = self._auth_manager()
+        current_sesh: Optional[AuthSession] = manager._store.current_session
+        if (
+            not manager.is_authenticated or
+            not manager.is_cloud_configured or
+            current_sesh is None or
+            current_sesh.access_token == "mock_local_token"
+        ):
+            return
+        self._sync_profile_to_cloud(username, bio)
+
     def _persist_profile_to_settings(
         self,
         username: str,
@@ -371,7 +388,8 @@ class AuthProfileMixin(AuthUserLookupMixin):
                 creator_name=username,
                 creator_bio=bio.strip(),
                 creator_avatar_path=(
-                    custom_avatar_path.strip() if custom_avatar_path is not None else None
+                    custom_avatar_path.strip()
+                    if custom_avatar_path is not None else None
                 ),
             )
         except Exception:
@@ -428,7 +446,9 @@ class AuthProfileMixin(AuthUserLookupMixin):
                 }
             }
         ).encode("utf-8")
-        headers: dict[str, str] = store._config.build_headers(auth_token=sesh.access_token)
+        headers: dict[str, str] = store._config.build_headers(
+            auth_token=sesh.access_token
+        )
 
         req = urllib.request.Request(endpoint, data=payload, headers=headers, method="PUT")
         try:

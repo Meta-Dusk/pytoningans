@@ -60,18 +60,33 @@ PyToNingans is an **offline-first** desktop entities platform with custom mods, 
 
 | Shortcut | Context | Action |
 | --- | --- | --- |
-| `F1` | Control Panel | Open Help and Documentation |
-| `Esc` | Control Panel / World | Cancel active cursor placement or custom region selection |
-| `Ctrl+G` | Dialogue Editor | Toggle `<g>...</g>` group tags around selected text |
-| `Ctrl+Shift+G` | Dialogue Editor | Strip `<g>` / `<nobr>` tags from the dialogue line |
-| `Ctrl+Enter` | Dialogue Editor | Save and close the dialogue line or trigger dialog |
-| `Delete` | Dialogue Lists | Remove the selected dialogue line or window trigger |
+| {key:global.context_hint} | Any Window | Show a tip popup for the hovered/focused control, or open Help and Docs for the current window |
+| {key:global.toggle_pause} | Control Panel | Pause or resume the simulation |
+| {key:global.toggle_mute} | Control Panel | Mute or unmute all application audio |
+| {key:global.open_settings} | Control Panel | Open Application Settings |
+| {key:global.cancel_interactive} | Control Panel / World | Cancel placement/region selection or release grabbed entities |
+| {key:dialogue.group_tag} | Dialogue Editor | Toggle `<g>...</g>` group tags around selected text |
+| {key:dialogue.strip_tags} | Dialogue Editor | Strip `<g>` / `<nobr>` tags from the dialogue line |
+| {key:dialogue.submit} | Dialogue Editor | Save and close the dialogue line or trigger dialog |
+| {key:dialogue.delete} | Dialogue Lists | Remove the selected dialogue line or window trigger |
+| {key:sprite.undo} / {key:sprite.redo} | Sprite Editor | Undo or redo sprite edits |
+| {key:sprite.tool_pencil} / {key:sprite.tool_eraser} / {key:sprite.tool_bucket} / {key:sprite.tool_eyedropper} / {key:sprite.tool_line} / {key:sprite.tool_rect} / {key:sprite.swap_colors} | Sprite Editor | Select Pencil, Eraser, Fill Bucket, Color Picker, Line, Rectangle, or Swap Colors |
+| {key:inspector.find} | Mod Inspector | Open the find bar in the code viewer |
+
+## Customizing Keybinds
+
+Open {menu:Control Panel > Menu > Settings > Keybinds} to rebind any shortcut above, inspect live conflict highlights, filter bindings using the interactive keyboard map, or reset actions back to defaults.
+
+## Interactive Tips and Guided Tours
+
+- **Clickable `?` Hint Buttons:** Click any circular {ui:?} button next to a section header or control to open a structured tip popup with bulleted tips, live keycap chips, and a deep link to **Help and Docs**.
+- **Interactive Tutorials:** Click the **compass** icon on any window's title bar (right-click for all tours), or open {menu:Control Panel > Menu > Interactive Tutorials} to replay guided spotlight walkthroughs across all 7 main windows. You can also access them from {ui:Settings} and {ui:Help and Docs}.
 
 ## Title Bar Power Tools
 
 - **Right-click Close (`X`):** Opens a context menu with **Close Window** and **Shut Down PyToNingans...** (with a confirmation prompt before closing the entire app).
 - **Theme Toggle:** Open **Menu** in the Control Panel and choose **Switch to Light Mode** or **Switch to Dark Mode**.
-- **Window Screenshots (Optional):** Enable **Window Screenshot Button** in **Settings → Developer** to show a camera button on every window title bar. Right-click the camera button for delayed capture, *Save As...*, *Copy to Clipboard*, or opening your screenshots folder.
+- **Window Screenshots (Optional):** Enable **Window Screenshot Button** in {menu:Settings > Developer} to show a camera button on every window title bar. Right-click the camera button for delayed capture, *Save As...*, *Copy to Clipboard*, or opening your screenshots folder.
 """,
         ),
         HelpTopic(
@@ -84,17 +99,21 @@ PyToNingans is an **offline-first** desktop entities platform with custom mods, 
 
 ## Desktop Environment Physics
 
-- **Window Collision:** Entities and items can stand, walk, and land on non-maximized desktop windows. Choose between **Accurate** (clips occluded areas) and **Unoccluded Windows Only** in **Settings → Combat**.
+- **Window Collision:** Entities and items can stand, walk, and land on non-maximized desktop windows. Choose between **Accurate** (clips occluded areas) and **Unoccluded Windows Only** in {menu:Settings > Combat}.
 - **Taskbar Physics:** Rising auto-hide or docked taskbars can push up and bounce grounded objects near the screen edge.
 - **Avoid Desktop Windows:** Toggle on the *Spawn* tab to prevent objects from spawning inside active windows.
 
 ## Combat Indicators
 
-Customize health bar visibility (`Show On Damage Only`, `Always Visible`, or `Hidden`), auto-hide delay, floating damage numbers, impact shake, and HP labels in **Settings → Combat**.
+Customize health bar visibility (`Show On Damage Only`, `Always Visible`, or `Hidden`), auto-hide delay, floating damage numbers, impact shake, and HP labels in {menu:Settings > Combat}.
 
 ## Graphics, Animations and Spawn Limits
 
-Open **Settings → Graphics** to configure particle layering, skippable startup/shutdown logo animations, subtle UI micro-animations, startup menu preloading, and **Run System Benchmark...** (isolated 5-50 entity test with one-click recommended presets).
+Open {menu:Settings > Graphics} to configure particle layering, skippable startup/shutdown logo animations, subtle UI micro-animations, startup menu preloading, and **Run System Benchmark...** (isolated 5–1000 entity and hardware-acceleration comparison test with one-click recommended presets).
+
+### Smart Hardware Acceleration
+
+Choose **Smart Auto**, **Disabled**, or **Always Active** in {menu:Settings > Graphics}, with a configurable **Auto Threshold** (`50` to `5000` objects). At high density, PyToNingans automatically engages its spatial-hash broad-phase grid and batched-particle rendering pipeline.
 
 To keep your desktop responsive, set per-type hard caps:
 
@@ -106,7 +125,7 @@ When a cap is reached, spawning stops cleanly and displays a warning banner in t
 
 ## Audio and Quick Mute
 
-Configure the optional audio engine, UI click sounds, independent mixer channels, system sound previews, and audio cache in **Settings → Audio**. You can also mute or stop all active sounds quickly using the speaker button on the Control Panel live status strip.
+Configure the optional audio engine, UI click sounds, independent mixer channels, system sound previews, and audio cache in {menu:Settings > Audio}. You can also mute or stop all active sounds quickly using the speaker button on the Control Panel live status strip.
 """,
         ),
         HelpTopic(
@@ -117,7 +136,7 @@ Configure the optional audio engine, UI click sounds, independent mixer channels
             keywords=("hub", "modpack", "collection", "zip", "enable", "disable", "upgrade", "dependencies"),
             markdown_body="""# Mod Manager Hub, Packs and Collections
 
-Open **Menu → Manage Mods** in the Control Panel to organize your local library.
+Open {menu:Menu > Manage Mods} in the Control Panel to organize your local library.
 
 ## Key Actions
 
@@ -149,14 +168,22 @@ The **Mod Editor** provides live sprite preview, grid slicing, grouped state-to-
 
 ## Dialogue Editor
 
-- **Grouping Tags:** Select text (like a kaomoji) and press `Ctrl+G` to wrap or unwrap `<g>...</g>` so it stays together during speech bubble wrapping. Press `Ctrl+Shift+G` to strip tags.
-- **Live Preview & Kaomoji:** Use the built-in snippet menu and live preview box to verify how dialogue tokens will wrap before saving (`Ctrl+Enter`).
+- **Grouping Tags:** Select text (like a kaomoji) and press {key:dialogue.group_tag} to wrap or unwrap {tag:<g>...</g>} so it stays together during speech bubble wrapping. Press {key:dialogue.strip_tags} to strip tags.
+- **Live Preview & Kaomoji:** Use the built-in snippet menu and live preview box to verify how dialogue tokens will wrap before saving ({key:dialogue.submit}).
 - **Privacy-Safe Window Triggers:** Add trigger aliases using the offline preset dropdown (Coding, Browsers, Chat/Gaming, Art/Media, Productivity). Window title matching happens locally on your PC and is never uploaded.
 
 ## Sound Effects and Unsaved Changes
 
 - **Sound Effects Panel:** Declare reusable `.wav`, `.ogg`, `.mp3`, or `.flac` sounds, map them to built-in hooks (`spawn`, `click`, `drag`, `attack`, `hurt`, etc.), tune looping, overlap, playback speed/variance, and per-file weights, and test them with the seekable audio preview bar.
 - **Unsaved-Changes Tracking:** Any pending edits show `*` in the window title and an **Unsaved** pill badge, prompting **Save / Discard / Cancel** before closing or switching mods.
+
+## Sprite Editor
+
+Open the dedicated **Sprite Editor** to prepare and touch up sprite sheets:
+
+- **Combine Sheets:** Stitch multiple strips or frame sheets into a single grid.
+- **Sheet Tools:** Resize (Nearest-Neighbor or Bilinear), auto-trim empty borders, pad/crop cell canvases, flip horizontally/vertically, and bake mod crop and stride values.
+- **Per-Pixel Drawing:** Edit frames directly with cell isolation, undo/redo ({key:sprite.undo} / {key:sprite.redo}), tool shortcuts, middle-mouse pan, and scroll-wheel zoom.
 """,
         ),
         HelpTopic(
@@ -190,14 +217,15 @@ Before running untrusted Python behavior scripts, use **Inspect** to run the sta
 
 ## Logs and Cache Management
 
-Open **Settings → Developer** to:
+Open {menu:Settings > Developer} to:
 
 - Inspect **Log Files** storage usage and adjust how many log files are kept (`1–100`).
-- Check **App Cache** storage (thumbnails, downloaded avatars, cached update installers, and catalog metadata) and click **Clear App Cache** safely without losing settings, logs, custom avatars, or mods.
+- Toggle **Show FPS / System Stats Overlay** and **Verbose System Stats** (or right-click the floating overlay) to inspect live TPS, per-type entity counts, particles, and Smart Acceleration status.
+- Check **App Cache** storage (thumbnails, downloaded avatars, cached update installers, catalog metadata, and persistent startup mod-discovery / sprite-thumbnail caches) and click **Clear App Cache** safely without losing settings, logs, custom avatars, or mods.
 
 ## App Updates
 
-Automatic startup update checks are **disabled by default**. You can enable them in **Settings → Updates** or trigger a manual check via **Menu → Check for Updates**. Only stable releases are checked.
+Automatic startup update checks are **disabled by default**. You can enable them in {menu:Settings > Updates} or trigger a manual check via {menu:Menu > Check for Updates}. Only stable releases are checked.
 
 ## Offline Documentation
 

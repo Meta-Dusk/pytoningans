@@ -38,7 +38,7 @@ from ..utils import get_app_version, get_main_icon
 from .theme import get_active_palette
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRect
+    from PySide6.QtCore import QRect, QPoint
     from PySide6.QtGui import (
         QHideEvent, QKeyEvent, QMouseEvent, QPaintEvent, QScreen, QShowEvent
     )
@@ -525,3 +525,203 @@ def run_with_loading(
         work(loader)
     finally:
         loader.finish()
+
+
+class _RingSpinnerWidget(QWidget):
+    """Lightweight circular ring spinner painted with active theme palette tokens."""
+
+    def __init__(
+        self,
+        size: int = 30,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._size: int = max(16, int(size))
+        self._angle_deg: float = 0.0
+        self.setFixedSize(self._size, self._size)
+        self._timer: QTimer = QTimer(self)
+        self._timer.setInterval(16)
+        self._timer.timeout.connect(self._on_tick)
+
+    def _should_animate(self) -> bool:
+        return (
+            os.environ.get("QT_QPA_PLATFORM", "").strip().lower() != "offscreen" and
+            SettingsManager.get().settings.enable_ui_animations
+        )
+
+    def advance(self, degrees: float = 28.0) -> None:
+        """Advances the spinner arc angle and schedules a repaint."""
+        self._angle_deg = (self._angle_deg + degrees) % 360.0
+        self.update()
+
+    def _on_tick(self) -> None:
+        if not self.isVisible():
+            self._timer.stop()
+            return
+        self.advance(8.0)
+
+    def start(self) -> None:
+        if self._should_animate() and not self._timer.isActive():
+            self._timer.start()
+
+    def stop(self) -> None:
+        if self._timer.isActive():
+            self._timer.stop()
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.start()
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self.stop()
+        super().hideEvent(event)
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        pal: ThemePalette = get_active_palette()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            stroke: float = 3.0
+            rect = QRectF(self.rect()).adjusted(
+                stroke, stroke, -stroke, -stroke
+            )
+            track_pen = QPen(QColor(pal.table_border), stroke)
+            track_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(track_pen)
+            painter.drawEllipse(rect)
+
+            arc_pen = QPen(QColor(pal.accent), stroke)
+            arc_pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+            painter.setPen(arc_pen)
+            start_angle: int = int(round(-self._angle_deg * 16.0))
+            span_angle: int = int(round(-110.0 * 16.0))
+            painter.drawArc(rect, start_angle, span_angle)
+        finally:
+            painter.end()
+
+
+class RingLoadingOverlay(QWidget):
+    """Compact frameless ring-spinner toast for short blocking UI transitions."""
+
+    def __init__(
+        self,
+        status: str = "Loading...",
+        detail: str = "",
+        *,
+        anchor: Optional[QWidget] = None,
+        parent: Optional[QWidget] = None,
+    ) -> None:
+        super().__init__(parent)
+        self._anchor: Optional[QWidget] = anchor
+        self.setWindowFlags(
+            Qt.WindowType.FramelessWindowHint
+            | Qt.WindowType.SplashScreen
+            | Qt.WindowType.WindowStaysOnTopHint
+        )
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setMinimumSize(250, 68)
+        self._setup_ui(status, detail)
+        self.adjustSize()
+        self._center_on(anchor)
+
+    def _setup_ui(self, status: str, detail: str) -> None:
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(16, 14, 18, 14)
+        layout.setSpacing(12)
+
+        self._spinner = _RingSpinnerWidget(size=30, parent=self)
+        layout.addWidget(self._spinner, 0, Qt.AlignmentFlag.AlignVCenter)
+
+        text_col = QVBoxLayout()
+        text_col.setContentsMargins(0, 0, 0, 0)
+        text_col.setSpacing(2)
+
+        self.status_label = QLabel(status, self)
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
+        text_col.addWidget(self.status_label)
+
+        self.detail_label = QLabel(detail, self)
+        self.detail_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.detail_label.setVisible(bool(detail))
+        text_col.addWidget(self.detail_label)
+
+        layout.addLayout(text_col, stretch=1)
+        self.refresh_theme()
+
+    def refresh_theme(self) -> None:
+        """Re-applies active palette colors directly so QSS swaps never flicker."""
+        pal: ThemePalette = get_active_palette()
+        self.status_label.setStyleSheet(
+            f"color: {pal.text_base}; font-size: 12px; font-weight: bold; "
+            "background: transparent; border: none;"
+        )
+        self.detail_label.setStyleSheet(
+            f"color: {pal.helper_text}; font-size: 11px; "
+            "background: transparent; border: none;"
+        )
+        self.update()
+
+    def _center_on(self, anchor: Optional[QWidget]) -> None:
+        if anchor is not None and isValid(anchor) and anchor.isVisible():
+            center_pt: QPoint = anchor.frameGeometry().center()
+        else:
+            screen: Optional[QScreen] = QGuiApplication.primaryScreen()
+            if screen is None:
+                return
+            center_pt = screen.availableGeometry().center()
+        geom: QRect = self.frameGeometry()
+        geom.moveCenter(center_pt)
+        self.move(geom.topLeft())
+
+    def set_status(self, status: str, detail: Optional[str] = None) -> None:
+        """
+        Updates overlay text, refreshes palette styling, advances spinner, and flushes.
+        """
+        self.status_label.setText(status)
+        if detail is not None:
+            self.detail_label.setText(detail)
+            self.detail_label.setVisible(bool(detail))
+        self.refresh_theme()
+        self._spinner.advance(28.0)
+        self.adjustSize()
+        self._center_on(self._anchor)
+        QApplication.processEvents()
+
+    def paintEvent(self, event: QPaintEvent) -> None:
+        pal: ThemePalette = get_active_palette()
+        painter = QPainter(self)
+        try:
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+            rect = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+            path = QPainterPath()
+            path.addRoundedRect(rect, 10.0, 10.0)
+            painter.fillPath(path, QColor(pal.bg_base))
+            painter.setPen(QPen(QColor(pal.table_border), 1.0))
+            painter.drawPath(path)
+        finally:
+            painter.end()
+
+    def finish(self) -> None:
+        """Stops the spinner timer and hides/closes the overlay."""
+        self._spinner.stop()
+        self.hide()
+        self.close()
+
+
+def run_with_ring_loading[T](
+    status: str,
+    work: Callable[[RingLoadingOverlay], T],
+    *,
+    detail: str = "",
+    anchor: Optional[QWidget] = None,
+) -> T:
+    """Shows a compact ring-spinner overlay while running a short blocking UI operation."""
+    overlay = RingLoadingOverlay(status=status, detail=detail, anchor=anchor)
+    overlay.show()
+    overlay.raise_()
+    QApplication.processEvents()
+    try:
+        return work(overlay)
+    finally:
+        overlay.finish()

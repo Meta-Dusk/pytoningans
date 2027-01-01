@@ -16,6 +16,7 @@ from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.focus_nav import install_global_focus_nav_filter
+from pytoningans.ui.hints import install_global_hint_filter
 from pytoningans.ui.ui_animations import install_global_ui_motion_filter
 from pytoningans.ui.ui_sounds import install_global_ui_sound_filter
 from pytoningans.ui.loading_screen import StartupLoadingScreen
@@ -28,6 +29,7 @@ from pytoningans.utils import (
     get_asset_path,
     get_mods_directory,
     handle_post_exit_restart,
+    wait_for_active_workers,
 )
 
 
@@ -55,6 +57,7 @@ def main() -> None:
     
     app: QApplication = QApplication(sys.argv)
     install_global_tooltip_filter(app)
+    install_global_hint_filter(app)
     install_global_focus_nav_filter(app)
     install_global_ui_sound_filter(app)
     install_global_ui_motion_filter(app)
@@ -159,7 +162,7 @@ def main() -> None:
                 pct: int = 90 + int((idx / max(1, total)) * 9)
                 loading.set_progress(
                     pct,
-                    "Preloading menus for max performance...",
+                    "Preloading heavy menus...",
                     f"{label} ({idx}/{total})",
                 )
 
@@ -171,6 +174,7 @@ def main() -> None:
     menu.show()
     tray.show()
     QTimer.singleShot(120, lambda: audio_manager.play_system(SystemSound.STARTUP_CHIME))
+    QTimer.singleShot(450, menu.maybe_show_first_launch_tutorial)
     QTimer.singleShot(1500, menu.maybe_check_updates_on_startup)
 
     exit_code: int = app.exec()
@@ -180,6 +184,7 @@ def main() -> None:
     entity_manager.shutdown()
     audio_manager.shutdown()
     discord_rpc.shutdown()
+    wait_for_active_workers(1500)
     log_manager.shutdown()
     app.sendPostedEvents(None, QEvent.Type.DeferredDelete)
     app.processEvents()

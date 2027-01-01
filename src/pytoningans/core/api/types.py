@@ -11,9 +11,10 @@ from typing import (
     overload, Union, Self
 )
 from enum import StrEnum, unique, IntEnum
-from dataclasses import dataclass, field, fields
+from dataclasses import dataclass, field
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from .protocol import IParticle, IBaseEntity, IParticleEmitter
 
 
@@ -27,8 +28,9 @@ class Pos2D:
     x: float = 0.0
     y: float = 0.0
     
-    def __iter__(self):
-        return iter(tuple(getattr(self, field.name) for field in fields(self)))
+    def __iter__(self) -> Iterator[float]:
+        yield self.x
+        yield self.y
 
     def __add__(self, other: Pos2D) -> Self:
         return type(self)(self.x + other.x, self.y + other.y)

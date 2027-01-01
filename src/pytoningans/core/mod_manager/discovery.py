@@ -1,11 +1,12 @@
 from __future__ import annotations
 
-import json
+import json, os
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
+from ...utils import get_mod_meta_cache_path
 from ..constants import EntityType
 from ..settings import SettingsManager
 from .dependencies import (
@@ -31,6 +32,67 @@ SCRIPT_HELPER_FOLDERS: frozenset[str] = frozenset(
     {"scripts", "helpers", "utils", "lib", "src"}
 )
 _MOD_LIST_CACHE: dict[_ModListCacheKey, list[ModEntryInfo]] = {}
+_DISK_META_SCHEMA_VERSION: int = 1
+_DISK_META_CACHE: dict[str, dict[str, Any]] = {}
+_DISK_META_LOADED: bool = False
+_DISK_META_DIRTY: bool = False
+
+
+def _ensure_disk_meta_cache_loaded(cache_path: Optional[Path] = None) -> None:
+    global _DISK_META_LOADED, _DISK_META_CACHE, _DISK_META_DIRTY
+    if _DISK_META_LOADED:
+        return
+    _DISK_META_LOADED = True
+    _DISK_META_DIRTY = False
+    path: Path = cache_path if cache_path is not None else get_mod_meta_cache_path()
+    if not path.is_file():
+        return
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            isinstance(raw, dict) and
+            raw.get("version") == _DISK_META_SCHEMA_VERSION and
+            isinstance(raw.get("entries"), dict)
+        ):
+            _DISK_META_CACHE = raw["entries"]
+    except Exception:
+        _DISK_META_CACHE = {}
+
+
+def _flush_disk_meta_cache(cache_path: Optional[Path] = None) -> None:
+    global _DISK_META_DIRTY
+    if not _DISK_META_DIRTY:
+        return
+    path: Path = cache_path if cache_path is not None else get_mod_meta_cache_path()
+    tmp_path: Path = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload: dict[str, Any] = {
+            "version": _DISK_META_SCHEMA_VERSION,
+            "entries": _DISK_META_CACHE,
+        }
+        tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp_path, path)
+        _DISK_META_DIRTY = False
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def clear_mod_meta_disk_cache(cache_path: Optional[Path] = None) -> None:
+    """Clears the persistent mod metadata disk cache from memory and disk."""
+    global _DISK_META_LOADED, _DISK_META_DIRTY
+    _DISK_META_CACHE.clear()
+    _DISK_META_LOADED = False
+    _DISK_META_DIRTY = False
+    try:
+        path: Path = cache_path if cache_path is not None else get_mod_meta_cache_path()
+        if path.is_file():
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def invalidate_mod_list_cache(mods_dir: Optional[Path] = None) -> None:
@@ -174,7 +236,43 @@ def _scan_sub_entities_in_pack(
 def _parse_mod_meta(
     mod_dir: Path, default_type: str = EntityType.ENTITY
 ) -> _ParsedModMeta:
-    """Extracts mod metadata fields from a mod directory into a lightweight DTO."""
+    """
+    Extracts mod metadata fields from a mod directory with persistent mtime caching.
+    """
+    global _DISK_META_DIRTY
+    _ensure_disk_meta_cache_loaded()
+
+    config_path: Path = mod_dir / "config.json"
+    cache_key: str = ""
+    cfg_mtime_ns: int = -1
+    cfg_size: int = -1
+    if config_path.is_file():
+        try:
+            st: os.stat_result = config_path.stat()
+            cfg_mtime_ns = st.st_mtime_ns
+            cfg_size = st.st_size
+            cache_key = f"{mod_dir.resolve()}|{default_type}"
+            cached_entry = _DISK_META_CACHE.get(cache_key)
+            if (
+                isinstance(cached_entry, dict) and
+                cached_entry.get("mtime_ns") == cfg_mtime_ns and
+                cached_entry.get("size") == cfg_size and
+                isinstance(cached_entry.get("meta"), dict)
+            ):
+                m: dict[str, Any] = cached_entry["meta"]
+                return _ParsedModMeta(
+                    display_name=str(m.get("display_name", mod_dir.name)),
+                    entity_type=str(m.get("entity_type", default_type)),
+                    tags=list(m.get("tags", [])),
+                    dependencies=list(m.get("dependencies", [])),
+                    optional_dependencies=list(m.get("optional_dependencies", [])),
+                    is_static=bool(m.get("is_static", False)),
+                    app_version=str(m.get("app_version", "")),
+                    config_version=int(m.get("config_version", 1)),
+                )
+        except Exception:
+            cache_key = ""
+
     display_name: str = mod_dir.name
     entity_type: str = default_type
     tags: list[str] = []
@@ -184,7 +282,6 @@ def _parse_mod_meta(
     app_version: str = ""
     config_version: int = 1
 
-    config_path: Path = mod_dir / "config.json"
     if config_path.exists():
         try:
             with open(config_path, "r", encoding="utf-8") as f:
@@ -216,7 +313,7 @@ def _parse_mod_meta(
         except Exception:
             pass
 
-    return _ParsedModMeta(
+    meta = _ParsedModMeta(
         display_name=display_name,
         entity_type=entity_type,
         tags=tags,
@@ -226,6 +323,14 @@ def _parse_mod_meta(
         app_version=app_version,
         config_version=config_version,
     )
+    if cache_key and cfg_mtime_ns >= 0:
+        _DISK_META_CACHE[cache_key] = {
+            "mtime_ns": cfg_mtime_ns,
+            "size": cfg_size,
+            "meta": asdict(meta),
+        }
+        _DISK_META_DIRTY = True
+    return meta
 
 
 def get_available_mods_with_type(
@@ -399,6 +504,7 @@ def get_detailed_mod_list(
         elif on_progress is not None:
             on_progress(idx, total, item.name)
 
+    _flush_disk_meta_cache()
     _MOD_LIST_CACHE[cache_key] = list(results)
     if not include_disabled:
         try:

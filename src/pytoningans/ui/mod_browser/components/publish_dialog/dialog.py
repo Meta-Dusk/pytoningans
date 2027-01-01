@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import html
 from pathlib import Path
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Any, Optional
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
@@ -32,7 +32,7 @@ from pytoningans.core.validation import (
     MAX_DESCRIPTION_LEN,
     MAX_VERSION_LEN,
 )
-from pytoningans.utils import formatted_size, get_main_icon
+from pytoningans.utils import formatted_size, get_main_icon, run_async_task
 
 from ....mod_editor.components import CustomSizeGrip
 from ....theme import get_active_palette, repolish
@@ -95,6 +95,9 @@ class PublishModDialog(
         self._verified_banner_url = None
         self._banner_auto_filled = False
         self._banner_worker = None
+        self._security_scan_gen = 0
+        self._verifier_lookup_gen = 0
+        self._is_publishing = False
 
         self.setWindowTitle("Publish Mod or Modpack")
         self.setWindowIcon(get_main_icon())
@@ -492,55 +495,108 @@ class PublishModDialog(
                 return
             verified_repo = self._verified_repo
 
-        size_bytes: int = (
-            verified_repo.size_bytes
-            if verified_repo is not None
-            else sum(f.stat().st_size for f in target_dir.rglob("*") if f.is_file())
-        )
-        pub_res = self.client.publish_or_update(
-            mod_id=target_id,
-            name=info.name,
-            author=author,
-            version=version_str,
-            description=desc or f"{info.name} created by {author}",
-            entity_type=info.entity_type,
-            is_pack=info.is_pack,
-            tags=["pack", "community"] if info.is_pack else ["custom", info.entity_type],
-            changelog=changelog,
-            contained_entities=list(info.contained_entities),
-            size_bytes=size_bytes,
-            repo_url=(
-                verified_repo.repo_url
-                if verified_repo is not None
-                else (repo_url_input or None)
-            ),
-            package_url=verified_repo.download_url if verified_repo is not None else None,
-            package_hash=verified_repo.package_hash if verified_repo is not None else None,
-            icon_url=icon_url or None,
-            preview_image_path=banner_url or None,
-            dependencies=list(
-                verified_repo.dependencies
-                if verified_repo is not None and verified_repo.dependencies
-                else info.dependencies
-            ),
-            optional_dependencies=list(
-                verified_repo.optional_dependencies
-                if verified_repo is not None and verified_repo.optional_dependencies
-                else info.optional_dependencies
-            ),
-        )
-        if not pub_res.success:
-            QMessageBox.warning(self, "Publication Failed", pub_res.message)
+        if self._is_publishing:
             return
+        self._is_publishing = True
+        orig_publish_text: str = self.publish_btn.text()
+        self.publish_btn.setEnabled(False)
+        self.publish_btn.setText("Publishing...")
+        self.mod_combo.setEnabled(False)
 
-        ref_note: str = (
-            f"\nPinned archive: {verified_repo.ref_label} ({formatted_size(size_bytes)})"
+        client = self.client
+        assert client is not None
+        tags: list[str] = (
+            ["pack", "community"] if info.is_pack else ["custom", info.entity_type]
+        )
+        final_desc: str = desc or f"{info.name} created by {author}"
+        final_repo_url: Optional[str] = (
+            verified_repo.repo_url
             if verified_repo is not None
-            else f"\nLocal workspace size: {formatted_size(size_bytes)}"
+            else (repo_url_input or None)
         )
-        QMessageBox.information(
-            self,
-            "Publication Success",
-            f"{pub_res.message}{ref_note}\n\nStatus: Pending admin verification.",
+        final_pkg_url: Optional[str] = (
+            verified_repo.download_url if verified_repo is not None else None
         )
-        self.accept()
+        final_pkg_hash: Optional[str] = (
+            verified_repo.package_hash if verified_repo is not None else None
+        )
+        final_deps: list[str] = list(
+            verified_repo.dependencies
+            if verified_repo is not None and verified_repo.dependencies
+            else info.dependencies
+        )
+        final_opt_deps: list[str] = list(
+            verified_repo.optional_dependencies
+            if verified_repo is not None and verified_repo.optional_dependencies
+            else info.optional_dependencies
+        )
+
+        def _do_publish() -> tuple[object, int]:
+            computed_size: int = (
+                verified_repo.size_bytes
+                if verified_repo is not None
+                else sum(f.stat().st_size for f in target_dir.rglob("*") if f.is_file())
+            )
+            result = client.publish_or_update(
+                mod_id=target_id,
+                name=info.name,
+                author=author,
+                version=version_str,
+                description=final_desc,
+                entity_type=info.entity_type,
+                is_pack=info.is_pack,
+                tags=tags,
+                changelog=changelog,
+                contained_entities=list(info.contained_entities),
+                size_bytes=computed_size,
+                repo_url=final_repo_url,
+                package_url=final_pkg_url,
+                package_hash=final_pkg_hash,
+                icon_url=icon_url or None,
+                preview_image_path=banner_url or None,
+                dependencies=final_deps,
+                optional_dependencies=final_opt_deps,
+            )
+            return result, computed_size
+
+        def _restore_ui() -> None:
+            self._is_publishing = False
+            self.publish_btn.setText(orig_publish_text)
+            self.publish_btn.setEnabled(True)
+            self.mod_combo.setEnabled(True)
+
+        def _on_success(payload: tuple[Any, int]) -> None:
+            _restore_ui()
+            pub_res, size_bytes = payload
+            if not pub_res.success:
+                QMessageBox.warning(
+                    self, "Publication Failed", pub_res.message
+                )
+                return
+
+            ref_note: str = (
+                f"\nPinned archive: {verified_repo.ref_label} ({formatted_size(size_bytes)})"
+                if verified_repo is not None
+                else f"\nLocal workspace size: {formatted_size(size_bytes)}"
+            )
+            QMessageBox.information(
+                self,
+                "Publication Success",
+                f"{pub_res.message}{ref_note}\n\nStatus: Pending admin verification.",
+            )
+            self.accept()
+
+        def _on_error(exc: Exception) -> None:
+            _restore_ui()
+            QMessageBox.warning(
+                self,
+                "Publication Failed",
+                f"Failed to publish mod: {exc}",
+            )
+
+        run_async_task(
+            _do_publish,
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
+        )

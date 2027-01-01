@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmapCache, QGuiApplication
 from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker, WindowTrackWorker
 from .settings import SettingsManager
+from .hardware_accel import HardwareAccelStatus, evaluate_accel_status
 from .audio import AudioManager, ModSoundEvent
 from .discord_rpc import DiscordRPCManager
 from .logging import LogLevel, LogManager
@@ -22,7 +23,9 @@ from .mod_manager import ModManager
 from .mod_manager.dependencies import parse_dependency_spec, resolve_dependency_states
 from .mod_manager.modpack import ModPackRegistry
 from .spawning import SpawningSystem
-from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
+from .api import (
+    BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
+)
 from .constants import EntityType
 
 if TYPE_CHECKING:
@@ -31,7 +34,10 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QScreen
     from .api import BaseBehavior, IEntity, IItem, IStructure
     from .entity import BaseEntity
-    from .mod_manager.dependencies import InstalledModVersion
+    from .mod_manager.dependencies import (
+        DependencyResolutionSnapshot,
+        InstalledModVersion,
+    )
     
 
 class EntityManager:
@@ -56,7 +62,7 @@ class EntityManager:
         self._window_track_worker: Optional[WindowTrackWorker] = None
         self._pending_taskbar_dt: int = 0
         self._is_shutdown: bool = False
-        self._dep_snap_cache: Optional[Any] = None
+        self._dep_snap_cache: Optional[DependencyResolutionSnapshot] = None
         self._dep_snap_ts: float = -10.0
         self._had_active_world_objects: bool = False
         
@@ -71,6 +77,7 @@ class EntityManager:
         
         self._stats_overlay: Optional[StatsOverlayWindow] = None
         self._last_stats_pos: Optional[QPoint] = None
+        self._sim_ticks_this_frame: int = 0
         self._last_rpc_count: int = -1
         self.last_spawn_block_reason: str = ""
         
@@ -113,8 +120,8 @@ class EntityManager:
 
     def _on_window_track_ready(
         self,
-        raw_windows: list[Any],
-        taskbar_rects: list[Any],
+        raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]],
+        taskbar_rects: list[QRect],
         collision_mode: str,
         did_windows: bool,
         did_taskbars: bool,
@@ -150,7 +157,7 @@ class EntityManager:
                 )
                 world.update_taskbar_rects(local_bars, taskbar_dt)
 
-    def _get_cached_dependency_states(self) -> Any:
+    def _get_cached_dependency_states(self) -> DependencyResolutionSnapshot:
         now: float = time.monotonic()
         if self._dep_snap_cache is None or (now - self._dep_snap_ts) >= 1.5:
             self._dep_snap_cache = resolve_dependency_states(self.mod_manager.mods_dir)
@@ -178,6 +185,7 @@ class EntityManager:
         self._step_simulation(max(1, int(step_ms)))
 
     def _step_simulation(self, sim_dt: int) -> None:
+        self._sim_ticks_this_frame += 1
         for world in self.active_worlds:
             world.update_systems(sim_dt)
         for pack in ModPackRegistry.get_all_packs().values():
@@ -195,6 +203,7 @@ class EntityManager:
     def _global_tick(self) -> None:
         """The heartbeat of the entire application across all worlds."""
         dt: int = self.clock.restart()
+        self._sim_ticks_this_frame = 0
         settings = SettingsManager.get().settings
         has_active: bool = self._has_active_world_objects()
 
@@ -295,11 +304,17 @@ class EntityManager:
                     self._stats_overlay.move(self._last_stats_pos)
                 elif self.active_worlds:
                     geom: QRect = self.active_worlds[0].geometry()
-                    self._stats_overlay.move(geom.right() - 196, geom.top() + 12)
+                    self._stats_overlay.move(
+                        geom.right() - self._stats_overlay.width() - 12,
+                        geom.top() + 12,
+                    )
                 self._stats_overlay.show()
-            self._stats_overlay.update_stats(dt)
+            self._stats_overlay.update_stats(
+                dt, sim_ticks=self._sim_ticks_this_frame
+            )
         elif self._stats_overlay is not None:
             self._last_stats_pos = self._stats_overlay.pos()
+            self._stats_overlay.cleanup()
             self._stats_overlay.close()
             self._stats_overlay.deleteLater()
             self._stats_overlay = None
@@ -602,12 +617,26 @@ class EntityManager:
             QPixmapCache.clear()
             gc.collect()
 
+    def get_acceleration_status(self) -> HardwareAccelStatus:
+        """Evaluates smart hardware-acceleration status across all active worlds."""
+        total_load: int = (
+            len(self.active_entities)
+            + len(self.active_structures)
+            + len(self.active_items)
+            + sum(
+                len(w.particle_manager.active_particles) + w.batched_field.count
+                for w in self.active_worlds
+            )
+        )
+        return evaluate_accel_status(total_load)
+
     def shutdown(self) -> None:
         """Stops timers, closes overlays/windows, and waits for workers."""
         self._is_shutdown = True
         if self.timer.isActive():
             self.timer.stop()
         if self._stats_overlay is not None:
+            self._stats_overlay.cleanup()
             self._stats_overlay.close()
             self._stats_overlay = None
         self.ui_manager.close_all()

@@ -1,4 +1,6 @@
-"""Tools menu, summary strip controls, theme toggle, and update check mixin for `MainMenu`."""
+"""
+Tools menu, summary strip controls, theme toggle, and update check mixin for `MainMenu`.
+"""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional, cast
@@ -14,11 +16,12 @@ from ...utils import track_worker
 from ..theme import (
     UiIcon,
     apply_button_icon,
-    apply_theme,
+    apply_theme_with_loading,
     get_active_palette,
     get_active_theme_name,
     get_themed_icon,
 )
+from ..tutorial import TutorialManager
 from ..updater import UpdateCheckWorker
 
 if TYPE_CHECKING:
@@ -59,6 +62,7 @@ class _MainMenuControlsMixin:
             auto_check: bool = True,
         ) -> None: ...
         def open_help(self, topic_id: Optional[str] = None) -> None: ...
+        def show_tutorial_welcome(self) -> None: ...
         def open_console(self) -> None: ...
         def request_shutdown(self) -> None: ...
         def _adjust_size_if_needed(self) -> None: ...
@@ -96,6 +100,14 @@ class _MainMenuControlsMixin:
         )
         help_act.triggered.connect(lambda: self.open_help())
 
+        tutorials_menu = TutorialManager.get().build_tours_menu(
+            menu,
+            on_show_welcome=self.show_tutorial_welcome,
+        )
+        tutorials_menu.setTitle("Interactive Tutorials")
+        tutorials_menu.setIcon(get_themed_icon(UiIcon.COMPASS, size=16))
+        menu.addMenu(tutorials_menu)
+
         if SettingsManager.get().settings.enable_debug_mode:
             console_act = menu.addAction(
                 get_themed_icon(UiIcon.FILE_CODE, size=16), "Developer Console"
@@ -129,7 +141,7 @@ class _MainMenuControlsMixin:
 
     def _toggle_theme(self) -> None:
         next_theme = "light" if get_active_theme_name().lower() != "light" else "dark"
-        apply_theme(next_theme)
+        apply_theme_with_loading(next_theme, anchor=cast("QWidget", self))
 
     def _on_strip_toggle_pause(self) -> None:
         self.manager.toggle_pause()

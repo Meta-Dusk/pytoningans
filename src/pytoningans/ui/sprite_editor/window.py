@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import QMetaObject, QObject, Qt, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QImage, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -26,13 +26,17 @@ from PySide6.QtWidgets import (
 
 from ...core.audio import AudioManager, SystemSound
 from ...core.discord_rpc import DiscordRPCManager
+from ...core.keybinds import KeybindAction, KeybindManager
 from ...core.mod_manager import ModManager, resolve_mod_path
 from ...core.mod_manager.pixel_ops import DrawTool
 from ...core.mod_manager.sprite_ops import CombineSheetResult, save_sheet_image
+from ...core.settings import SettingsManager
 from ...utils import get_main_icon
+from ..hints import set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
-from ..theme import UiIcon, apply_button_icon, repolish
+from ..theme import PillGroupWidget, PillTone, UiIcon, apply_button_icon, repolish
 from ..title_bar import CustomTitleBar
+from ..tutorial import TourId, create_titlebar_tour_button
 from .canvas import ZOOM_STEPS, SpriteSheetCanvas
 from .combiner_panel import SheetCombinerPanel
 from .draw_panel import DrawToolsPanel
@@ -103,6 +107,10 @@ class SpriteEditorWindow(QWidget):
         root.setSpacing(0)
 
         self.title_bar = CustomTitleBar(self, "Sprite Editor")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.SPRITE_EDITOR)
+        )
+        set_window_help_topic(self, "builtin:mod_editor")
         root.addWidget(self.title_bar)
 
         body = QWidget()
@@ -156,10 +164,21 @@ class SpriteEditorWindow(QWidget):
 
         body_layout.addLayout(header_row)
 
-        self.info_banner = QLabel("No sprite sheet loaded.")
-        self.info_banner.setObjectName("BannerText")
-        self.info_banner.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        body_layout.addWidget(self.info_banner)
+        self.info_banner_frame = QFrame()
+        self.info_banner_frame.setObjectName("BannerStrip")
+        banner_layout = QHBoxLayout(self.info_banner_frame)
+        banner_layout.setContentsMargins(8, 5, 8, 5)
+        banner_layout.setSpacing(0)
+        self.info_pills = PillGroupWidget(
+            self.info_banner_frame,
+            h_spacing=6,
+            v_spacing=3,
+            align_center=True,
+            hide_when_empty=False,
+        )
+        self.info_pills.set_pills([("No sprite sheet loaded.", PillTone.MUTED)])
+        banner_layout.addWidget(self.info_pills)
+        body_layout.addWidget(self.info_banner_frame)
 
         # Splitter: Left Canvas | Right Tools
         splitter = QSplitter(Qt.Orientation.Horizontal)
@@ -221,8 +240,36 @@ class SpriteEditorWindow(QWidget):
         self.grip = CustomSizeGrip(self)
         self.grip.setFixedSize(16, 16)
 
-        self._undo_shortcut = QShortcut(QKeySequence.StandardKey.Undo, self)
-        self._redo_shortcut = QShortcut(QKeySequence.StandardKey.Redo, self)
+        self._undo_shortcut = QShortcut(QKeySequence(), self)
+        self._redo_shortcut = QShortcut(QKeySequence(), self)
+        self._sync_keybinds()
+        self._keybind_conn: Optional[QMetaObject.Connection] = (
+            SettingsManager.get().settings_changed.connect(self._sync_keybinds)
+        )
+
+    def _sync_keybinds(self) -> None:
+        km: KeybindManager = KeybindManager.get()
+        self._undo_shortcut.setKey(km.get_qkeysequence(KeybindAction.SPRITE_UNDO))
+        self._redo_shortcut.setKey(km.get_qkeysequence(KeybindAction.SPRITE_REDO))
+        undo_txt: str = km.get_display_text(KeybindAction.SPRITE_UNDO)
+        redo_txt: str = km.get_display_text(KeybindAction.SPRITE_REDO)
+        self.undo_btn.setToolTip(
+            f"Undo last sprite edit ({undo_txt})"
+            if undo_txt != "Unbound"
+            else "Undo last sprite edit"
+        )
+        self.redo_btn.setToolTip(
+            f"Redo sprite edit ({redo_txt})"
+            if redo_txt != "Unbound"
+            else "Redo sprite edit"
+        )
+        self.draw_panel.refresh_keybind_labels()
+
+    def _disconnect_keybind_settings(self) -> None:
+        conn: Optional[QMetaObject.Connection] = self._keybind_conn
+        if conn is not None:
+            self._keybind_conn = None
+            QObject.disconnect(conn)
 
     def _connect_signals(self) -> None:
         self.undo_btn.clicked.connect(self.undo)
@@ -421,24 +468,31 @@ class SpriteEditorWindow(QWidget):
 
     def _update_info_banner(self) -> None:
         if self._current_image is None or self._current_image.isNull():
-            self.info_banner.setText("No sprite sheet loaded.")
+            self.info_pills.set_pills([("No sprite sheet loaded.", PillTone.MUTED)])
             return
         w: int = self._current_image.width()
         h: int = self._current_image.height()
         tw: int = max(1, w // self._columns)
         th: int = max(1, h // self._rows)
         zoom_pct: int = int(round(self.canvas.zoom() * 100))
-        hover_txt: str = ""
+        pills: list[tuple[str, PillTone]] = [
+            (f"Sheet: {w} x {h} px", PillTone.NEUTRAL),
+            (f"Grid: {self._columns} x {self._rows}", PillTone.NEUTRAL),
+            (f"Tile: {tw} x {th} px", PillTone.INFO),
+            (f"Zoom: {zoom_pct}%", PillTone.MUTED),
+        ]
         if self._hover_cell[0] >= 0 and self._hover_cell[1] >= 0:
-            hover_txt = f"  |  Hover: R{self._hover_cell[0]}:C{self._hover_cell[1]}"
-        px_txt: str = ""
+            pills.append((
+                f"Hover: R{self._hover_cell[0]}:C{self._hover_cell[1]}",
+                PillTone.INFO,
+            ))
         px_x, px_y, px_col = self._hover_pixel
         if px_x >= 0 and px_y >= 0 and px_col is not None:
-            px_txt = f"  |  Px: ({px_x}, {px_y}) {px_col.name(QColor.NameFormat.HexArgb).upper()}"
-        self.info_banner.setText(
-            f"Sheet: {w} x {h} px  |  Grid: {self._columns} x {self._rows}  |  "
-            f"Tile: {tw} x {th} px  |  Zoom: {zoom_pct}%{hover_txt}{px_txt}"
-        )
+            pills.append((
+                f"Px: ({px_x}, {px_y}) {px_col.name(QColor.NameFormat.HexArgb).upper()}",
+                PillTone.MUTED,
+            ))
+        self.info_pills.set_pills(pills)
 
     def _on_zoom_combo_changed(self, _index: int) -> None:
         if self._syncing_zoom:
@@ -507,20 +561,21 @@ class SpriteEditorWindow(QWidget):
             self.right_tabs.currentIndex() == self._draw_tab_idx
             and not isinstance(focus, (QLineEdit, QAbstractSpinBox))
         ):
-            key_map: dict[int, DrawTool] = {
-                Qt.Key.Key_B: DrawTool.PENCIL,
-                Qt.Key.Key_E: DrawTool.ERASER,
-                Qt.Key.Key_G: DrawTool.BUCKET,
-                Qt.Key.Key_I: DrawTool.EYEDROPPER,
-                Qt.Key.Key_L: DrawTool.LINE,
-                Qt.Key.Key_R: DrawTool.RECT,
-            }
-            key: int = event.key()
-            if key in key_map:
-                self.draw_panel.select_tool(key_map[key])
-                event.accept()
-                return
-            if key == Qt.Key.Key_X:
+            km: KeybindManager = KeybindManager.get()
+            action_map: tuple[tuple[KeybindAction, DrawTool], ...] = (
+                (KeybindAction.SPRITE_TOOL_PENCIL, DrawTool.PENCIL),
+                (KeybindAction.SPRITE_TOOL_ERASER, DrawTool.ERASER),
+                (KeybindAction.SPRITE_TOOL_BUCKET, DrawTool.BUCKET),
+                (KeybindAction.SPRITE_TOOL_EYEDROPPER, DrawTool.EYEDROPPER),
+                (KeybindAction.SPRITE_TOOL_LINE, DrawTool.LINE),
+                (KeybindAction.SPRITE_TOOL_RECT, DrawTool.RECT),
+            )
+            for action, tool in action_map:
+                if km.matches_key_event(action, event):
+                    self.draw_panel.select_tool(tool)
+                    event.accept()
+                    return
+            if km.matches_key_event(KeybindAction.SPRITE_SWAP_COLORS, event):
                 self.draw_panel.swap_colors()
                 event.accept()
                 return
@@ -698,6 +753,7 @@ class SpriteEditorWindow(QWidget):
     def force_close(self) -> None:
         """Closes permanently without unsaved-changes prompts."""
         self._force_close = True
+        self._disconnect_keybind_settings()
         self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
@@ -705,6 +761,7 @@ class SpriteEditorWindow(QWidget):
             if not self._confirm_discard("closing"):
                 event.ignore()
                 return
+        self._disconnect_keybind_settings()
         DiscordRPCManager.get().pop_context("sprite_editor")
         self.canvas.cleanup()
         super().closeEvent(event)

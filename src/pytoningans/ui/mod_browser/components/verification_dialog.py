@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from pytoningans.core.constants import VerificationStatus
-from pytoningans.utils import get_main_icon
+from pytoningans.utils import get_main_icon, run_async_task
 from ...theme import UiIcon, apply_button_icon
 from ...title_bar import CustomTitleBar
 from ..auth import AuthManager
@@ -74,26 +74,50 @@ class VerificationDialog(QDialog):
         self.pending_mods: list[dict] = []
         self.selected_mod: Optional[dict] = None
         
-        self.setWindowTitle("Admin Verification Panel"); self.setWindowIcon(get_main_icon())
+        self.setWindowTitle("Admin Verification Panel")
+        self.setWindowIcon(get_main_icon())
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Dialog)
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         self.resize(900, 600)
         
         self._setup_ui()
-        self._load_pending_mods()
-    
-    def exec(self) -> int:
-        if not self._check_admin():
+        self._start_admin_check()
+
+    def _start_admin_check(self) -> None:
+        """Verifies admin privileges asynchronously before loading pending mods."""
+        self.mod_list.clear()
+        self.mod_list.addItem("Verifying admin privileges...")
+        self.refresh_btn.setEnabled(False)
+        self.approve_btn.setEnabled(False)
+        self.reject_btn.setEnabled(False)
+        self.open_github_btn.setEnabled(False)
+
+        def _on_success(is_admin: object) -> None:
+            if not bool(is_admin):
+                QMessageBox.critical(
+                    self,
+                    "Access Denied",
+                    "You must be an admin to access this panel.",
+                )
+                self.reject()
+                return
+            self.refresh_btn.setEnabled(True)
+            self._load_pending_mods()
+
+        def _on_error(_exc: Exception) -> None:
             QMessageBox.critical(
-                self, "Access Denied", "You must be an admin to access this panel."
+                self,
+                "Access Denied",
+                "Could not verify admin privileges. Please check your connection.",
             )
-            return QDialog.DialogCode.Rejected
-        
-        return super().exec()
-    
-    def _check_admin(self) -> bool:
-        """Check if current user is an admin."""
-        return self.client.cloud.is_admin()
+            self.reject()
+
+        run_async_task(
+            self.client.cloud.is_admin,
+            on_success=_on_success,
+            on_error=_on_error,
+            guard=self,
+        )
     
     def _setup_ui(self) -> None:
         main_layout = QVBoxLayout(self)

@@ -13,9 +13,9 @@ For any **locally installed** or local workspace mod, you can inspect it inside 
 The reworked **VS Code-style** read-only inspector includes:
 
 * **Searchable Explorer Tree**: Browse mod assets, sprites, manifests, and multi-file/subfolder Python scripts with a live filename filter.
-* **Tabbed Read-Only Viewer**: Open multiple manifests and syntax-highlighted Python source files side by side with line numbers.
+* **Tabbed Read-Only Viewer**: Open multiple manifests and syntax-highlighted Python source files side by side with line numbers and an in-file find bar (`Ctrl+F`, customizable in **Settings → Keybinds**).
 * **Collapsible Problems Panel**: Displays issue counters right on the tab — stays collapsed when no issues are found, opens automatically when warnings or errors exist, and jumps straight to the offending line when clicked.
-* **Context Toolbar Actions**: Use **Re-scan** to re-run the static AST audit after edits, or **Open Folder** to inspect files in your file manager.
+* **Context Toolbar Actions**: Use **Re-scan** to re-run the static AST audit asynchronously (keeping large multi-file modpacks responsive), or **Open Folder** to inspect files in your file manager.
 
 ---
 

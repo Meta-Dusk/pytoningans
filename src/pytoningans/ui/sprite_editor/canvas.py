@@ -23,6 +23,7 @@ from ...core.mod_manager.pixel_ops import (
 from ..theme import get_active_palette
 
 if TYPE_CHECKING:
+    from PySide6.QtCore import QEvent
     from PySide6.QtGui import QMouseEvent, QPaintEvent, QResizeEvent, QWheelEvent, QFont
     from ..theme import ThemePalette
 
@@ -315,7 +316,7 @@ class SpriteSheetCanvas(QWidget):
             )
             self.update()
 
-    def paintEvent(self, _event: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         palette = get_active_palette()
         painter.fillRect(self.rect(), QColor(palette.bg_base))
@@ -610,7 +611,7 @@ class SpriteSheetCanvas(QWidget):
             return
         super().mouseReleaseEvent(event)
 
-    def leaveEvent(self, _event: object) -> None:
+    def leaveEvent(self, event: QEvent) -> None:
         if not self._is_panning and not self._is_drawing:
             if self._hover_pixel is not None or self._hover_cell != (-1, -1):
                 self._hover_pixel = None

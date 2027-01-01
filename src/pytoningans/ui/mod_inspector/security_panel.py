@@ -20,7 +20,14 @@ from PySide6.QtWidgets import (
 )
 
 from ...core.mod_manager.security import SecurityRiskLevel, SecuritySeverity
-from ..theme import IconLabel, UiIcon, apply_button_icon, get_active_palette
+from ..theme import (
+    IconLabel,
+    PillGroupWidget,
+    PillTone,
+    UiIcon,
+    apply_button_icon,
+    get_active_palette,
+)
 
 if TYPE_CHECKING:
     from ...core.mod_manager.security import SecurityIssue, SecurityReport
@@ -126,10 +133,12 @@ class SecurityOverviewWidget(QWidget):
         caps_hdr.setObjectName("SectionHeader")
         layout.addWidget(caps_hdr)
 
-        self.caps_lbl = QLabel("")
-        self.caps_lbl.setWordWrap(True)
-        self.caps_lbl.setObjectName("HelperText")
-        layout.addWidget(self.caps_lbl)
+        self.caps_pills = PillGroupWidget(body)
+        layout.addWidget(self.caps_pills)
+        self.caps_empty_lbl = QLabel("None detected (standard entity assets).")
+        self.caps_empty_lbl.setObjectName("HelperText")
+        self.caps_empty_lbl.setWordWrap(True)
+        layout.addWidget(self.caps_empty_lbl)
 
         layout.addStretch()
         scroll.setWidget(body)
@@ -192,9 +201,13 @@ class SecurityOverviewWidget(QWidget):
         self.stat_info[1].setText(str(info_cnt))
 
         if report.capabilities:
-            self.caps_lbl.setText("  |  ".join(report.capabilities))
+            self.caps_empty_lbl.hide()
+            self.caps_pills.set_pills(
+                [(cap, PillTone.INFO) for cap in report.capabilities]
+            )
         else:
-            self.caps_lbl.setText("None detected (standard entity assets).")
+            self.caps_pills.clear()
+            self.caps_empty_lbl.show()
 
 
 class ProblemsDrawerWidget(QWidget):

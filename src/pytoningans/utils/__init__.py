@@ -30,6 +30,8 @@ from .paths import (
     get_screenshots_directory,
     get_thumbnail_cache_directory,
     get_updates_cache_directory,
+    get_mod_preview_cache_directory,
+    get_mod_meta_cache_path,
     _DEFAULT_APP_VERSION,
     get_app_version,
 )
@@ -39,7 +41,13 @@ from .screenshot import (
     capture_window_screenshot,
 )
 
-from .workers import track_worker
+from .workers import (
+    AsyncTaskWorker,
+    run_async_task,
+    run_fire_and_forget,
+    track_worker,
+    wait_for_active_workers,
+)
 
 from .event_filters import (
     StrictClickWheelFilter
@@ -88,6 +96,8 @@ __all__ = [
     "get_screenshots_directory",
     "get_thumbnail_cache_directory",
     "get_updates_cache_directory",
+    "get_mod_preview_cache_directory",
+    "get_mod_meta_cache_path",
     "_DEFAULT_APP_VERSION",
     "get_app_version",
 
@@ -96,7 +106,11 @@ __all__ = [
     "capture_window_screenshot",
 
     # Workers
+    "AsyncTaskWorker",
+    "run_async_task",
+    "run_fire_and_forget",
     "track_worker",
+    "wait_for_active_workers",
     
     # Event Filters
     "StrictClickWheelFilter",

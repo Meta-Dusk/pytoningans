@@ -38,13 +38,26 @@ def get_entity_scene_hitbox(entity: BaseEntity) -> QRect:
     )
 
 
-def get_solid_colliders(entity: BaseEntity) -> list[tuple[BaseEntity, QRect]]:
+def get_solid_colliders(
+    entity: BaseEntity,
+    *,
+    query_rect: Optional[QRect] = None,
+) -> list[tuple[BaseEntity, QRect]]:
     """
     Returns `(other_entity, scene_hitbox)` for every 'body' hitbox of all active
     solid-collision objects in the same world as `entity`.
     """
     if entity.world is None:
         return []
+
+    if query_rect is not None and entity.world._frame_spatial_solids is not None:
+        candidates_spatial = entity.world._frame_spatial_solids.query_rect(
+            float(query_rect.left()),
+            float(query_rect.top()),
+            float(query_rect.right()),
+            float(query_rect.bottom()),
+        )
+        return [(other, rect) for other, rect in candidates_spatial if other is not entity]
 
     frame_solids: Optional[list[tuple[BaseEntity, QRect]]] = (
         entity.world._frame_solid_colliders
@@ -88,13 +101,20 @@ def find_solid_platforms(
     compound 'body' hitboxes this frame.
     Returns `(effective_ground_y, matched_solid_entity)`.
     """
-    colliders: list[tuple[BaseEntity, QRect]] = get_solid_colliders(entity)
-    if not colliders:
-        return ground_y, None
-
     bounds: QRect = get_compound_body_bounds(entity)
     compound_bottom_offset: int = bounds.y() + bounds.height()
     fall_step: float = max(8.0, entity.velocity_y + current_gravity + 4.0)
+    sweep_rect = QRect(
+        int(round(entity.x() + bounds.x())) - 4,
+        int(round(entity.y() + bounds.y())) - 12,
+        bounds.width() + 8,
+        bounds.height() + int(round(fall_step)) + 20,
+    )
+    colliders: list[tuple[BaseEntity, QRect]] = get_solid_colliders(
+        entity, query_rect=sweep_rect
+    )
+    if not colliders:
+        return ground_y, None
 
     best_floor: float = ground_y
     matched_solid: Optional[BaseEntity] = None

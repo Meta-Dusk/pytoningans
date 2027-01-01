@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.mod_manager.dependencies import (
     DependencyStatus,
     InstalledModVersion,
@@ -400,6 +401,7 @@ class DependenciesPanel(BasePanel):
         deps.append(dlg.result_spec)
         self._set_current_deps(deps, is_optional=is_optional)
         self._refresh_lists()
+        AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
 
     def _on_edit(self, *, is_optional: bool) -> None:
         target_list: QListWidget = self.opt_list if is_optional else self.req_list
@@ -425,6 +427,7 @@ class DependenciesPanel(BasePanel):
             deps[idx] = dlg.result_spec
             self._set_current_deps(deps, is_optional=is_optional)
             self._refresh_lists()
+            AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
 
     def _on_remove(self, *, is_optional: bool) -> None:
         target_list: QListWidget = self.opt_list if is_optional else self.req_list
@@ -436,3 +439,4 @@ class DependenciesPanel(BasePanel):
             deps.pop(row)
             self._set_current_deps(deps, is_optional=is_optional)
             self._refresh_lists()
+            AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)

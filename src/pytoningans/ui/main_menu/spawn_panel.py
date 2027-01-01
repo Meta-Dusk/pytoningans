@@ -12,11 +12,20 @@ from PySide6.QtGui import QGuiApplication, QScreen, QPixmap
 from ...core.world import WorldOverlay
 from ...core.settings import SettingsManager
 from ...core.spawning import SpawnAreaMode
+from ..hints import HintSpec, create_section_header_with_hint
 from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_catalog import (
     ModPickerPopup, clear_mod_preview_cache, load_mod_preview_pixmap
 )
-from ..theme import IconLabel, UiIcon, apply_button_icon, get_active_palette
+from ..theme import (
+    IconLabel,
+    PillGroupWidget,
+    PillTone,
+    UiIcon,
+    apply_button_icon,
+    entity_type_pill_tone,
+    get_active_palette,
+)
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
@@ -46,9 +55,26 @@ class SpawnPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(8)
 
-        spawn_label = QLabel("Spawn Objects:")
-        spawn_label.setObjectName("SectionHeader")
-        layout.addWidget(spawn_label)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Spawn Objects:",
+                HintSpec(
+                    title="Spawning Objects",
+                    summary=(
+                        "Browse installed entities, structures, or items and spawn "
+                        "them randomly inside an area or place them directly with "
+                        "your cursor."
+                    ),
+                    tips=(
+                        "Use {ui:Avoid Desktop Windows} to prevent spawning inside open windows.",
+                        "When multiple monitors are connected, choose a target screen above.",
+                    ),
+                    shortcuts=("{key:global.cancel_interactive}", "{key:global.context_hint}"),
+                    category="Quick Tip",
+                    help_topic="builtin:quickstart",
+                ),
+            )
+        )
 
         # Monitor Selection Row (Shown only if multiple monitors exist)
         self.monitor_layout = QHBoxLayout()
@@ -74,13 +100,15 @@ class SpawnPanel(QWidget):
 
         info_col = QVBoxLayout()
         info_col.setContentsMargins(0, 0, 0, 0)
-        info_col.setSpacing(1)
+        info_col.setSpacing(3)
         self.selected_name_lbl = QLabel("No mod selected")
         self.selected_name_lbl.setStyleSheet("font-weight: bold;")
-        self.selected_meta_lbl = QLabel("")
-        self.selected_meta_lbl.setObjectName("HelperText")
+        self.selected_meta_pills = PillGroupWidget(self, h_spacing=4, v_spacing=3)
+        self.selected_meta_empty_lbl = QLabel("")
+        self.selected_meta_empty_lbl.setObjectName("HelperText")
         info_col.addWidget(self.selected_name_lbl)
-        info_col.addWidget(self.selected_meta_lbl)
+        info_col.addWidget(self.selected_meta_pills)
+        info_col.addWidget(self.selected_meta_empty_lbl)
         selector_layout.addLayout(info_col, stretch=1)
 
         self.select_mod_btn = QPushButton("Browse")
@@ -278,11 +306,13 @@ class SpawnPanel(QWidget):
             self.selected_thumb_lbl.setPixmap(QPixmap())
             self.selected_thumb_lbl.setText("—")
             self.selected_name_lbl.setText("No mods available")
-            self.selected_meta_lbl.setText("Install or create a mod")
+            self.selected_meta_pills.clear()
+            self.selected_meta_empty_lbl.setText("Install or create a mod")
+            self.selected_meta_empty_lbl.show()
             self.outdated_warning_lbl.hide()
             return
 
-        pix = load_mod_preview_pixmap(entry, size=32)
+        pix: QPixmap = load_mod_preview_pixmap(entry, size=32)
         if not pix.isNull():
             self.selected_thumb_lbl.setText("")
             self.selected_thumb_lbl.setPixmap(pix)
@@ -291,11 +321,21 @@ class SpawnPanel(QWidget):
             self.selected_thumb_lbl.setText("?")
 
         self.selected_name_lbl.setText(entry.display_name)
-        pack_label = f"Pack: {entry.pack_name}" if entry.pack_name else "Standalone"
-        ver_label = f" • v{entry.app_version}" if entry.app_version else " • Legacy"
-        self.selected_meta_lbl.setText(
-            f"[{entry.entity_type.capitalize()}] {pack_label}{ver_label}"
-        )
+        self.selected_meta_empty_lbl.hide()
+        meta_pills: list[tuple[str, PillTone]] = [
+            (entry.entity_type.capitalize(), entity_type_pill_tone(entry.entity_type)),
+            (
+                (f"Pack: {entry.pack_name}", PillTone.PACK)
+                if entry.pack_name
+                else ("Standalone", PillTone.NEUTRAL)
+            ),
+            (
+                (f"v{entry.app_version}", PillTone.MUTED)
+                if entry.app_version
+                else ("Legacy", PillTone.WARNING)
+            ),
+        ]
+        self.selected_meta_pills.set_pills(meta_pills)
         if entry.is_outdated and entry.outdated_reason:
             self.outdated_warning_lbl.setText(f"Outdated: {entry.outdated_reason}")
             self.outdated_warning_lbl.show()

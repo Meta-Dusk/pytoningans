@@ -23,6 +23,7 @@ from shiboken6 import isValid
 from ....core.audio import AudioManager, SystemSound
 from ....core.settings import SettingsManager
 from ....utils import formatted_size, get_base_path
+from ...hints import HintSpec, create_section_header_with_hint
 from ...ui_sounds import mark_silent_click
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
@@ -93,9 +94,24 @@ class AudioTab(BaseSettingsTab):
         layout.addWidget(create_separator())
 
         # Optional Audio Engine
-        engine_header = QLabel("Audio Engine (Optional):")
-        engine_header.setObjectName("SectionHeader")
-        layout.addWidget(engine_header)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Audio Engine (Optional):",
+                HintSpec(
+                    title="Optional Audio Engine",
+                    summary=(
+                        "Controls the lazy-loaded QtMultimedia audio engine, UI click "
+                        "sounds, and mixer channels."
+                    ),
+                    tips=(
+                        "Disable completely to free audio memory and skip initializing QtMultimedia.",
+                        "Use 'Mute All Audio' or the Control Panel speaker button to silence temporarily.",
+                    ),
+                    category="Audio",
+                    help_topic="builtin:physics_limits",
+                ),
+            )
+        )
 
         engine_note = QLabel(
             "Disable to release all audio memory and skip initializing QtMultimedia."

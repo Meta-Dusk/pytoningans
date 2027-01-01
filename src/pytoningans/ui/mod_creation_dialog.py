@@ -28,7 +28,7 @@ from ..core.mod_manager import (
 )
 from ..utils.paths import get_app_version
 from .title_bar import CustomTitleBar
-from .tool_tip import ToolTipLabel
+from .hints import clean_hint_title, create_hint_widget, hint_spec_from_text
 from .mod_browser.auth import AuthManager
 
 if TYPE_CHECKING:
@@ -259,15 +259,14 @@ class ModCreationDialog(QDialog):
                 self.rows_spin.setValue(len(EntityState))
 
     def _create_info_label(self, text: str, tooltip_text: str) -> QWidget:
-        widget = QWidget()
-        layout = QHBoxLayout(widget)
-        layout.setContentsMargins(0, 0, 0, 0)
         lbl = QLabel(text)
-        icon_lbl = ToolTipLabel(text="[?]", tooltip_text=tooltip_text)
-        layout.addWidget(lbl)
-        layout.addWidget(icon_lbl)
-        layout.addStretch()
-        return widget
+        spec = hint_spec_from_text(
+            clean_hint_title(text, fallback="New Mod"),
+            tooltip_text,
+            category="New Mod",
+            help_topic="builtin:mod_manager",
+        )
+        return create_hint_widget(lbl, spec, spacing=5)
 
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
         if event.mimeData().hasUrls():

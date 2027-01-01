@@ -113,7 +113,8 @@ class DebugHitboxOverlayItem(QGraphicsItem):
     def paint(
         self,
         painter: QPainter,
-        _: QStyleOptionGraphicsItem,
+        option: QStyleOptionGraphicsItem,
+        /,
         widget: Optional[QWidget] = None,
     ) -> None:
         if not self.entity or not self.isVisible():

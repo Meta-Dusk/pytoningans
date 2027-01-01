@@ -20,9 +20,11 @@ from ..core.api import BaseModPack, IUIContainer
 from ..core.custom_ui import CustomUIContainer
 from ..core.mod_manager.discovery import get_available_packs
 from ..core.mod_manager.modpack import ModPackRegistry
+from .hints import set_window_help_topic
 from .mod_editor.components import CustomSizeGrip
 from .title_bar import CustomTitleBar
 from .theme import get_main_icon
+from .tutorial import TourId, create_titlebar_tour_button
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QCloseEvent, QResizeEvent
@@ -64,6 +66,10 @@ class ModSettingsDialog(QWidget):
         root.setSpacing(0)
 
         self.title_bar = CustomTitleBar(self, "Mod Settings")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.MOD_SETTINGS)
+        )
+        set_window_help_topic(self, "builtin:mod_manager")
         root.addWidget(self.title_bar)
 
         body = QWidget(self)

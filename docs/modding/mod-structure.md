@@ -57,7 +57,7 @@ Below is a simplified example matching the current schema (`v14`):
   "dependencies": ["basketball_stuff>=1.0.0"],
   "optional_dependencies": ["festivities~=1.0"],
   "version": 14,
-  "app_version": "0.15.0",
+  "app_version": "0.17.0",
   "columns": 4,
   "rows": 4,
   "scale": 1.0,
@@ -117,7 +117,7 @@ Below is a simplified example matching the current schema (`v14`):
 ## Config & App Versioning
 
 PyToNingans tracks compatibility with both the numeric config schema (`version`, defined by
-`CURRENT_CONFIG_VERSION = 14`) and the target app version (`app_version`, e.g. `"0.15.0"`).
+`CURRENT_CONFIG_VERSION = 14`) and the target app version (`app_version`, e.g. `"0.17.0"`).
 
 * If a mod or modpack targets an older schema or lacks `app_version`, the app flags it with an
   outdated/legacy warning badge.
@@ -198,6 +198,14 @@ under `sound_mappings` (or trigger them directly from `behavior.py` / `pack.py`)
   * **Sound Effects Panel**: Declare sounds, bind `ModSoundEvent` hooks, tweak weights/speed/loop/overlap, and test with the unified seekable audio preview bar.
   * **Unsaved-Changes Tracking**: Displays `*` in the window title and an `Unsaved` pill badge, prompting **Save / Discard / Cancel** before closing or switching mods.
 * The **Mod Manager Hub** lets you **enable or disable** installed mods (plus **Enable All** / **Disable All** bulk actions), **transfer** standalone mods into or out of modpacks, browse icon-tagged right-click context menus, and displays a smooth loading screen while scanning large libraries.
+
+### Sprite Editor
+
+Open the dedicated **Sprite Editor** from the **Mod Editor** or **Mod Manager Hub** to build and touch up sprite sheets:
+
+* **Combine Sheets**: Stitch multiple strip or frame PNGs into a single sprite sheet grid.
+* **Sheet Tools**: Resize with *Nearest-Neighbor* (crisp pixel art) or *Bilinear* resampling, auto-trim empty borders, pad/crop cell canvases, flip horizontally or vertically, and bake mod crop and stride values.
+* **Per-Pixel Drawing**: Draw directly on frames with **Pencil** (`B`), **Eraser** (`E`), **Fill Bucket** (`G`), **Color Picker** (`I`), **Line** (`L`), **Rectangle** (`R`), and **Swap Colors** (`X`). Supports cell isolation mode, 20-step Undo/Redo (`Ctrl+Z` / `Ctrl+Y`), middle-mouse panning, and scroll-wheel zooming. All shortcuts are customizable in **Settings → Keybinds**.
 
 ### Force Upgrading Configs
 

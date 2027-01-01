@@ -3,14 +3,15 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 from PySide6.QtWidgets import QFormLayout, QLabel, QMessageBox, QPushButton, QVBoxLayout
 
-from pytoningans.core.mod_manager import (
+from ....core.audio import AudioManager, SystemSound
+from ....core.mod_manager import (
     create_pack_script,
     get_pack_script_path,
     has_pack_script,
     remove_pack_script,
 )
-from pytoningans.ui.mod_editor.components import CollapsibleSection
-from pytoningans.utils import open_script_in_editor
+from ..components import CollapsibleSection
+from ....utils import open_script_in_editor
 from .base_panel import BasePanel
 
 if TYPE_CHECKING:
@@ -98,6 +99,8 @@ class ModPackControllerPanel(BasePanel):
         result = create_pack_script(pack_dir, pack_name=pack_name)
         if not result.success:
             QMessageBox.warning(self, "Modpack Controller", result.message)
+        else:
+            AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         self.load_data()
 
     def _open_script(self) -> None:
@@ -130,4 +133,6 @@ class ModPackControllerPanel(BasePanel):
         result = remove_pack_script(pack_dir)
         if not result.success:
             QMessageBox.warning(self, "Modpack Controller", result.message)
+        else:
+            AudioManager.get().play_ui_action(SystemSound.ACTION_DELETE)
         self.load_data()
