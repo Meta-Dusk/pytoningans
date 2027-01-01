@@ -1,0 +1,446 @@
+"""Unit and headless Qt tests for the 2D fluid simulation engine and API."""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+from typing import Any, cast
+
+from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt
+from PySide6.QtGui import QImage, QMouseEvent, QPainter
+from PySide6.QtWidgets import QApplication, QStyleOptionGraphicsItem
+
+from pytoningans.core.api import (
+    FLUID_PRESETS,
+    FluidPresetId,
+    FluidRenderMode,
+    FluidToolMode,
+    IFluidSimulation,
+)
+from pytoningans.core.custom_ui.windows import CustomModWindow
+from pytoningans.core.entity_manager import EntityManager
+from pytoningans.core.fluid import FluidSolver
+from pytoningans.core.mod_manager import (
+    ModManager,
+    ModPackRegistry,
+    get_available_packs,
+)
+from pytoningans.core.settings import SettingsManager
+from pytoningans.ui.mod_editor.components.layout_widgets import CustomSizeGrip
+from pytoningans.ui.mod_settings_dialog import ModSettingsDialog
+from pytoningans.ui.settings_dialog import SettingsDialog, SettingsTab
+from pytoningans.ui.theme import apply_theme
+
+
+class _DummyLocks:
+    physics: bool = True
+
+
+class _DummyPhysicsSys:
+    is_grounded: bool = True
+
+
+class _DummyModManager:
+    def get_hitbox_rect(self) -> QRect:
+        return QRect(0, 0, 40, 40)
+
+
+class _DummyEntity:
+    """Minimal duck-typed body for testing 2-way fluid coupling."""
+
+    def __init__(
+        self, x: float, y: float, vx: float = 0.0, vy: float = 0.0
+    ) -> None:
+        self._x: float = x
+        self._y: float = y
+        self.velocity_x: float = vx
+        self.velocity_y: float = vy
+        self.is_dragged: bool = False
+        self.is_physics_enabled: bool = True
+        self.is_dead: bool = False
+        self.is_held: bool = False
+        self.locks = _DummyLocks()
+        self.physics_sys = _DummyPhysicsSys()
+        self.mod_manager = _DummyModManager()
+        self.body_rect = QRect(0, 0, 40, 40)
+        self.current_hitbox = QRect(0, 0, 40, 40)
+        self.current_extra_hitboxes: list[tuple[str, QRect]] = []
+
+    def x(self) -> float:
+        return self._x
+
+    def y(self) -> float:
+        return self._y
+
+    def get_body_hitboxes_local(self) -> list[QRect]:
+        return [QRect(0, 0, 40, 40)]
+
+    def boundingRect(self) -> QRectF:
+        return QRectF(0.0, 0.0, 40.0, 40.0)
+
+
+def test_fluid_solver_gravity_obstacles_pressure_and_tools() -> None:
+    solver = FluidSolver(
+        material=FLUID_PRESETS[FluidPresetId.WATER], max_particles=50
+    )
+    # Max particle cap honored
+    assert solver.spawn_burst(100.0, 50.0, count=80, radius=10.0, speed_spread=0.0) == 50
+    assert solver.count == 50
+
+    # Pressure separates tightly stacked particles
+    for _ in range(10):
+        solver.step(0.016, 400.0, 300.0)
+    spread_x: float = max(solver.xs) - min(solver.xs)
+    assert spread_x > 18.0
+
+    # 4-sided obstacle rect holds pooling fluid out of its interior (particles may cascade off edges)
+    obs = [(60.0, 140.0, 180.0, 180.0)]
+    solver.clear()
+    solver.spawn_burst(120.0, 110.0, count=12, radius=16.0, speed_spread=5.0)
+    r: float = solver.material.particle_radius
+    for _ in range(45):
+        solver.step(0.016, 400.0, 300.0, obstacle_rects=obs)
+        assert not any(
+            (60.0 - r + 1.0) < x < (180.0 + r - 1.0)
+            and (140.0 - r + 1.0) < y < (180.0 + r - 1.0)
+            for x, y in zip(solver.xs, solver.ys)
+        )
+    # Verify fluid settled onto the obstacle or cascaded off its edges
+    assert any(y >= 120.0 for y in solver.ys)
+
+    # Sample, radial impulse, and drain tools
+    sample = solver.sample_at(120.0, 125.0, radius=80.0)
+    assert sample.count > 0
+    assert sample.density > 0.0
+
+    affected: int = solver.apply_radial_impulse(
+        120.0, 125.0, radius=90.0, strength=200.0, swirl=300.0
+    )
+    assert affected > 0
+
+    removed: int = solver.drain_circle(120.0, 125.0, radius=400.0)
+    assert removed == 12
+    assert solver.count == 0
+
+
+def test_fluid_two_way_entity_coupling() -> None:
+    solver = FluidSolver(
+        material=FLUID_PRESETS[FluidPresetId.WATER], max_particles=200
+    )
+    # Dense pool around (100..140, 100..140)
+    for gx in range(102, 142, 8):
+        for gy in range(102, 142, 8):
+            solver.spawn_particle(float(gx), float(gy), 0.0, 0.0)
+    solver.step(0.016, 400.0, 300.0)
+
+    ent = _DummyEntity(100.0, 100.0, vx=4.0, vy=5.0)
+    orig_vxs = list(solver.vxs)
+    orig_vys = list(solver.vys)
+    solver.couple_entities(0.016, [cast(Any, ent)], [])
+
+    # Fluid applies buoyancy (reduces downward speed) and drag (reduces horizontal speed)
+    assert ent.velocity_y < 5.0
+    assert ent.velocity_x < 4.0
+    # Entity splashes/displaces fluid particles
+    moved_particles: int = sum(
+        1
+        for i in range(solver.count)
+        if abs(solver.vxs[i] - orig_vxs[i]) > 1.0
+        or abs(solver.vys[i] - orig_vys[i]) > 1.0
+    )
+    assert moved_particles > 0
+
+    # Zero ping-pong: horizontal velocity settles calmly over 20 ticks
+    rest_ent = _DummyEntity(100.0, 100.0, vx=0.5, vy=0.0)
+    for _ in range(20):
+        solver.step(0.016, 400.0, 300.0)
+        solver.couple_entities(0.016, [cast(Any, rest_ent)], [])
+    assert abs(rest_ent.velocity_x) < 1.0
+
+
+def test_fluid_renderer_all_three_modes_paint_cleanly(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        fl = world.fluid
+        assert isinstance(fl, IFluidSimulation)
+        fl.spawn_burst(120.0, 120.0, count=40, radius=24.0, speed_spread=20.0)
+        fl.update(0.016, 300.0, 300.0)
+
+        for mode in (
+            FluidRenderMode.METABALL,
+            FluidRenderMode.DROPLET,
+            FluidRenderMode.PIXEL,
+            FluidRenderMode.ASCII,
+        ):
+            fl.set_render_mode(mode)
+            canvas = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+            canvas.fill(0)
+            painter = QPainter(canvas)
+            opt = QStyleOptionGraphicsItem()
+            opt.exposedRect = QRectF(0.0, 0.0, 300.0, 300.0)
+            fl.graphics_item.paint(painter, opt, None)
+            painter.end()
+
+            non_zero_alpha: int = 0
+            for y in range(60, 180, 4):
+                for x in range(60, 180, 4):
+                    if canvas.pixelColor(x, y).alpha() > 0:
+                        non_zero_alpha += 1
+            assert non_zero_alpha > 0, f"Mode {mode} painted no visible pixels"
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_fluid_simulation_emitters_tools_and_cleanup(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        fl = world.fluid
+        assert isinstance(fl, IFluidSimulation)
+
+        # Emitter spawns particles over ticks
+        eid: int = fl.add_emitter(100.0, 40.0, rate=120.0, spread=10.0)
+        assert len(fl.list_emitters()) == 1
+        fl.update(0.02, 400.0, 300.0)
+        fl.update(0.02, 400.0, 300.0)
+        assert fl.count > 0
+        assert em._has_active_world_objects() is True
+
+        # Tool activation toggles world capture backing
+        fl.set_active_tool(FluidToolMode.POUR, brush_radius=40.0, brush_rate=60.0)
+        assert fl.is_tool_active is True
+        assert world.capture_item.isVisible() is True
+
+        # Removing emitter works
+        assert fl.remove_emitter(eid) is True
+        assert len(fl.list_emitters()) == 0
+
+        # Cleanup resets tool, emitters, particles, and capture backing
+        fl.cleanup()
+        assert fl.count == 0
+        assert fl.is_tool_active is False
+        assert world.capture_item.isVisible() is False
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_fluid_taskbar_clamping_rising_floor_and_faucet_ux(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    isolated_settings.update_settings(enable_taskbar_physics=True)
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        fl = world.fluid
+        fl.set_interaction_flags(collide_windows=False)
+
+        # Spawn particles inside and below a bottom taskbar rect
+        for x in range(80, 220, 20):
+            fl.spawn_particle(float(x), 275.0, 0.0, 50.0)
+        fl.update(
+            0.016,
+            400.0,
+            300.0,
+            taskbar_rects=[QRect(0, 250, 400, 50)],
+        )
+        r: float = fl.material.particle_radius
+        assert all(y <= 250.0 - r + 0.5 for y in fl.solver.ys)
+
+        # Rising taskbar lifts particles above new floor
+        lifted: int = fl.push_from_rising_floor(210.0, 40.0)
+        assert lifted > 0
+        assert all(y <= 210.0 - r + 0.5 for y in fl.solver.ys)
+
+        # Faucet UX: Right-Click exits tool mode WITHOUT deleting placed faucets
+        fl.clear()
+        fl.set_active_tool(FluidToolMode.FAUCET)
+        pt_faucet = QPointF(150.0, 80.0)
+        left_press = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            pt_faucet,
+            pt_faucet,
+            Qt.MouseButton.LeftButton,
+            Qt.MouseButton.LeftButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        right_press = QMouseEvent(
+            QEvent.Type.MouseButtonPress,
+            pt_faucet,
+            pt_faucet,
+            Qt.MouseButton.RightButton,
+            Qt.MouseButton.RightButton,
+            Qt.KeyboardModifier.NoModifier,
+        )
+        assert fl.handle_mouse_press(left_press) is True
+        assert len(fl.list_emitters()) == 1
+        assert fl.handle_mouse_press(right_press) is True
+        assert fl.is_tool_active is False
+        assert len(fl.list_emitters()) == 1
+
+        # Left-Click directly on existing faucet removes it (toggle off)
+        fl.set_active_tool(FluidToolMode.FAUCET)
+        assert fl.handle_mouse_press(left_press) is True
+        assert len(fl.list_emitters()) == 0
+
+        # Recycling lets emitters continue updating after hitting max_particles
+        fl.update_physics(max_particles=12)
+        fl.spawn_burst(100.0, 100.0, count=12, radius=10.0)
+        assert fl.count == 12
+        assert fl.spawn_particle(200.0, 50.0, 0.0, 0.0, recycle=True) is True
+        assert fl.count == 12
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_fluid_extension_pack_lifecycle(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    mods_dir: Path = tmp_path / "mods"
+    pack_dir: Path = mods_dir / "mini_fluid_ext"
+    pack_dir.mkdir(parents=True)
+    (pack_dir / "pack.json").write_text(
+        json.dumps(
+            {
+                "id": "mini_fluid_ext",
+                "name": "Mini Fluid Ext",
+                "pack_type": "extension",
+                "version": "1.0.0",
+                "app_version": "0.17.0",
+                "author": "Tester",
+                "description": "Test extension using world.fluid",
+                "shared_script": "pack.py",
+                "sub_mods": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (pack_dir / "pack.py").write_text(
+        (
+            "from api import BaseModPack, PackMenuAction\n"
+            "class MiniFluid(BaseModPack):\n"
+            "    def on_pack_loaded(self) -> None:\n"
+            "        self.unloaded = False\n"
+            "    def get_menu_actions(self) -> list[PackMenuAction]:\n"
+            "        return [PackMenuAction(label='Splash', callback=self._splash)]\n"
+            "    def _splash(self) -> None:\n"
+            "        for w in self.entity_manager.active_worlds:\n"
+            "            w.fluid.spawn_burst(100.0, 100.0, count=8)\n"
+            "    def on_pack_unloaded(self) -> None:\n"
+            "        self.unloaded = True\n"
+        ),
+        encoding="utf-8",
+    )
+
+    ModPackRegistry.clear()
+    em = EntityManager(ModManager(mods_dir.as_posix()))
+    try:
+        packs = get_available_packs(mods_dir)
+        assert "mini_fluid_ext" in packs
+        pack = packs["mini_fluid_ext"]
+        actions = pack.get_menu_actions()
+        assert len(actions) == 1
+        actions[0].callback()
+        assert em.active_worlds[0].fluid.count == 8
+
+        ctrl = pack.controller
+        em.shutdown()
+        assert ctrl is not None and getattr(ctrl, "unloaded", False) is True
+    finally:
+        ModPackRegistry.clear()
+        ModPackRegistry.set_entity_manager(None)
+        qapp.processEvents()
+
+
+def test_settings_dialog_lazy_tabs_avoid_translucent_black_background(
+    qapp: QApplication, isolated_settings: SettingsManager
+) -> None:
+    apply_theme("dark")
+    dlg = SettingsDialog()
+    try:
+        dlg.tabs.setCurrentIndex(int(SettingsTab.DeveloperAndDebugging))
+        dlg.show()
+        qapp.processEvents()
+        dev_tab = dlg._tabs_by_id[SettingsTab.DeveloperAndDebugging]
+        dev_scroll = dlg._tab_scrolls[SettingsTab.DeveloperAndDebugging]
+        assert not dev_tab.testAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        assert dev_tab.objectName() == "SettingsTabContent"
+        assert dev_scroll.objectName() == "SettingsTabScroll"
+        assert dev_scroll.viewport().objectName() == "SettingsTabViewport"
+
+        pix = dev_scroll.viewport().grab()
+        img = pix.toImage()
+        # Verify viewport background is themed (not pure black from WA_TranslucentBackground)
+        sample = img.pixelColor(max(1, img.width() - 8), max(1, img.height() - 8))
+        assert (sample.red(), sample.green(), sample.blue()) != (0, 0, 0)
+    finally:
+        dlg.close()
+        dlg.deleteLater()
+        qapp.processEvents()
+
+
+def test_custom_mod_window_has_resize_grip_and_mod_settings_discovers_extension(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    mods_dir: Path = tmp_path / "mods"
+    pack_dir: Path = mods_dir / "settings_fluid_ext"
+    pack_dir.mkdir(parents=True)
+    (pack_dir / "pack.json").write_text(
+        json.dumps(
+            {
+                "id": "settings_fluid_ext",
+                "name": "Settings Fluid Ext",
+                "pack_type": "extension",
+                "version": "1.0.0",
+                "app_version": "0.17.0",
+                "author": "Tester",
+                "description": "Test extension exposing build_settings_ui",
+                "shared_script": "pack.py",
+                "sub_mods": [],
+            }
+        ),
+        encoding="utf-8",
+    )
+    (pack_dir / "pack.py").write_text(
+        (
+            "from api import BaseModPack\n"
+            "class ExtWithSettings(BaseModPack):\n"
+            "    def build_settings_ui(self, ui) -> None:\n"
+            "        ui.add_label('Extension Settings OK')\n"
+        ),
+        encoding="utf-8",
+    )
+
+    ModPackRegistry.clear()
+    em = EntityManager(ModManager(mods_dir.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        win = world.ui.create_window("Fluid Studio Test", width=460, height=640)
+        assert isinstance(win, CustomModWindow)
+        assert isinstance(win.grip, CustomSizeGrip)
+        win.show()
+        win.resize(520, 700)
+        qapp.processEvents()
+        assert win.grip.x() == win.width() - win.grip.width() - 2
+        assert win.grip.y() == win.height() - win.grip.height() - 2
+        win.close()
+
+        ms_dlg = ModSettingsDialog(em)
+        try:
+            ms_dlg.refresh_panels(rescan=True)
+            labels = [ms_dlg.panel_list.item(i).text() for i in range(ms_dlg.panel_list.count())]
+            assert "Settings Fluid Ext" in labels
+        finally:
+            ms_dlg.close()
+            ms_dlg.deleteLater()
+    finally:
+        em.shutdown()
+        ModPackRegistry.clear()
+        ModPackRegistry.set_entity_manager(None)
+        qapp.processEvents()

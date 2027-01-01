@@ -37,8 +37,11 @@ but around medium effort required.
 
 ### [P4] Fluid Simulation Modpack
 
-- [ ] If optimized enough, then attempt making fluid simulations that would be able to interact with physics objects and such.
-- [ ] Make a custom menu, settings, and such for managing the particles and such!
+- [x] If optimized enough, then attempt making fluid simulations that would be able to interact with physics objects and such.
+- [x] Make a custom menu, settings, and such for managing the particles and such!
+- [ ] Stabilize fluid SPH pressure (normalize by density / Endoh-accurate scaling & substepping) to eliminate "popcorn" particle jumping.
+- [ ] Eliminate redundant fluid neighbor checks (cache Pass 1 neighbor pairs / 5-cell half-neighborhood traversal + spatial-grid cursor/brush queries).
+- [ ] Upgrade fluid appearance & sizing: sharp `0.5x` smooth Metaball, true nearest-neighbor Pixel/Voxel Liquid renderer with configurable block scale, and larger particle sizes (up to `32px`).
 
 ## Important Fixes
 

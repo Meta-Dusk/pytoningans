@@ -5,13 +5,15 @@ from ctypes import wintypes
 from typing import TYPE_CHECKING, Any, cast, Optional, Union
 
 from PySide6.QtCore import Qt, QPoint, QPointF, QEvent, QMetaObject, QObject, QRect
-from PySide6.QtGui import QColor, QBrush, QGuiApplication
+from PySide6.QtGui import QColor, QBrush, QCursor, QGuiApplication
 from PySide6.QtWidgets import QMainWindow, QGraphicsView, QGraphicsScene, QApplication
 
+from .api.fluid import FluidToolMode
 from .api.types import Pos2D, Rect2D
 from .constants import EntityState, RenderLayer
 from .entity.indicators import DamageNumberItem, FloatingTextItem
 from .entity.physics.helpers import get_body_hitboxes_local, get_compound_body_bounds
+from .fluid import FluidSimulation
 from .settings import SettingsManager
 from .hardware_accel import (
     BatchedFieldItem,
@@ -69,7 +71,7 @@ def _get_autohide_taskbar_edge() -> Optional[int]:
         return None
     return None
 
-
+# TODO: Refactor the world script to be more modular!
 class WorldView(QGraphicsView):
     """Specialized fullscreen view capturing mouse events for interactive placement."""
 
@@ -100,14 +102,26 @@ class WorldView(QGraphicsView):
                         self.overlay, cast("QMouseEvent", event)
                     ):
                         return True
+                    if self.overlay.fluid.handle_mouse_move(
+                        cast("QMouseEvent", event)
+                    ):
+                        return True
                 case QEvent.Type.MouseButtonPress:
                     if spawning_sys.handle_mouse_press(
                         self.overlay, cast("QMouseEvent", event)
                     ):
                         return True
+                    if self.overlay.fluid.handle_mouse_press(
+                        cast("QMouseEvent", event)
+                    ):
+                        return True
                 case QEvent.Type.MouseButtonRelease:
                     if spawning_sys.handle_mouse_release(
                         self.overlay, cast("QMouseEvent", event)
+                    ):
+                        return True
+                    if self.overlay.fluid.handle_mouse_release(
+                        cast("QMouseEvent", event)
                     ):
                         return True
         return super().eventFilter(watched, event)
@@ -121,6 +135,14 @@ class WorldView(QGraphicsView):
             for entity in self.overlay.active_entities:
                 if not entity.is_cursor_grabbed: continue
                 entity.release_cursor()
+            cancelled_fluid: bool = False
+            for world in self.overlay.entity_manager.active_worlds:
+                if world.fluid.is_tool_active:
+                    world.fluid.set_active_tool(FluidToolMode.NONE)
+                    cancelled_fluid = True
+            if cancelled_fluid:
+                event.accept()
+                return
         if self.overlay.entity_manager.spawning_system.handle_key_press(
             self.overlay, event
         ):
@@ -179,6 +201,11 @@ class WorldOverlay(QMainWindow):
         )
         self.capture_item.setZValue(RenderLayer.CAPTURE_BACKING)
         self.capture_item.setVisible(False)
+        self._spawning_input_capture: bool = False
+
+        self.fluid = FluidSimulation(self)
+        self.fluid.graphics_item.setZValue(RenderLayer.FLUID_LAYER)
+        self.scene.addItem(self.fluid.graphics_item)
         
         self.batched_field = BatchedParticleField()
         self.particle_manager = ParticleManager(
@@ -268,6 +295,7 @@ class WorldOverlay(QMainWindow):
             self._accel_settings_conn = None
             QObject.disconnect(conn)
         self.particle_manager.cleanup()
+        self.fluid.cleanup()
         super().closeEvent(event)
 
     def _apply_screen_geometry(self) -> None:
@@ -276,6 +304,7 @@ class WorldOverlay(QMainWindow):
         self.scene.setSceneRect(0, 0, overlay_geom.width(), overlay_geom.height())
         self.capture_item.setRect(0, 0, overlay_geom.width(), overlay_geom.height())
         self._batched_field_item.set_bounds(overlay_geom.width(), overlay_geom.height())
+        self.fluid.set_bounds(overlay_geom.width(), overlay_geom.height())
         self.setGeometry(overlay_geom)
         self._last_scene_height = overlay_geom.height()
         if (
@@ -299,6 +328,10 @@ class WorldOverlay(QMainWindow):
         """Lifts grounded/overlapping entities upward and applies an upward velocity kick."""
         dt_scale: float = max(1.0, dt_ms / 16.0)
         kick: float = min(18.0, max(5.5, (rise_px / dt_scale) * 1.4))
+
+        self.fluid.push_from_rising_floor(
+            new_floor_y, rise_px, horizontal_bounds=horizontal_bounds
+        )
 
         for obj in (*self.active_entities, *self.active_items, *self.active_structures):
             if (
@@ -386,7 +419,13 @@ class WorldOverlay(QMainWindow):
         Toggles invisible alpha=1 surface backing so
         Windows DWM hit tests the overlay.
         """
-        self.capture_item.setVisible(enabled)
+        self._spawning_input_capture = bool(enabled)
+        self.sync_input_capture()
+
+    def sync_input_capture(self) -> None:
+        """Updates input-capture backing visibility from spawning and fluid tools."""
+        active: bool = self._spawning_input_capture or self.fluid.is_tool_active
+        self.capture_item.setVisible(active)
         self.view.viewport().update()
         
     @staticmethod
@@ -407,8 +446,11 @@ class WorldOverlay(QMainWindow):
             x: int = ctypes.c_short(msg.lParam & 0xFFFF).value
             y: int = ctypes.c_short((msg.lParam >> 16) & 0xFFFF).value
             
-            # If interactive placement or region selection mode is active
-            if self.entity_manager.spawning_system.is_active:
+            # If interactive placement, region selection, or fluid tool mode is active
+            if (
+                self.entity_manager.spawning_system.is_active
+                or self.fluid.is_tool_active
+            ):
                 cursor_global = QPoint(x, y)
                 widget_under: Optional[QWidget] = QApplication.widgetAt(cursor_global)
                 if (
@@ -613,6 +655,7 @@ class WorldOverlay(QMainWindow):
         frame_aabbs_ref: Optional[
             dict[BaseEntity, tuple[float, float, float, float]]
         ] = None
+        frame_solids_ref: Optional[list[tuple[BaseEntity, QRect]]] = None
         try:
             # Tick static/interactive structures first
             if self.active_structures:
@@ -629,6 +672,7 @@ class WorldOverlay(QMainWindow):
                 for item in list(self.active_items):
                     item.update_systems(dt, centers)
             frame_aabbs_ref = self._frame_aabbs
+            frame_solids_ref = self._frame_solid_colliders
         finally:
             self._frame_all_objects = None
             self._frame_solid_colliders = None
@@ -673,12 +717,36 @@ class WorldOverlay(QMainWindow):
         elif self._batched_field_item.isVisible():
             self._batched_field_item.setVisible(False)
 
+        # Step per-world 2D fluid simulation & 2-way entity coupling
+        if self.fluid.has_activity:
+            scene_rect_fl: QRectF = self.scene.sceneRect()
+            cursor_local: Optional[tuple[float, float]] = None
+            if self.isVisible():
+                g_pos: QPoint = QCursor.pos()
+                geom: QRect = self.geometry()
+                lx: float = float(g_pos.x() - geom.x())
+                ly: float = float(g_pos.y() - geom.y())
+                if 0.0 <= lx <= geom.width() and 0.0 <= ly <= geom.height():
+                    cursor_local = (lx, ly)
+            self.fluid.update(
+                dt / 1000.0,
+                scene_rect_fl.width(),
+                scene_rect_fl.height(),
+                window_rects=self.active_window_rects,
+                taskbar_rects=self.active_taskbar_rects,
+                solid_colliders=frame_solids_ref,
+                entities=cast(list["BaseEntity"], self.active_entities),
+                items=cast(list["BaseEntity"], self.active_items),
+                cursor_local=cursor_local,
+            )
+
         total_load: int = (
             len(self.active_entities)
             + len(self.active_structures)
             + len(self.active_items)
             + len(self.particle_manager.active_particles)
             + self.batched_field.count
+            + self.fluid.count
         )
         self._accel_status = evaluate_accel_status(total_load)
         self.particle_manager.set_world_accel_engaged(self._accel_status.engaged)

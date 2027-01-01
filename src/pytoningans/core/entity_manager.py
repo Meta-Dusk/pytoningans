@@ -199,7 +199,8 @@ class EntityManager:
             bool(
                 w.particle_manager.active_particles or
                 w.particle_manager.active_emitters or
-                w.batched_field.count > 0
+                w.batched_field.count > 0 or
+                w.fluid.has_activity
             )
             for w in self.active_worlds
         )
@@ -628,7 +629,9 @@ class EntityManager:
             + len(self.active_structures)
             + len(self.active_items)
             + sum(
-                len(w.particle_manager.active_particles) + w.batched_field.count
+                len(w.particle_manager.active_particles)
+                + w.batched_field.count
+                + w.fluid.count
                 for w in self.active_worlds
             )
         )
@@ -647,6 +650,7 @@ class EntityManager:
         ModPackRegistry.set_entity_manager(None)
         self.ui_manager.close_all()
         for world in list(self.active_worlds):
+            world.fluid.cleanup()
             world.close()
         self.active_worlds.clear()
         QThreadPool.globalInstance().waitForDone(2000)

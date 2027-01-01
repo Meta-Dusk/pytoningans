@@ -101,6 +101,18 @@ from .modpack import (
     PackMenuAction,
 )
 
+from .fluid import (
+    FLUID_PRESETS,
+    FluidEmitterInfo,
+    FluidMaterialDTO,
+    FluidPresetId,
+    FluidRenderMode,
+    FluidSampleDTO,
+    FluidToolMode,
+    IFluidSimulation,
+    get_fluid_preset,
+)
+
 from .tags import TagContext
 
 from .ui import (
@@ -207,6 +219,17 @@ __all__ = [
     "ModPackType",
     "PackMenuAction",
     "TagContext",
+
+    # Fluid Simulation
+    "FLUID_PRESETS",
+    "FluidEmitterInfo",
+    "FluidMaterialDTO",
+    "FluidPresetId",
+    "FluidRenderMode",
+    "FluidSampleDTO",
+    "FluidToolMode",
+    "IFluidSimulation",
+    "get_fluid_preset",
 
     # Custom UI
     "HUDAnchor",

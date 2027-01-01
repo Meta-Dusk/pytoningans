@@ -189,7 +189,7 @@ class SettingsDialog(QDialog):
 
         scroll: QScrollArea = self._tab_scrolls[tid]
         tab: BaseSettingsTab = self._create_tab_widget(tid, scroll.viewport())
-        tab.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        tab.setObjectName("SettingsTabContent")
         scroll.setWidget(tab)
         tab.values_changed.connect(self._on_values_changed)
         self._tabs_by_id[tid] = tab

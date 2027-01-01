@@ -4,10 +4,11 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Callable, Optional, Sequence
 
 from PySide6.QtCore import QPoint, Qt
-from PySide6.QtGui import QCloseEvent, QGuiApplication, QMouseEvent
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import QFrame, QLayout, QScrollArea, QVBoxLayout, QWidget
 
-from pytoningans.core.api.ui import HUDAnchor
+from ..api import HUDAnchor
+from ...ui.mod_editor.components import CustomSizeGrip
 
 if TYPE_CHECKING:
     from pytoningans.core.api.ui import (
@@ -166,14 +167,17 @@ class CustomModWindow(_ContainerDelegationMixin, QWidget):
             flags |= Qt.WindowType.WindowStaysOnTopHint
         self.setWindowFlags(flags)
         self.setWindowTitle(str(title))
-        self.resize(max(180, int(width)), max(100, int(height)))
+        init_w: int = max(180, int(width))
+        init_h: int = max(100, int(height))
+        self.resize(init_w, init_h)
+        self.setMinimumSize(min(280, init_w), min(180, init_h))
 
         root_layout = QVBoxLayout(self)
         root_layout.setContentsMargins(0, 0, 0, 0)
         root_layout.setSpacing(0)
 
         self.title_bar = CustomTitleBar(
-            self, str(title), can_minimize=True, can_maximize=False
+            self, str(title), can_minimize=True, can_maximize=True
         )
         root_layout.addWidget(self.title_bar)
 
@@ -182,7 +186,7 @@ class CustomModWindow(_ContainerDelegationMixin, QWidget):
         scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         self._container = CustomUIContainer(
-            scroll, spacing=8, margins=(12, 10, 12, 12)
+            scroll, spacing=8, margins=(12, 10, 12, 18)
         )
         wrapper = QWidget(scroll)
         wrapper_layout = QVBoxLayout(wrapper)
@@ -191,6 +195,21 @@ class CustomModWindow(_ContainerDelegationMixin, QWidget):
         wrapper_layout.addWidget(self._container.widget)
         scroll.setWidget(wrapper)
         root_layout.addWidget(scroll, stretch=1)
+
+        self.grip = CustomSizeGrip(self)
+        self.grip.setFixedSize(16, 16)
+        self._position_grip()
+
+    def _position_grip(self) -> None:
+        self.grip.move(
+            self.width() - self.grip.width() - 2,
+            self.height() - self.grip.height() - 2,
+        )
+        self.grip.raise_()
+
+    def resizeEvent(self, event: QResizeEvent) -> None:
+        super().resizeEvent(event)
+        self._position_grip()
 
     def set_title(self, title: str) -> None:
         text = str(title)
@@ -211,6 +230,7 @@ class CustomModWindow(_ContainerDelegationMixin, QWidget):
         layout = self.layout()
         if layout is not None:
             layout.activate()
+        self._position_grip()
         super().show()
 
     def closeEvent(self, event: QCloseEvent) -> None:

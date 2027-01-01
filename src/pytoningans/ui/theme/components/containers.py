@@ -18,6 +18,13 @@ QTabWidget::pane {{
     padding: 10px;
 }}
 
+QScrollArea#SettingsTabScroll,
+QWidget#SettingsTabViewport,
+QWidget#SettingsTabContent {{
+    background-color: {p.tab_pane_bg};
+    border: none;
+}}
+
 QTabBar::tab {{
     background: {p.tab_bg};
     border: 1px solid {p.tab_border};

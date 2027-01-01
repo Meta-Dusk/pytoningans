@@ -16,14 +16,14 @@ def create_separator(parent: Optional[QWidget] = None) -> QFrame:
 
 
 def create_empty_tab_scroll(parent: Optional[QWidget] = None) -> QScrollArea:
-    """Creates a borderless transparent scroll area ready for deferred tab attachment."""
+    """Creates a borderless scroll area ready for deferred tab attachment."""
     scroll = QScrollArea(parent)
+    scroll.setObjectName("SettingsTabScroll")
     scroll.setWidgetResizable(True)
     scroll.setFrameShape(QFrame.Shape.NoFrame)
     scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
     scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAsNeeded)
-    scroll.setStyleSheet("QScrollArea { background: transparent; border: none; }")
-    scroll.viewport().setAutoFillBackground(False)
+    scroll.viewport().setObjectName("SettingsTabViewport")
     return scroll
 
 
@@ -36,6 +36,6 @@ def wrap_tab_in_scroll(
     on small screens or high DPI.
     """
     scroll: QScrollArea = create_empty_tab_scroll(parent)
-    widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+    widget.setObjectName("SettingsTabContent")
     scroll.setWidget(widget)
     return scroll
