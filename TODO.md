@@ -21,7 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P4] Add more types of mod/packs (such as mod/packs that only add UI, or a library mod, etc.); just in case a modder just wants to extend specific areas of the app, and not just the usual entities.
 - [P6] Make a GitHub banner for the repo.
 
 ### [P6] Immersive Conversations Modpack
@@ -43,7 +42,7 @@ but around medium effort required.
 
 ## Important Fixes
 
-None for now.
+- [P2] Make sure if a modder is logged in with an account, the author handle will be locked in, so that the modder can't accidentally change it (since the account's name will be used instead).
 
 ## Main Features
 

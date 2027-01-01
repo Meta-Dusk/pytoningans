@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Optional
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 
+from ...core.api.modpack import ModPackType
 from ...core.constants import EntityType
 
 if TYPE_CHECKING:
@@ -26,6 +27,12 @@ TYPE_COLORS: dict[str, QColor] = {
     EntityType.STRUCTURE: QColor("#7c3aed"),
     EntityType.ITEM: QColor("#d97706"),
 }
+PACK_TYPE_COLORS: dict[ModPackType, QColor] = {
+    ModPackType.CONTENT: QColor("#0891b2"),
+    ModPackType.UI: QColor("#0284c7"),
+    ModPackType.LIBRARY: QColor("#7c3aed"),
+    ModPackType.EXTENSION: QColor("#059669"),
+}
 PACK_BADGE_COLOR = QColor("#0891b2")
 COUNT_BADGE_COLOR = QColor("#475569")
 VERSION_BADGE_COLOR = QColor("#059669")
@@ -42,6 +49,7 @@ class CatalogFolderInfo:
     name: str
     is_standalone: bool
     pack_id: Optional[str] = None
+    pack_type: ModPackType = ModPackType.CONTENT
     folder_path: Optional[Path] = None
     version: str = ""
     app_version: str = ""

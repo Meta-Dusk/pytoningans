@@ -6,8 +6,9 @@ with shared runtime state, inter-entity communication, and custom context menus.
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Callable, Optional
 from dataclasses import asdict, dataclass, field
+from enum import StrEnum, unique
+from typing import TYPE_CHECKING, Any, Callable, Optional
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -17,9 +18,68 @@ if TYPE_CHECKING:
     from .ui import IUIContainer
 
 
+@unique
+class ModPackType(StrEnum):
+    """Supported modpack archetypes in PyToNingans."""
+
+    CONTENT = "content"
+    UI = "ui"
+    LIBRARY = "library"
+    EXTENSION = "extension"
+
+
+_PACK_TYPE_DISPLAY: dict[ModPackType, str] = {
+    ModPackType.CONTENT: "Content Pack",
+    ModPackType.UI: "UI Pack",
+    ModPackType.LIBRARY: "Library",
+    ModPackType.EXTENSION: "Extension",
+}
+
+_PACK_TYPE_TO_CATALOG: dict[ModPackType, str] = {
+    ModPackType.CONTENT: "pack",
+    ModPackType.UI: "ui_pack",
+    ModPackType.LIBRARY: "library",
+    ModPackType.EXTENSION: "extension",
+}
+
+_CATALOG_TO_PACK_TYPE: dict[str, ModPackType] = {
+    v: k for k, v in _PACK_TYPE_TO_CATALOG.items()
+}
+
+
+def normalize_pack_type(raw: Any) -> ModPackType:
+    """Normalizes a raw manifest value into a valid `ModPackType` (default `content`)."""
+    if isinstance(raw, ModPackType):
+        return raw
+    if not isinstance(raw, str):
+        return ModPackType.CONTENT
+    cleaned: str = raw.strip().lower()
+    for member in ModPackType:
+        if member.value == cleaned:
+            return member
+    return ModPackType.CONTENT
+
+
+def get_pack_type_display(pack_type: ModPackType | str) -> str:
+    """Returns a user-facing label for a `ModPackType`."""
+    return _PACK_TYPE_DISPLAY[normalize_pack_type(pack_type)]
+
+
+def pack_type_to_catalog_entity_type(pack_type: ModPackType | str) -> str:
+    """Maps a `ModPackType` to its community catalog `entity_type` string."""
+    return _PACK_TYPE_TO_CATALOG[normalize_pack_type(pack_type)]
+
+
+def catalog_entity_type_to_pack_type(entity_type: str) -> ModPackType:
+    """Maps a community catalog `entity_type` string back to `ModPackType`."""
+    return _CATALOG_TO_PACK_TYPE.get(
+        str(entity_type or "").strip().lower(), ModPackType.CONTENT
+    )
+
+
 @dataclass(slots=True, kw_only=True)
 class PackMenuAction:
-    """Action button added to an entity's desktop context menu by its parent modpack."""
+    """Action button added to an entity's desktop context menu or Control Panel Mod Tools."""
     label: str
     callback: Callable[[], None]
     tooltip: str = ""
@@ -29,6 +89,7 @@ class PackMenuAction:
 class ModPackConfig:
     id: str
     name: str
+    pack_type: ModPackType = ModPackType.CONTENT
     version: str = "1.0.0"
     app_version: str = ""
     author: str = ""
@@ -40,7 +101,9 @@ class ModPackConfig:
     optional_dependencies: list[str] = field(default_factory=list)
 
     def to_dict(self) -> dict[str, Any]:
-        return asdict(self)
+        data: dict[str, Any] = asdict(self)
+        data["pack_type"] = str(self.pack_type)
+        return data
 
 
 class BaseModPack:
@@ -86,6 +149,17 @@ class BaseModPack:
     def on_pack_loaded(self) -> None:
         """Called when the modpack manifest and controller are loaded into memory."""
         pass
+
+    def on_pack_unloaded(self) -> None:
+        """Called when the modpack is unloaded or the application shuts down."""
+        pass
+
+    def get_menu_actions(self) -> list[PackMenuAction]:
+        """
+        Optional hook returning quick-launch actions displayed under
+        **Control Panel -> Menu -> Mod Tools**.
+        """
+        return []
 
     def on_update(self, dt: int) -> None:
         """Called on every global engine tick with elapsed milliseconds `dt`."""

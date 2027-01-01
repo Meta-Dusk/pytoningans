@@ -11,6 +11,8 @@ from pytoningans.core.constants import EntityType
 from pytoningans.core.mod_manager import (
     ModPackRegistry,
     normalize_dependency_list,
+    normalize_pack_type,
+    pack_type_to_catalog_entity_type,
     resolve_mod_path,
     scan_pack_sub_mods,
 )
@@ -59,6 +61,8 @@ def inspect_local_mod_for_publish(target_dir: Path) -> LocalModPublishInfo:
         try:
             pack_data: dict[str, Any] = _read_json_dict(pack_json)
             entity_name = str(pack_data.get("name", entity_name))
+            pack_type = normalize_pack_type(pack_data.get("pack_type"))
+            entity_type = pack_type_to_catalog_entity_type(pack_type)
             pack_deps = tuple(normalize_dependency_list(pack_data.get("dependencies")))
             pack_opt_deps = tuple(
                 normalize_dependency_list(pack_data.get("optional_dependencies"))

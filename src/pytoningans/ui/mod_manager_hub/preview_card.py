@@ -6,6 +6,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ...core.api.modpack import ModPackType, get_pack_type_display
 from ...core.mod_manager import get_pack_script_path, has_pack_script
 from ..mod_catalog import load_folder_preview_pixmap, load_mod_preview_pixmap
 from ..theme import (
@@ -16,6 +17,7 @@ from ..theme import (
     entity_type_pill_tone,
     get_active_palette,
     get_themed_pixmap,
+    pack_type_pill_tone,
 )
 
 if TYPE_CHECKING:
@@ -158,9 +160,18 @@ class ModPreviewCard(QFrame):
 
         self.name_lbl.setText(folder.name)
         count: int = len(folder.entries)
-        meta_pills: list[tuple[str, PillTone]] = [
-            (f"{count} {'mod' if count == 1 else 'mods'}", PillTone.INFO),
-        ]
+        meta_pills: list[tuple[str, PillTone]] = []
+        if not folder.is_standalone:
+            meta_pills.append(
+                (
+                    get_pack_type_display(folder.pack_type),
+                    pack_type_pill_tone(folder.pack_type),
+                )
+            )
+        if folder.is_standalone or folder.pack_type == ModPackType.CONTENT or count > 0:
+            meta_pills.append(
+                (f"{count} {'mod' if count == 1 else 'mods'}", PillTone.INFO)
+            )
         if folder.version:
             meta_pills.append((f"v{folder.version}", PillTone.MUTED))
         if not folder.is_standalone:

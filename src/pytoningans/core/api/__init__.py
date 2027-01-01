@@ -96,6 +96,8 @@ from .behaviors import (
 
 from .modpack import (
     BaseModPack,
+    ModPackConfig,
+    ModPackType,
     PackMenuAction,
 )
 
@@ -201,6 +203,8 @@ __all__ = [
 
     # Modpacks & Tags
     "BaseModPack",
+    "ModPackConfig",
+    "ModPackType",
     "PackMenuAction",
     "TagContext",
 

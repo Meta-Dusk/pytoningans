@@ -643,6 +643,8 @@ class EntityManager:
             self._stats_overlay.cleanup()
             self._stats_overlay.close()
             self._stats_overlay = None
+        ModPackRegistry.clear()
+        ModPackRegistry.set_entity_manager(None)
         self.ui_manager.close_all()
         for world in list(self.active_worlds):
             world.close()

@@ -51,6 +51,7 @@ from .widgets import (
     PillSpec,
     PillTone,
     entity_type_pill_tone,
+    pack_type_pill_tone,
 )
 
 if TYPE_CHECKING:
@@ -98,6 +99,7 @@ __all__ = [
     "PillSpec",
     "PillTone",
     "entity_type_pill_tone",
+    "pack_type_pill_tone",
     "format_ui_rich_text",
     "render_rich_token_html",
     "resolve_shortcut_pills",

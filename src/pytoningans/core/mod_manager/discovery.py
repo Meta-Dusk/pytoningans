@@ -7,12 +7,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any, Optional
 
 from ...utils import get_mod_meta_cache_path
+from ..api.modpack import ModPackType
 from ..constants import EntityType
 from ..settings import SettingsManager
 from .dependencies import (
     DependencyResolutionSnapshot,
     invalidate_dependency_cache,
     normalize_dependency_list,
+    parse_dependency_spec,
     resolve_dependency_states,
 )
 from .modpack import ModPack, ModPackRegistry, load_pack_manifest
@@ -37,7 +39,7 @@ _DISK_META_CACHE: dict[str, dict[str, Any]] = {}
 _DISK_META_LOADED: bool = False
 _DISK_META_DIRTY: bool = False
 
-
+# TODO: Refactor the discovery script to be more modular!
 def _ensure_disk_meta_cache_loaded(cache_path: Optional[Path] = None) -> None:
     global _DISK_META_LOADED, _DISK_META_CACHE, _DISK_META_DIRTY
     if _DISK_META_LOADED:
@@ -410,6 +412,75 @@ def _load_pack_entries(
     return pack_name, visible
 
 
+def order_pack_dirs_by_dependencies(pack_dirs: list[Path]) -> list[Path]:
+    """
+    Orders modpack directories with Kahn's topological sort so dependencies
+    (especially `library` packs) load before packs that depend on them.
+    Cycles are broken deterministically without raising or dropping packs.
+    """
+    if len(pack_dirs) <= 1:
+        return list(pack_dirs)
+
+    info_by_id: dict[str, tuple[Path, ModPackType, tuple[str, ...]]] = {}
+    for pdir in pack_dirs:
+        manifest: Optional[ModPackConfig] = load_pack_manifest(pdir)
+        pid: str = manifest.id if manifest is not None else pdir.name
+        ptype: ModPackType = (
+            manifest.pack_type if manifest is not None else ModPackType.CONTENT
+        )
+        raw_deps: list[str] = []
+        if manifest is not None:
+            raw_deps.extend(manifest.dependencies)
+            raw_deps.extend(manifest.optional_dependencies)
+        dep_ids: tuple[str, ...] = tuple(
+            spec.mod_id
+            for raw in raw_deps
+            if (spec := parse_dependency_spec(raw)).is_valid and spec.mod_id
+        )
+        info_by_id[pid] = (pdir, ptype, dep_ids)
+
+    in_degree: dict[str, int] = {pid: 0 for pid in info_by_id}
+    dependents: dict[str, list[str]] = {pid: [] for pid in info_by_id}
+    for pid, (_, _, deps) in info_by_id.items():
+        seen_deps: set[str] = set()
+        for raw_dep_id in deps:
+            dep_pack_id: str = raw_dep_id.split(":", 1)[0]
+            if (
+                dep_pack_id == pid or
+                dep_pack_id not in info_by_id or
+                dep_pack_id in seen_deps
+            ):
+                continue
+            seen_deps.add(dep_pack_id)
+            dependents[dep_pack_id].append(pid)
+            in_degree[pid] += 1
+
+    def _sort_key(pid: str) -> tuple[int, str]:
+        ptype: ModPackType = info_by_id[pid][1]
+        return (0 if ptype == ModPackType.LIBRARY else 1, pid.lower())
+
+    ready: list[str] = sorted(
+        (pid for pid, deg in in_degree.items() if deg == 0), key=_sort_key
+    )
+    ordered_ids: list[str] = []
+    while ready:
+        current: str = ready.pop(0)
+        ordered_ids.append(current)
+        for dep_pid in dependents[current]:
+            in_degree[dep_pid] -= 1
+            if in_degree[dep_pid] == 0:
+                ready.append(dep_pid)
+        ready.sort(key=_sort_key)
+
+    if len(ordered_ids) < len(info_by_id):
+        remaining: list[str] = sorted(
+            (pid for pid in info_by_id if pid not in ordered_ids), key=_sort_key
+        )
+        ordered_ids.extend(remaining)
+
+    return [info_by_id[pid][0] for pid in ordered_ids]
+
+
 def get_detailed_mod_list(
     mods_dir: Path,
     ignored_folders: set[str] = IGNORED_MOD_FOLDERS,
@@ -443,17 +514,24 @@ def get_detailed_mod_list(
     candidates: list[Path] = [
         item for item in sorted(mods_dir.iterdir(), key=lambda p: p.name.lower())
         if (
-            item.is_dir()
-            and not item.name.startswith(("_", "."))
-            and item.name.lower() not in ignored_folders
+            item.is_dir() and
+            not item.name.startswith(("_", ".")) and
+            item.name.lower() not in ignored_folders
         )
     ]
     dep_snap: DependencyResolutionSnapshot = resolve_dependency_states(
         mods_dir, ignored_folders, force_refresh=force_refresh
     )
-    total: int = len(candidates)
+    pack_candidates: list[Path] = order_pack_dirs_by_dependencies(
+        [item for item in candidates if (item / "pack.json").exists()]
+    )
+    other_candidates: list[Path] = [
+        item for item in candidates if not (item / "pack.json").exists()
+    ]
+    ordered_candidates: list[Path] = pack_candidates + other_candidates
+    total: int = len(ordered_candidates)
 
-    for idx, item in enumerate(candidates, start=1):
+    for idx, item in enumerate(ordered_candidates, start=1):
         if (item / "pack.json").exists():
             pack_name, sub_entries = _load_pack_entries(
                 item,
@@ -534,21 +612,25 @@ def get_available_packs(
     dep_snap: DependencyResolutionSnapshot = resolve_dependency_states(
         mods_dir, ignored_folders
     )
-    for item in mods_dir.iterdir():
-        if (
-            not item.is_dir() or
-            item.name.startswith(("_", ".")) or
-            item.name.lower() in ignored_folders or
-            not (item / "pack.json").exists()
-        ):
-            continue
-
+    pack_dirs: list[Path] = order_pack_dirs_by_dependencies(
+        [
+            item
+            for item in mods_dir.iterdir()
+            if (
+                item.is_dir() and
+                not item.name.startswith(("_", ".")) and
+                item.name.lower() not in ignored_folders and
+                (item / "pack.json").exists()
+            )
+        ]
+    )
+    for item in pack_dirs:
         manifest: Optional[ModPackConfig] = load_pack_manifest(item)
         if manifest is None:
             continue
         is_pack_disabled: bool = (
-            settings_mgr.is_pack_disabled(manifest.id)
-            or manifest.id in dep_snap.disabled_packs_by_dep
+            settings_mgr.is_pack_disabled(manifest.id) or
+            manifest.id in dep_snap.disabled_packs_by_dep
         )
         if is_pack_disabled:
             ModPackRegistry.unload_pack(manifest.id)

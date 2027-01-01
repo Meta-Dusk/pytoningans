@@ -7,6 +7,7 @@ from PySide6.QtCore import QRect, QSize, Qt
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, QPixmap
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QStyledItemDelegate
 
+from ...core.api.modpack import ModPackType, get_pack_type_display
 from ..theme import UiIcon, paint_themed_icon
 from .models import (
     COUNT_BADGE_COLOR,
@@ -14,6 +15,7 @@ from .models import (
     MISSING_DEP_BADGE_COLOR,
     OUTDATED_BADGE_COLOR,
     PACK_BADGE_COLOR,
+    PACK_TYPE_COLORS,
     ROLE_ENTRY,
     ROLE_FOLDER,
     ROLE_KIND,
@@ -303,10 +305,28 @@ class ModCatalogDelegate(QStyledItemDelegate):
         badge_font.setBold(True)
         badge_fm = QFontMetrics(badge_font)
 
+        show_count: bool = (
+            folder.is_standalone
+            or folder.pack_type == ModPackType.CONTENT
+            or len(folder.entries) > 0
+        )
         count_label: str = (
             f"{len(folder.entries)} {'mod' if len(folder.entries) == 1 else 'mods'}"
         )
-        count_w: int = badge_fm.horizontalAdvance(count_label) + 12
+        count_w: int = (
+            badge_fm.horizontalAdvance(count_label) + 12
+        ) if show_count else 0
+
+        pack_type_label: str = (
+            get_pack_type_display(folder.pack_type)
+            if not folder.is_standalone
+            else ""
+        )
+        pack_type_w: int = (
+            badge_fm.horizontalAdvance(pack_type_label) + 12
+            if pack_type_label
+            else 0
+        )
 
         if not folder.is_standalone:
             if folder.app_version:
@@ -337,7 +357,8 @@ class ModCatalogDelegate(QStyledItemDelegate):
         dis_w: int = (badge_fm.horizontalAdvance(dis_label) + 12) if dis_label else 0
 
         pills_total_w: int = (
-            count_w
+            (count_w + 6 if show_count else 0)
+            + (pack_type_w + 6 if pack_type_label else 0)
             + (app_ver_w + 6 if app_ver_label else 0)
             + (ver_w + 6 if ver_label else 0)
             + (dis_w + 6 if dis_label else 0)
@@ -384,16 +405,29 @@ class ModCatalogDelegate(QStyledItemDelegate):
             painter.drawText(dis_rect, Qt.AlignmentFlag.AlignCenter, dis_label)
             pill_x -= 6
 
-        pill_x -= count_w
-        count_rect = QRect(pill_x, pill_y, count_w, pill_h)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QBrush(COUNT_BADGE_COLOR))
-        painter.drawRoundedRect(count_rect, 4, 4)
-        painter.setPen(QColor("#ffffff"))
-        painter.drawText(count_rect, Qt.AlignmentFlag.AlignCenter, count_label)
+        if show_count:
+            pill_x -= count_w
+            count_rect = QRect(pill_x, pill_y, count_w, pill_h)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(COUNT_BADGE_COLOR))
+            painter.drawRoundedRect(count_rect, 4, 4)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(count_rect, Qt.AlignmentFlag.AlignCenter, count_label)
+            pill_x -= 6
+
+        if pack_type_label:
+            pill_x -= pack_type_w
+            pt_rect = QRect(pill_x, pill_y, pack_type_w, pill_h)
+            pt_color: QColor = PACK_TYPE_COLORS.get(folder.pack_type, PACK_BADGE_COLOR)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(pt_color))
+            painter.drawRoundedRect(pt_rect, 4, 4)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(pt_rect, Qt.AlignmentFlag.AlignCenter, pack_type_label)
+            pill_x -= 6
 
         if app_ver_label:
-            pill_x -= 6 + app_ver_w
+            pill_x -= app_ver_w
             app_ver_rect = QRect(pill_x, pill_y, app_ver_w, pill_h)
             app_ver_color: QColor = (
                 OUTDATED_BADGE_COLOR if folder.is_outdated else VERSION_BADGE_COLOR

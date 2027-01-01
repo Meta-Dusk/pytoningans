@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...core.api.modpack import ModPackType
 from ...core.constants import EntityType
 from ...core.mod_manager.dependencies import resolve_dependency_states
 from ...core.mod_manager.modpack import ModPackRegistry
@@ -51,8 +52,14 @@ class ModCatalogTableWidget(QWidget):
     refresh_requested = Signal()
     item_context_menu_requested = Signal(QPoint)
 
-    def __init__(self, parent: Optional[QWidget] = None) -> None:
+    def __init__(
+        self,
+        parent: Optional[QWidget] = None,
+        *,
+        show_empty_packs: bool = True,
+    ) -> None:
         super().__init__(parent)
+        self._show_empty_packs: bool = show_empty_packs
         settings = SettingsManager.get().settings
         self._sort_by: str = settings.mod_catalog_sort_by or "name"
         self._sort_ascending: bool = bool(settings.mod_catalog_sort_ascending)
@@ -117,16 +124,26 @@ class ModCatalogTableWidget(QWidget):
             QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon
         )
         self.type_filter.setMinimumContentsLength(10)
-        for label, key in (
+        filter_items: list[tuple[str, str]] = [
             ("All Types", "all"),
             ("Entities Only", EntityType.ENTITY),
             ("Structures Only", EntityType.STRUCTURE),
             ("Items Only", EntityType.ITEM),
-            ("Packs Only", "pack"),
+            ("All Packs" if self._show_empty_packs else "Packs Only", "pack"),
+        ]
+        if self._show_empty_packs:
+            filter_items.extend([
+                ("Content Packs", "pack:content"),
+                ("UI Packs", "pack:ui"),
+                ("Libraries", "pack:library"),
+                ("Extensions", "pack:extension"),
+            ])
+        filter_items.extend([
             ("Standalone Only", "standalone"),
             ("Enabled Only", "enabled"),
             ("Disabled Only", "disabled"),
-        ):
+        ])
+        for label, key in filter_items:
             self.type_filter.addItem(label, key)
         self.type_filter.currentIndexChanged.connect(lambda _i: self._rebuild_list())
 
@@ -381,14 +398,23 @@ class ModCatalogTableWidget(QWidget):
         raw_type: str = entry.entity_type.lower()
         pack_id: str = (entry.pack_id or "").strip()
 
-        type_checks: dict[str, bool] = {
-            "all": True,
-            "pack": bool(pack_id),
-            "standalone": not bool(pack_id),
-            "enabled": not entry.is_disabled,
-            "disabled": entry.is_disabled,
-        }
-        matches_type: bool = type_checks.get(selected_type, raw_type == selected_type)
+        if selected_type.startswith("pack:"):
+            target_pt: str = selected_type.split(":", 1)[1]
+            pack_obj: Optional[ModPack] = (
+                self._packs_by_id.get(pack_id) if pack_id else None
+            )
+            matches_type = (
+                pack_obj is not None and str(pack_obj.pack_type) == target_pt
+            )
+        else:
+            type_checks: dict[str, bool] = {
+                "all": True,
+                "pack": bool(pack_id),
+                "standalone": not bool(pack_id),
+                "enabled": not entry.is_disabled,
+                "disabled": entry.is_disabled,
+            }
+            matches_type = type_checks.get(selected_type, raw_type == selected_type)
         if not matches_type:
             return False
         if not query:
@@ -410,6 +436,7 @@ class ModCatalogTableWidget(QWidget):
         pack_obj: Optional[ModPack] = self._packs_by_id.get(pack_id)
         if pack_obj is not None:
             name: str = pack_obj.name
+            pack_type: ModPackType = pack_obj.pack_type
             version: str = pack_obj.version
             app_version: str = pack_obj.app_version
             folder_path: Optional[Path] = pack_obj.folder_path
@@ -420,6 +447,7 @@ class ModCatalogTableWidget(QWidget):
             opt_deps: list[str] = list(pack_obj.manifest.optional_dependencies)
         else:
             name = (children[0].pack_name if children else None) or pack_id
+            pack_type = ModPackType.CONTENT
             version = ""
             app_version = ""
             folder_path = None
@@ -445,6 +473,7 @@ class ModCatalogTableWidget(QWidget):
             name=name,
             is_standalone=False,
             pack_id=pack_id,
+            pack_type=pack_type,
             folder_path=folder_path,
             version=version,
             app_version=pack_compat.effective_app_version,
@@ -474,6 +503,7 @@ class ModCatalogTableWidget(QWidget):
         folders: list[CatalogFolderInfo] = [
             self._build_pack_folder_info(pid, pack_entries.get(pid, []))
             for pid in all_pack_ids
+            if self._show_empty_packs or bool(pack_entries.get(pid))
         ]
         if standalone_entries:
             folders.append(
@@ -493,6 +523,10 @@ class ModCatalogTableWidget(QWidget):
     ) -> Optional[CatalogFolderInfo]:
         if selected_type == "pack" and folder.is_standalone:
             return None
+        if selected_type.startswith("pack:"):
+            target_pt: str = selected_type.split(":", 1)[1]
+            if folder.is_standalone or str(folder.pack_type) != target_pt:
+                return None
         if selected_type == "standalone" and not folder.is_standalone:
             return None
         if selected_type == "enabled" and folder.is_disabled:
@@ -506,16 +540,26 @@ class ModCatalogTableWidget(QWidget):
                 if self._entry_matches_filters(e, query, selected_type)
             ]
 
-        is_broad_type: bool = selected_type in ("all", "pack", "standalone")
+        is_broad_type: bool = (
+            selected_type in ("all", "pack", "standalone")
+            or selected_type.startswith("pack:")
+        )
         folder_meta_match: bool = bool(query) and (
             query in folder.name.lower() or
             query in (folder.pack_id or "").lower() or
+            query in str(folder.pack_type).lower() or
             query in folder.description.lower() or
             query in " ".join(folder.tags).lower()
         )
         if query or not is_broad_type:
             if not matching_children and not (folder_meta_match and is_broad_type):
-                return None
+                if not (
+                    not folder.is_standalone
+                    and not folder.entries
+                    and not query
+                    and selected_type.startswith("pack:")
+                ):
+                    return None
             display_entries = matching_children
         else:
             display_entries = folder.entries
@@ -525,6 +569,7 @@ class ModCatalogTableWidget(QWidget):
             name=folder.name,
             is_standalone=folder.is_standalone,
             pack_id=folder.pack_id,
+            pack_type=folder.pack_type,
             folder_path=folder.folder_path,
             version=folder.version,
             app_version=folder.app_version,
@@ -617,10 +662,51 @@ class ModCatalogTableWidget(QWidget):
             self.mod_list.addItem(item)
             shown_count += 1
 
+        empty_packs_shown: int = 0
+        if (
+            self._show_empty_packs
+            and self._view_mode == "flat"
+            and self._current_folder is None
+        ):
+            empty_packs: list[CatalogFolderInfo] = sorted(
+                (
+                    f
+                    for f in self._build_folder_infos()
+                    if not f.is_standalone and not f.entries
+                ),
+                key=lambda f: f.name.lower(),
+                reverse=not self._sort_ascending,
+            )
+            for folder in empty_packs:
+                display_folder = self._folder_matches_filters(
+                    folder, query, selected_type
+                )
+                if display_folder is None:
+                    continue
+                item = QListWidgetItem(display_folder.name)
+                item.setData(ROLE_KIND, "folder")
+                item.setData(ROLE_FOLDER, display_folder)
+                tip: str = display_folder.description or display_folder.name
+                if display_folder.is_outdated and display_folder.outdated_reason:
+                    tip = f"{tip}\nWarning: {display_folder.outdated_reason}"
+                if (
+                    display_folder.disabled_by_dependency and
+                    display_folder.dependency_error
+                ):
+                    tip = (
+                        f"{tip}\nMissing Dependency: "
+                        f"{display_folder.dependency_error}"
+                    )
+                item.setToolTip(tip)
+                self.mod_list.addItem(item)
+                shown_count += 1
+                empty_packs_shown += 1
+
+        total_items: int = len(pool) + empty_packs_shown
         if query or selected_type != "all":
-            self.status_label.setText(f"Showing {shown_count} of {len(pool)} mods")
+            self.status_label.setText(f"Showing {shown_count} of {total_items} items")
         else:
-            self.status_label.setText(f"{len(pool)} mods")
+            self.status_label.setText(f"{total_items} items")
         return True
 
     def _restore_selection(

@@ -12,6 +12,13 @@ from .config_io import (
     normalize_hitbox_shape,
     resolve_animation_name,
 )
+from ..api.modpack import (
+    ModPackType,
+    catalog_entity_type_to_pack_type,
+    get_pack_type_display,
+    normalize_pack_type,
+    pack_type_to_catalog_entity_type,
+)
 from .discovery import (
     IGNORED_MOD_FOLDERS,
     is_mod_static,
@@ -19,6 +26,7 @@ from .discovery import (
     get_available_mods_with_type,
     get_detailed_mod_list,
     get_available_packs,
+    order_pack_dirs_by_dependencies,
     clear_mod_meta_disk_cache,
     invalidate_mod_list_cache,
     resolve_mod_path,
@@ -202,6 +210,14 @@ __all__ = [
     "ArchiveResult",
     "export_mod_or_pack_to_zip",
     "extract_mod_or_pack_from_zip",
+
+    # Pack Types & Ordering
+    "ModPackType",
+    "normalize_pack_type",
+    "get_pack_type_display",
+    "pack_type_to_catalog_entity_type",
+    "catalog_entity_type_to_pack_type",
+    "order_pack_dirs_by_dependencies",
     
     # Security
     "SecurityRiskLevel",

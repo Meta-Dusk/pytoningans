@@ -153,6 +153,48 @@ QFrame#BadgePack QLabel {{
     font-size: 11px;
 }}
 
+QLabel#BadgeUiPack, QFrame#BadgeUiPack {{
+    background-color: #0284c7;
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+    border-radius: 4px;
+    padding: 2px 5px;
+}}
+QFrame#BadgeUiPack QLabel {{
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+}}
+
+QLabel#BadgeLibrary, QFrame#BadgeLibrary {{
+    background-color: #7c3aed;
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+    border-radius: 4px;
+    padding: 2px 5px;
+}}
+QFrame#BadgeLibrary QLabel {{
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+}}
+
+QLabel#BadgeExtension, QFrame#BadgeExtension {{
+    background-color: #059669;
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+    border-radius: 4px;
+    padding: 2px 5px;
+}}
+QFrame#BadgeExtension QLabel {{
+    color: white;
+    font-weight: bold;
+    font-size: 11px;
+}}
+
 QLabel#BadgeStructure, QFrame#BadgeStructure {{
     background-color: {p.badge_structure_bg};
     color: white;

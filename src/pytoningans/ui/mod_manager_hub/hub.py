@@ -9,7 +9,9 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from ...core.api.modpack import ModPackType
 from ...core.discord_rpc import DiscordRPCManager
+from ...core.mod_manager import has_pack_script
 from ...utils import get_main_icon
 from ..hints import HintSpec, create_section_header_with_hint, set_window_help_topic
 from ..loading_screen import StartupLoadingScreen, run_with_loading
@@ -362,7 +364,21 @@ class ModManagerHub(QWidget):
         folder: Optional[CatalogFolderInfo] = self.catalog_table.get_selected_folder()
         if folder is not None:
             is_pack: bool = folder.pack_id is not None
-            self.edit_btn.setText("Open Pack" if is_pack else "Open Standalone")
+            is_non_content_empty: bool = (
+                is_pack and len(folder.entries) == 0 and
+                folder.pack_type != ModPackType.CONTENT
+            )
+            if is_non_content_empty:
+                pack_dir: Path = folder.folder_path or (
+                    self.mod_manager.mods_dir / str(folder.pack_id)
+                )
+                self.edit_btn.setText(
+                    "Open Pack Script"
+                    if has_pack_script(pack_dir)
+                    else "Create Pack Script"
+                )
+            else:
+                self.edit_btn.setText("Open Pack" if is_pack else "Open Standalone")
             self.edit_btn.setEnabled(True)
             self.rename_btn.setEnabled(is_pack)
             self.toggle_enabled_btn.setText(
@@ -398,6 +414,19 @@ class ModManagerHub(QWidget):
     def _on_edit_clicked(self) -> None:
         folder: Optional[CatalogFolderInfo] = self.catalog_table.get_selected_folder()
         if folder is not None:
+            if (
+                folder.pack_id is not None and
+                len(folder.entries) == 0 and
+                folder.pack_type != ModPackType.CONTENT
+            ):
+                pack_dir: Path = folder.folder_path or (
+                    self.mod_manager.mods_dir / folder.pack_id
+                )
+                if has_pack_script(pack_dir):
+                    self._on_open_pack_controller(pack_dir)
+                else:
+                    self._on_create_pack_controller(pack_dir, folder.name)
+                return
             self.catalog_table.enter_folder(folder.folder_key)
             return
         selected_folder: Optional[str] = self._get_selected_folder()

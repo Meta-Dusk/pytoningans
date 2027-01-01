@@ -238,7 +238,25 @@ def entity_type_pill_tone(entity_type: str) -> PillTone:
         return PillTone.ITEM
     if low == "pack":
         return PillTone.PACK
+    if low == "ui_pack":
+        return PillTone.INFO
+    if low == "library":
+        return PillTone.STRUCTURE
+    if low == "extension":
+        return PillTone.SUCCESS
     return PillTone.ENTITY
+
+
+def pack_type_pill_tone(pack_type: str) -> PillTone:
+    """Maps a `ModPackType` value string to its matching `PillTone`."""
+    low: str = str(pack_type or "").strip().lower()
+    if low == "ui":
+        return PillTone.INFO
+    if low == "library":
+        return PillTone.STRUCTURE
+    if low == "extension":
+        return PillTone.SUCCESS
+    return PillTone.PACK
 
 
 class PillBadge(QLabel):

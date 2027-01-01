@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget, QTextEdit
 )
 
-from ..core.api.modpack import ModPackConfig
+from ..core.api.modpack import ModPackConfig, ModPackType, get_pack_type_display
 from ..core.config_schema import ModConfig
 from ..core.constants import (
     AnimationMeta, EntityState, EntityType, ItemState, StructureState
@@ -45,6 +45,7 @@ class ModCreationDialog(QDialog):
         self.selected_image_path: Optional[Path] = None
         self.new_mod_folder: str = ""
         self.is_pack_creation: bool = False
+        self.created_pack_type: ModPackType = ModPackType.CONTENT
 
         self._setup_ui()
         self._on_mode_changed(0)
@@ -76,6 +77,29 @@ class ModCreationDialog(QDialog):
         layout.addLayout(mode_layout)
 
         form = QFormLayout()
+
+        # Pack Type selector (only shown when creating a new pack)
+        self.pack_type_combo = QComboBox()
+        self.pack_type_combo.addItem(
+            "Content Pack (Entities, Items, Structures)", userData=ModPackType.CONTENT
+        )
+        self.pack_type_combo.addItem(
+            "UI / Tool Pack (Custom Windows, HUDs, Menus)", userData=ModPackType.UI
+        )
+        self.pack_type_combo.addItem(
+            "Library Pack (Shared Python Helpers & APIs)", userData=ModPackType.LIBRARY
+        )
+        self.pack_type_combo.addItem(
+            "Extension Pack (World Hooks, Physics & Effects)",
+            userData=ModPackType.EXTENSION,
+        )
+        self.pack_type_combo.currentIndexChanged.connect(self._on_pack_type_changed)
+        self.pack_type_row = self._add_form_row(
+            form,
+            "Pack Type:",
+            self.pack_type_combo,
+            "Choose whether this pack bundles spawnable content, UI tools, shared library APIs, or world extensions.",
+        )
 
         # Target Pack selector (only shown when adding to existing pack)
         self.pack_selector_combo = QComboBox()
@@ -208,6 +232,7 @@ class ModCreationDialog(QDialog):
         is_child: bool = mode == "pack_child"
 
         # Visibility toggles
+        self._set_row_visible(self.pack_type_row, is_pack)
         self._set_row_visible(self.pack_selector_row, is_child)
         self._set_row_visible(self.sub_cat_row, is_child)
         self._set_row_visible(self.author_row, not is_child)
@@ -219,8 +244,7 @@ class ModCreationDialog(QDialog):
 
         if is_pack:
             self.create_btn.setText("Create Modpack")
-            self.folder_input.setPlaceholderText("e.g. fantasy_creatures_pack")
-            self.name_input.setPlaceholderText("e.g. Fantasy Creatures Pack")
+            self._on_pack_type_changed(self.pack_type_combo.currentIndex())
         elif is_child:
             self.create_btn.setText("Add to Modpack")
             self.folder_input.setPlaceholderText("e.g. goblin_warrior")
@@ -231,11 +255,45 @@ class ModCreationDialog(QDialog):
             self.folder_input.setPlaceholderText("e.g. my_cool_entity")
             self.name_input.setPlaceholderText("e.g. My Cool Entity")
 
+    def _on_pack_type_changed(self, _: int) -> None:
+        if self.mode_combo.currentData() != "new_pack":
+            return
+        pack_type: ModPackType = (
+            self.pack_type_combo.currentData() or ModPackType.CONTENT
+        )
+        if pack_type == ModPackType.UI:
+            self.folder_input.setPlaceholderText("e.g. my_overlay_tool")
+            self.name_input.setPlaceholderText("e.g. My Overlay Tool")
+            self.desc_input.setPlaceholderText(
+                "Custom UI / tool pack providing windows, overlays, or Control Panel actions..."
+            )
+        elif pack_type == ModPackType.LIBRARY:
+            self.folder_input.setPlaceholderText("e.g. shared_helpers_lib")
+            self.name_input.setPlaceholderText("e.g. Shared Helpers Library")
+            self.desc_input.setPlaceholderText(
+                "Reusable Python helper API shared across dependent mods and packs..."
+            )
+        elif pack_type == ModPackType.EXTENSION:
+            self.folder_input.setPlaceholderText("e.g. ambient_weather_ext")
+            self.name_input.setPlaceholderText("e.g. Ambient Weather Extension")
+            self.desc_input.setPlaceholderText(
+                "Engine / world extension adding hooks, ambient effects, or behaviors..."
+            )
+        else:
+            self.folder_input.setPlaceholderText("e.g. fantasy_creatures_pack")
+            self.name_input.setPlaceholderText("e.g. Fantasy Creatures Pack")
+            self.desc_input.setPlaceholderText(
+                "Brief description of the modpack and its contents..."
+            )
+
     def _populate_pack_selector(self) -> None:
         self.pack_selector_combo.clear()
         packs: dict[str, ModPack] = get_available_packs(self.mods_dir)
         for pack_id, pack in packs.items():
-            self.pack_selector_combo.addItem(f"{pack.name} ({pack_id})", userData=pack_id)
+            type_label: str = get_pack_type_display(pack.pack_type)
+            self.pack_selector_combo.addItem(
+                f"{pack.name} ({pack_id}) [{type_label}]", userData=pack_id
+            )
         if self.pack_selector_combo.count() == 0:
             self.pack_selector_combo.addItem("No existing modpacks found", userData=None)
 
@@ -342,22 +400,30 @@ class ModCreationDialog(QDialog):
             return
 
         try:
-            target_dir.mkdir(parents=True, exist_ok=True)
-            (target_dir / "entities").mkdir(exist_ok=True)
-            (target_dir / "items").mkdir(exist_ok=True)
-            (target_dir / "structures").mkdir(exist_ok=True)
-
-            author: str = (
-                self.author_input.text().strip() or "Modder"
+            pack_type: ModPackType = (
+                self.pack_type_combo.currentData() or ModPackType.CONTENT
             )
+            target_dir.mkdir(parents=True, exist_ok=True)
+            if pack_type == ModPackType.CONTENT:
+                (target_dir / "entities").mkdir(exist_ok=True)
+                (target_dir / "items").mkdir(exist_ok=True)
+                (target_dir / "structures").mkdir(exist_ok=True)
+
+            author: str = self.author_input.text().strip() or "Modder"
+            default_desc: dict[ModPackType, str] = {
+                ModPackType.CONTENT: "Content pack containing multiple mods.",
+                ModPackType.UI: "UI / tool pack adding custom menus or windows.",
+                ModPackType.LIBRARY: "Shared library pack exposing reusable Python APIs.",
+                ModPackType.EXTENSION: "Extension pack hooking into world and entity systems.",
+            }
             desc: str = (
-                self.desc_input.toPlainText().strip() or
-                "Content pack containing multiple mods."
+                self.desc_input.toPlainText().strip() or default_desc[pack_type]
             )
 
             manifest: dict[str, Any] = ModPackConfig(
                 id=folder_name,
                 name=display_name,
+                pack_type=pack_type,
                 version="1.0.0",
                 app_version=get_app_version(),
                 author=author,
@@ -368,13 +434,15 @@ class ModCreationDialog(QDialog):
                 json.dumps(manifest, indent=4), encoding="utf-8"
             )
 
-            # Scaffold starter pack controller
+            # Scaffold tailored starter pack controller
             (target_dir / "pack.py").write_text(
-                build_pack_script_boilerplate(display_name), encoding="utf-8"
+                build_pack_script_boilerplate(display_name, pack_type=pack_type),
+                encoding="utf-8",
             )
 
             self.new_mod_folder = folder_name
             self.is_pack_creation = True
+            self.created_pack_type = pack_type
             self.accept()
 
         except Exception as e:
