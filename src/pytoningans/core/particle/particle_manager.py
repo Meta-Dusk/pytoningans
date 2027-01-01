@@ -10,9 +10,17 @@ from .particle_emitter import ParticleEmitter
 from .procedural_graphics import ProceduralGraphics
 from .animated_particle import AnimatedParticle
 from .particle import Particle
-from ..api import DotShape
+from .types import ParticleConfig
+from ..api import DotShape, GlowCircleShape, Pos2D, RingShape, SquareShape
 from ..constants import RenderLayer
-from ..hardware_accel import BatchedParticleField, evaluate_accel_status
+from ..hardware_accel import (
+    _SHAPE_DOT,
+    _SHAPE_GLOW,
+    _SHAPE_RING,
+    _SHAPE_SQUARE,
+    BatchedParticleField,
+    evaluate_accel_status,
+)
 from ..settings import SettingsManager
 
 if TYPE_CHECKING:
@@ -21,11 +29,234 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QGraphicsScene, QGraphicsItem
     from ..entity.base_entity import BaseEntity
     from ..window_tracker import WindowTracker
-    from ..api import Pos2D
-    from .types import ParticleConfig, ParticleEmitterConfig, PixmapTypes
+    from .types import ParticleEmitterConfig, PixmapTypes
 
 
 MAX_POOLED_PARTICLES: int = 128
+
+
+def _extract_batched_shape(
+    pixmap: PixmapTypes,
+) -> Optional[tuple[int, float, int, int]]:
+    """
+    Extracts `(shape_kind, base_radius, color_argb, outer_argb)` for supported shapes.
+    """
+    if isinstance(pixmap, DotShape):
+        return (
+            _SHAPE_DOT,
+            float(max(1, pixmap.radius)),
+            int(ProceduralGraphics.to_qcolor(pixmap.color).rgba()),
+            0,
+        )
+    if isinstance(pixmap, SquareShape):
+        return (
+            _SHAPE_SQUARE,
+            max(1.0, float(pixmap.size) * 0.5),
+            int(ProceduralGraphics.to_qcolor(pixmap.color).rgba()),
+            0,
+        )
+    if isinstance(pixmap, GlowCircleShape):
+        return (
+            _SHAPE_GLOW,
+            float(max(1, pixmap.radius)),
+            int(ProceduralGraphics.to_qcolor(pixmap.core_color).rgba()),
+            int(ProceduralGraphics.to_qcolor(pixmap.outer_color).rgba()),
+        )
+    if isinstance(pixmap, RingShape):
+        return (
+            _SHAPE_RING,
+            float(max(1, pixmap.radius)),
+            int(ProceduralGraphics.to_qcolor(pixmap.color).rgba()),
+            int(max(1, pixmap.thickness)),
+        )
+    return None
+
+
+class BatchedParticleHandle:
+    """
+    Lightweight `IParticle`-compatible handle backed by a `BatchedParticleField` slot.
+    """
+
+    __slots__ = (
+        "_field",
+        "_slot_id",
+        "_gravity",
+        "_lifetime",
+        "_bounce_bounds",
+        "_collide_windows",
+        "_fallback_x",
+        "_fallback_y",
+        "tags",
+    )
+
+    def __init__(
+        self,
+        field: BatchedParticleField,
+        slot_id: int,
+        *,
+        x: float,
+        y: float,
+        gravity: float,
+        lifetime: float,
+        bounce_bounds: bool,
+        collide_windows: bool,
+        tags: Optional[set[str]] = None,
+    ) -> None:
+        self._field: BatchedParticleField = field
+        self._slot_id: int = slot_id
+        self._gravity: float = gravity
+        self._lifetime: float = lifetime
+        self._bounce_bounds: bool = bounce_bounds
+        self._collide_windows: bool = collide_windows
+        self._fallback_x: float = x
+        self._fallback_y: float = y
+        self.tags: set[str] = set(tags) if tags else set()
+
+    @property
+    def is_dead(self) -> bool:
+        return self._field.resolve_slot(self._slot_id) < 0
+
+    @property
+    def time_alive(self) -> float:
+        idx: int = self._field.resolve_slot(self._slot_id)
+        if idx < 0:
+            return self._lifetime
+        return max(0.0, self._field.max_lifetimes[idx] - self._field.lifetimes[idx])
+
+    @property
+    def gravity(self) -> float:
+        return self._gravity
+
+    @property
+    def lifetime(self) -> float:
+        return self._lifetime
+
+    @property
+    def local_space(self) -> bool:
+        return False
+
+    @property
+    def bounce_bounds(self) -> bool:
+        return self._bounce_bounds
+
+    @property
+    def passthrough_mouse(self) -> bool:
+        return True
+
+    @property
+    def collide_windows(self) -> bool:
+        return self._collide_windows
+
+    @property
+    def collide_entities(self) -> bool:
+        return False
+
+    @property
+    def orient_to_velocity(self) -> bool:
+        return False
+
+    @property
+    def homing_target(self) -> Optional[QGraphicsItem]:
+        return None
+
+    @property
+    def homing_speed(self) -> float:
+        return 0.0
+
+    @property
+    def velocity(self) -> Pos2D:
+        idx: int = self._field.resolve_slot(self._slot_id)
+        if idx < 0:
+            return Pos2D(0.0, 0.0)
+        return Pos2D(self._field.vxs[idx], self._field.vys[idx])
+
+    @velocity.setter
+    def velocity(self, value: Pos2D) -> None:
+        idx: int = self._field.resolve_slot(self._slot_id)
+        if idx >= 0:
+            self._field.vxs[idx] = float(value.x)
+            self._field.vys[idx] = float(value.y)
+
+    def position(self) -> Pos2D:
+        return Pos2D(self.x(), self.y())
+
+    def pos(self) -> Pos2D:
+        return Pos2D(self.x(), self.y())
+
+    def x(self) -> float:
+        idx: int = self._field.resolve_slot(self._slot_id)
+        if idx < 0:
+            return self._fallback_x
+        self._fallback_x = self._field.xs[idx]
+        return self._fallback_x
+
+    def y(self) -> float:
+        idx: int = self._field.resolve_slot(self._slot_id)
+        if idx < 0:
+            return self._fallback_y
+        self._fallback_y = self._field.ys[idx]
+        return self._fallback_y
+
+    def setPos(self, x: float, y: float) -> None:
+        self._fallback_x = float(x)
+        self._fallback_y = float(y)
+        idx: int = self._field.resolve_slot(self._slot_id)
+        if idx >= 0:
+            self._field.xs[idx] = float(x)
+            self._field.ys[idx] = float(y)
+
+    def has_tag(self, tag: str) -> bool:
+        return tag in self.tags
+
+    def add_tag(self, tag: str) -> None:
+        self.tags.add(tag)
+
+    def remove_tag(self, tag: str) -> None:
+        self.tags.discard(tag)
+
+    def destroy(self) -> None:
+        if self._slot_id > 0:
+            self._field.remove_by_id(self._slot_id)
+
+    def scene(self) -> None:
+        return None
+
+    def zValue(self) -> float:
+        return ParticleManager.get_particle_z_value()
+
+    def setZValue(self, _z: float) -> None:
+        pass
+
+    def opacity(self) -> float:
+        idx: int = self._field.resolve_slot(self._slot_id)
+        if idx < 0:
+            return 0.0
+        max_life: float = max(0.01, self._field.max_lifetimes[idx])
+        return max(0.0, self._field.lifetimes[idx] / max_life)
+
+    def setOpacity(self, _value: float) -> None:
+        pass
+
+    def scale(self) -> float:
+        return 1.0
+
+    def setScale(self, _value: float) -> None:
+        pass
+
+    def rotation(self) -> float:
+        return 0.0
+
+    def setRotation(self, _value: float) -> None:
+        pass
+
+    def isVisible(self) -> bool:
+        return not self.is_dead
+
+    def setVisible(self, _visible: bool) -> None:
+        pass
+
+
+type SpawnedParticle = Particle | BatchedParticleHandle
 
 
 class ParticleManager:
@@ -92,11 +323,27 @@ class ParticleManager:
         self._particle_pool: list[Particle] = []
         self._emitters_clear_gen: int = 0
         self._particles_clear_gen: int = 0
+        self._world_accel_engaged: bool = False
         ParticleManager._INSTANCES.add(self)
         ParticleManager._ensure_shared_settings_conn()
 
+    def set_world_accel_engaged(self, engaged: bool) -> None:
+        """Syncs combined world entity+particle acceleration state into this manager."""
+        self._world_accel_engaged = bool(engaged)
+
+    def _is_batching_engaged(self) -> bool:
+        if self.batched_field is None:
+            return False
+        if self._world_accel_engaged:
+            return True
+        total_particles: int = len(self.active_particles) + self.batched_field.count
+        return evaluate_accel_status(total_particles).engaged
+
     def cleanup(self) -> None:
-        """Clears active particles, emitters, and pool; disconnects shared signal if last."""
+        """
+        Clears active particles, emitters, and pool;
+        disconnects shared signal if last.
+        """
         self.clear_all()
         self._particle_pool.clear()
         ParticleManager._INSTANCES.discard(self)
@@ -120,12 +367,40 @@ class ParticleManager:
             cfg.orient_to_velocity or
             cfg.rotation_speed_range != (0.0, 0.0) or
             cfg.initial_rotation_range != (0.0, 0.0) or
-            cfg.scale_over_time_range != (1.0, 1.0) or
-            not isinstance(cfg.pixmap, DotShape)
+            not cfg.passthrough_mouse or
+            _extract_batched_shape(cfg.pixmap) is None
         ):
             return False
-        total_particles: int = len(self.active_particles) + self.batched_field.count
-        return evaluate_accel_status(total_particles).engaged
+        return self._is_batching_engaged()
+
+    def can_use_batched_spawn(
+        self,
+        pixmap: PixmapTypes,
+        config: Optional[ParticleConfig],
+        parent: Optional[QGraphicsItem],
+    ) -> bool:
+        """True when a direct `spawn()` call can be routed to `batched_field`."""
+        if (
+            self.batched_field is None
+            or parent is not None
+            or _extract_batched_shape(pixmap) is None
+        ):
+            return False
+        if config is not None and (
+            config.local_space or
+            config.collide_entities or
+            config.on_hit_window is not None or
+            config.on_hit_entity is not None or
+            config.on_expire is not None or
+            config.on_particle_expire_emitter is not None or
+            config.homing_target is not None or
+            config.orient_to_velocity or
+            config.rotation_speed != 0.0 or
+            config.initial_rotation_range != (0.0, 0.0) or
+            not config.passthrough_mouse
+        ):
+            return False
+        return self._is_batching_engaged()
 
     def spawn_batched_from_emitter(
         self,
@@ -134,26 +409,33 @@ class ParticleManager:
         velocity: Pos2D,
         lifetime: float,
     ) -> bool:
-        """Appends a simple procedural emitter particle into `self.batched_field`."""
+        """Appends a procedural emitter particle into `self.batched_field`."""
         if self.batched_field is None:
             return False
-        shape = cfg.pixmap
-        if not isinstance(shape, DotShape):
+        shape_info = _extract_batched_shape(cfg.pixmap)
+        if shape_info is None:
             return False
-        radius: float = float(max(1, shape.radius))
-        qcolor = ProceduralGraphics.to_qcolor(shape.color)
+        shape_kind, base_radius, color_argb, outer_argb = shape_info
+        cx: float = pos.x if cfg.center_on_spawn else (pos.x + base_radius)
+        cy: float = pos.y if cfg.center_on_spawn else (pos.y + base_radius)
         gravity: float = random.uniform(*cfg.gravity_range)
+        scale_target: float = random.uniform(*cfg.scale_over_time_range)
         return self.batched_field.add_particle(
-            pos.x,
-            pos.y,
+            cx,
+            cy,
             velocity.x,
             velocity.y,
-            radius=radius,
+            radius=base_radius,
             lifetime=lifetime,
-            color=qcolor,
+            color=color_argb,
+            outer_color=outer_argb,
+            shape=shape_kind,
+            scale_over_time=scale_target,
             gravity=gravity,
+            damping=1.0,
             bounce_bounds=cfg.bounce_bounds,
             collide_windows=cfg.collide_windows,
+            destroy_on_window=True,
             fade_out=cfg.fade_out,
         )
 
@@ -173,7 +455,7 @@ class ParticleManager:
             if not particle.is_dead:
                 particle.setZValue(target_z)
 
-    def spawn(
+    def _spawn_item(
         self,
         pixmap: PixmapTypes,
         pos: Pos2D,
@@ -209,6 +491,58 @@ class ParticleManager:
         self.active_particles.append(particle)
         return particle
 
+    def spawn(
+        self,
+        pixmap: PixmapTypes,
+        pos: Pos2D,
+        velocity: Pos2D,
+        config: Optional[ParticleConfig] = None,
+        parent: Optional[QGraphicsItem] = None,
+        *,
+        allow_batch: bool = True,
+    ) -> SpawnedParticle:
+        if (
+            allow_batch and self.batched_field is not None and
+            self.can_use_batched_spawn(pixmap, config, parent)
+        ):
+            shape_info = _extract_batched_shape(pixmap)
+            if shape_info is not None:
+                cfg: ParticleConfig = config or ParticleConfig()
+                shape_kind, base_radius, color_argb, outer_argb = shape_info
+                cx: float = pos.x if cfg.center_on_spawn else (pos.x + base_radius)
+                cy: float = pos.y if cfg.center_on_spawn else (pos.y + base_radius)
+                slot_id: int = self.batched_field.add_particle_tracked(
+                    cx,
+                    cy,
+                    velocity.x,
+                    velocity.y,
+                    radius=base_radius,
+                    lifetime=cfg.lifetime,
+                    color=color_argb,
+                    outer_color=outer_argb,
+                    shape=shape_kind,
+                    scale_over_time=cfg.scale_over_time,
+                    gravity=cfg.gravity,
+                    damping=1.0,
+                    bounce_bounds=cfg.bounce_bounds,
+                    collide_windows=cfg.collide_windows,
+                    destroy_on_window=True,
+                    fade_out=cfg.fade_out,
+                )
+                return BatchedParticleHandle(
+                    self.batched_field,
+                    slot_id,
+                    x=cx,
+                    y=cy,
+                    gravity=cfg.gravity,
+                    lifetime=cfg.lifetime,
+                    bounce_bounds=cfg.bounce_bounds,
+                    collide_windows=cfg.collide_windows,
+                    tags=cfg.tags,
+                )
+
+        return self._spawn_item(pixmap, pos, velocity, config=config, parent=parent)
+
     def spawn_projectile(
         self,
         pixmap: PixmapTypes,
@@ -217,7 +551,10 @@ class ParticleManager:
         config: Optional[ParticleConfig] = None,
         parent: Optional[QGraphicsItem] = None,
     ) -> Particle:
-        """Spawns an interactive projectile pre-configured with collision and 'projectile' tag."""
+        """
+        Spawns an interactive projectile pre-configured with collision
+        and 'projectile' tag.
+        """
         base_cfg = config or ParticleConfig()
         
         # Inject projectile defaults cleanly via replace()
@@ -233,7 +570,7 @@ class ParticleManager:
             tags=proj_tags,
         )
 
-        return self.spawn(pixmap, pos, velocity, config=proj_config, parent=parent)
+        return self._spawn_item(pixmap, pos, velocity, config=proj_config, parent=parent)
 
     def spawn_animated_particle(
         self,

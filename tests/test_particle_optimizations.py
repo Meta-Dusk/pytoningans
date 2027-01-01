@@ -5,18 +5,27 @@ import warnings
 from typing import Any
 from unittest.mock import MagicMock, patch
 
-from PySide6.QtCore import QRect
-from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import QApplication, QGraphicsScene
+from PySide6.QtCore import QRect, Qt
+from PySide6.QtGui import QImage, QPainter, QPixmap
+from PySide6.QtWidgets import QApplication, QGraphicsScene, QStyleOptionGraphicsItem
 
-from pytoningans.core.api import DotShape, GlowCircleShape, Pos2D, RingShape, SquareShape
+from pytoningans.core.api import (
+    DotShape,
+    GlowCircleShape,
+    IParticle,
+    Pos2D,
+    RingShape,
+    SquareShape,
+)
 from pytoningans.core.constants import RenderLayer
-from pytoningans.core.hardware_accel import BatchedParticleField
+from pytoningans.core.hardware_accel import BatchedFieldItem, BatchedParticleField
 from pytoningans.core.particle.animated_particle import AnimatedParticle
 from pytoningans.core.particle.particle import Particle
 from pytoningans.core.particle.particle_manager import (
     MAX_POOLED_PARTICLES,
+    BatchedParticleHandle,
     ParticleManager,
+    SpawnedParticle,
 )
 from pytoningans.core.particle.types import ParticleConfig, ParticleEmitterConfig
 from pytoningans.core.settings import HardwareAccelerationMode, SettingsManager
@@ -166,6 +175,7 @@ def test_particle_opacity_quantization_aabb_reject_and_inplace_compaction(
             ParticleConfig(lifetime=1.0, fade_out=True),
         )
         # Tiny step (< 0.02 delta) skips setOpacity call
+        assert isinstance(p, Particle)
         with patch.object(p, "setOpacity", wraps=p.setOpacity) as spy_op:
             p.update_systems(0.005, 400.0, 400.0)
             assert spy_op.call_count == 0
@@ -237,7 +247,7 @@ def test_particle_expire_callback_spawns_survive_compaction(
     scene = QGraphicsScene(0, 0, 800, 600)
     pm = ParticleManager(scene)
     try:
-        spawned_burst: list[Particle] = []
+        spawned_burst: list[SpawnedParticle] = []
 
         def _detonate(mgr: ParticleManager, center: Pos2D) -> None:
             spawned_burst.append(
@@ -292,7 +302,7 @@ def test_particle_expire_callback_spawns_survive_compaction(
         assert len(pm.active_particles) == 10
         assert all(p in pm.active_particles for p in spawned_burst)
 
-        moving: Particle = spawned_burst[-1]
+        moving: SpawnedParticle = spawned_burst[-1]
         start_x, start_y = moving.x(), moving.y()
 
         # Next tick: burst particles actually move outward
@@ -387,13 +397,21 @@ def test_can_use_batched_emitter_rejects_expire_emitter_and_non_dot_shapes(
                     )
                 )
             )
-            is False
+            is True
         )
         assert (
             pm.can_use_batched_emitter(
                 ParticleEmitterConfig(pixmap=SquareShape(4, "#ffffff"))
             )
-            is False
+            is True
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(
+                    pixmap=RingShape(radius=10, thickness=2, color="#60a5fa")
+                )
+            )
+            is True
         )
         assert (
             pm.can_use_batched_emitter(
@@ -401,6 +419,39 @@ def test_can_use_batched_emitter_rejects_expire_emitter_and_non_dot_shapes(
                     pixmap=DotShape(3, "#60a5fa"),
                     scale_over_time_range=(0.2, 0.8),
                 )
+            )
+            is True
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(
+                    pixmap=DotShape(3, "#60a5fa"),
+                    collide_entities=True,
+                )
+            )
+            is False
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(
+                    pixmap=DotShape(3, "#60a5fa"),
+                    orient_to_velocity=True,
+                )
+            )
+            is False
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(
+                    pixmap=DotShape(3, "#60a5fa"),
+                    rotation_speed_range=(10.0, 30.0),
+                )
+            )
+            is False
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(pixmap=QPixmap(8, 8))
             )
             is False
         )
@@ -479,4 +530,186 @@ def test_custom_tooltip_fixed_size_matches_wrapped_height(
     finally:
         tip.close()
         tip.deleteLater()
+        qapp.processEvents()
+
+
+def test_direct_spawn_routes_to_batched_field_and_handle_lifecycle(
+    qapp: QApplication,
+    isolated_settings: SettingsManager,
+) -> None:
+    isolated_settings.update_settings(
+        hardware_acceleration_mode=HardwareAccelerationMode.ALWAYS
+    )
+    scene = QGraphicsScene(0, 0, 800, 600)
+    field = BatchedParticleField(max_particles=100)
+    field_item = BatchedFieldItem(field)
+    field_item.set_bounds(800.0, 600.0)
+    pm = ParticleManager(scene, batched_field=field)
+    try:
+        shapes = (
+            DotShape(radius=3, color="#60a5fa"),
+            SquareShape(size=6, color="#e2e8f0"),
+            GlowCircleShape(radius=10, core_color="#ffffff", outer_color="#ff4d6d"),
+            RingShape(radius=12, thickness=2, color="#ffd166"),
+        )
+        handles: list[SpawnedParticle] = []
+        for idx, shape in enumerate(shapes):
+            h = pm.spawn(
+                shape,
+                Pos2D(100.0 + idx * 40.0, 100.0),
+                Pos2D(20.0, 10.0),
+                ParticleConfig(
+                    lifetime=1.0,
+                    scale_over_time=0.25,
+                    center_on_spawn=True,
+                    tags={"batched_test"},
+                ),
+            )
+            assert isinstance(h, BatchedParticleHandle)
+            assert isinstance(h, IParticle)
+            assert h.has_tag("batched_test")
+            assert h.is_dead is False
+            handles.append(h)
+
+        assert len(pm.active_particles) == 0
+        assert field.count == 4
+
+        field.step(0.25, 800.0, 600.0)
+        assert handles[0].x() > 100.0
+        assert handles[0].y() > 100.0
+        assert handles[0].time_alive > 0.2
+
+        # Paint all 4 shapes cleanly onto an offscreen image
+        surface = QImage(300, 200, QImage.Format.Format_ARGB32_Premultiplied)
+        surface.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(surface)
+        try:
+            field_item.paint(painter, QStyleOptionGraphicsItem(), None)
+        finally:
+            painter.end()
+
+        handles[0].destroy()
+        assert handles[0].is_dead is True
+        assert field.count == 3
+    finally:
+        pm.cleanup()
+        scene.clear()
+        scene.deleteLater()
+        qapp.processEvents()
+
+
+def test_batched_field_item_is_click_through_and_tracks_dirty_bounds(
+    qapp: QApplication,
+) -> None:
+    field = BatchedParticleField(max_particles=50)
+    field_item = BatchedFieldItem(field)
+    field_item.set_bounds(1920.0, 1080.0)
+    assert field_item.passthrough_mouse is True
+
+    # Two snow-like particles near (200, 200) -> tight dirty rect, not full 1920x1080
+    assert field.add_particle(
+        200.0,
+        195.0,
+        0.0,
+        50.0,
+        radius=3.0,
+        lifetime=2.0,
+        gravity=0.0,
+        damping=1.0,
+        bounce_bounds=False,
+        collide_windows=True,
+        destroy_on_window=True,
+    )
+    assert field.add_particle(
+        210.0,
+        190.0,
+        0.0,
+        50.0,
+        radius=3.0,
+        lifetime=2.0,
+        gravity=0.0,
+        damping=1.0,
+        bounce_bounds=False,
+        collide_windows=True,
+        destroy_on_window=True,
+    )
+    field.step(0.05, 1920.0, 1080.0)
+    bounds = field.active_bounds
+    assert bounds is not None
+    assert bounds.width() < 100.0
+    assert bounds.height() < 100.0
+
+    # Hitting an obstacle rect destroys snow-like particle immediately
+    obs = [QRect(195, 196, 10, 40)]
+    assert field.step(0.05, 1920.0, 1080.0, obstacle_rects=obs) == 1
+
+
+def test_firework_detonation_with_accel_always_batches_burst_sparks(
+    qapp: QApplication,
+    isolated_settings: SettingsManager,
+) -> None:
+    isolated_settings.update_settings(
+        hardware_acceleration_mode=HardwareAccelerationMode.ALWAYS
+    )
+    scene = QGraphicsScene(0, 0, 1280, 720)
+    field = BatchedParticleField(max_particles=500)
+    pm = ParticleManager(scene, batched_field=field)
+    try:
+        def _detonate(mgr: ParticleManager, center: Pos2D) -> None:
+            mgr.spawn(
+                GlowCircleShape(radius=24, core_color="#ffffff", outer_color="#ff4d6d"),
+                center,
+                Pos2D(0.0, 0.0),
+                ParticleConfig(
+                    lifetime=0.28, center_on_spawn=True, scale_over_time=1.8
+                ),
+            )
+            mgr.spawn(
+                RingShape(radius=10, thickness=2, color="#ff4d6d"),
+                center,
+                Pos2D(0.0, 0.0),
+                ParticleConfig(
+                    lifetime=0.42, center_on_spawn=True, scale_over_time=5.2
+                ),
+            )
+            for idx in range(20):
+                mgr.spawn(
+                    DotShape(radius=3, color="#ffd166"),
+                    center,
+                    Pos2D(float(idx * 10 - 100), -60.0),
+                    ParticleConfig(
+                        gravity=125.0,
+                        lifetime=0.8,
+                        center_on_spawn=True,
+                        scale_over_time=0.2,
+                        bounce_bounds=False,
+                    ),
+                )
+
+        rocket = pm.spawn(
+            GlowCircleShape(radius=5, core_color="#ff4d6d", outer_color="transparent"),
+            Pos2D(400.0, 300.0),
+            Pos2D(0.0, -200.0),
+            ParticleConfig(
+                lifetime=0.1,
+                center_on_spawn=True,
+                on_particle_expire_emitter=_detonate,
+            ),
+        )
+        # Rocket uses real Particle item because it has on_particle_expire_emitter
+        assert isinstance(rocket, Particle)
+        assert len(pm.active_particles) == 1
+
+        # Detonation tick: rocket expires, all 22 burst particles route to batched_field
+        pm.update(0.15, 1280.0, 720.0)
+        assert len(pm.active_particles) == 0
+        assert field.count == 22
+
+        # Final tick expires all batched burst particles cleanly
+        field.step(1.0, 1280.0, 720.0)
+        assert field.count == 0
+    finally:
+        pm.cleanup()
+        scene.clear()
+        scene.deleteLater()
         qapp.processEvents()

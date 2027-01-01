@@ -638,6 +638,7 @@ class WorldOverlay(QMainWindow):
             self._frame_spatial_solids = None
 
         # Tick particles, emitters, and projectile collisions
+        self.particle_manager.set_world_accel_engaged(self._accel_status.engaged)
         if (
             self.particle_manager.active_particles or
             self.particle_manager.active_emitters
@@ -662,8 +663,13 @@ class WorldOverlay(QMainWindow):
                 scene_rect_bf.height(),
                 obstacle_rects=self.active_window_rects,
             )
-            self._batched_field_item.setVisible(surviving > 0)
-            self._batched_field_item.update()
+            if surviving > 0:
+                if not self._batched_field_item.isVisible():
+                    self._batched_field_item.setVisible(True)
+                self._batched_field_item.update_dirty_region()
+            else:
+                self._batched_field_item.update_dirty_region()
+                self._batched_field_item.setVisible(False)
         elif self._batched_field_item.isVisible():
             self._batched_field_item.setVisible(False)
 
@@ -675,6 +681,7 @@ class WorldOverlay(QMainWindow):
             + self.batched_field.count
         )
         self._accel_status = evaluate_accel_status(total_load)
+        self.particle_manager.set_world_accel_engaged(self._accel_status.engaged)
 
         # Tick floating text and combat numbers in a single O(N) pass
         if self.active_floating_texts:
