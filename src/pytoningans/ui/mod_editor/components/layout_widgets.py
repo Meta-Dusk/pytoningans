@@ -70,7 +70,7 @@ class CollapsibleSection(QWidget):
 class CustomSizeGrip(QSizeGrip):
     """A foolproof size grip that manually paints its own diagonal lines."""
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 

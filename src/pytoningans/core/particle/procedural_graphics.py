@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Union, cast, Optional
+from typing import TYPE_CHECKING, Callable, Union, cast, Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
@@ -16,11 +16,13 @@ if TYPE_CHECKING:
 
 
 type ResolvableColor = Union[ColorType, QtColor, tuple[int, ...], int]
+type _ColorCacheKey = tuple[str, int] | tuple[int, ...] | str | int
+type _TextureCacheKey = tuple[object, ...]
 
 
-def _color_cache_key(color: Any) -> Any:
+def _color_cache_key(color: object) -> _ColorCacheKey:
     if isinstance(color, QColor):
-        return ("qcolor", color.rgba())
+        return ("qcolor", int(color.rgba()))
     if isinstance(color, Colors):
         return ("colors", int(color.value))
     if isinstance(color, (str, int, tuple)):
@@ -31,7 +33,7 @@ def _color_cache_key(color: Any) -> Any:
 class ProceduralGraphics:
     """Static helper generating LRU-cached procedural particle QPixmaps."""
 
-    _CACHE: OrderedDict[tuple[Any, ...], QPixmap] = OrderedDict()
+    _CACHE: OrderedDict[_TextureCacheKey, QPixmap] = OrderedDict()
     _MAX_CACHE_SIZE: int = 256
 
     @classmethod
@@ -42,7 +44,7 @@ class ProceduralGraphics:
     @classmethod
     def _get_or_create(
         cls,
-        key: tuple[Any, ...],
+        key: _TextureCacheKey,
         factory: Callable[[], QPixmap],
     ) -> QPixmap:
         cached: Optional[QPixmap] = cls._CACHE.get(key)

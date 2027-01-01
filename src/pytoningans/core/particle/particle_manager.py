@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import weakref
 from typing import TYPE_CHECKING, Optional
 from dataclasses import replace
 
@@ -24,29 +25,81 @@ if TYPE_CHECKING:
     from .types import ParticleConfig, ParticleEmitterConfig, PixmapTypes
 
 
+MAX_POOLED_PARTICLES: int = 128
+
+
 class ParticleManager:
-    """Manages active particles and emitters, handling updates and scene cleanup."""
+    """Manages active particles and emitters, handling pooling, updates, and cleanup."""
+
+    _INSTANCES: weakref.WeakSet[ParticleManager] = weakref.WeakSet()
+    _SHARED_Z_VALUE: Optional[float] = None
+    _SHARED_SETTINGS_CONN: Optional[QMetaObject.Connection] = None
+    _SHARED_SETTINGS_OWNER: Optional[SettingsManager] = None
+
+    @classmethod
+    def get_primary(cls) -> Optional[ParticleManager]:
+        """Returns the first active `ParticleManager` instance, if any."""
+        for mgr in cls._INSTANCES:
+            return mgr
+        return None
+
+    @classmethod
+    def _compute_z_value(cls, settings_mgr: SettingsManager) -> float:
+        return (
+            RenderLayer.PARTICLE_FRONT_UI
+            if settings_mgr.settings.particles_in_front_of_ui
+            else RenderLayer.PARTICLE_BEHIND_UI
+        )
+
+    @classmethod
+    def _ensure_shared_settings_conn(cls) -> None:
+        settings_mgr: SettingsManager = SettingsManager.get()
+        if cls._SHARED_SETTINGS_OWNER is not settings_mgr:
+            cls._disconnect_shared_settings_conn()
+            cls._SHARED_SETTINGS_OWNER = settings_mgr
+            cls._SHARED_Z_VALUE = cls._compute_z_value(settings_mgr)
+            cls._SHARED_SETTINGS_CONN = settings_mgr.settings_changed.connect(
+                cls._on_shared_settings_changed
+            )
+        elif cls._SHARED_Z_VALUE is None:
+            cls._SHARED_Z_VALUE = cls._compute_z_value(settings_mgr)
+
+    @classmethod
+    def _disconnect_shared_settings_conn(cls) -> None:
+        conn: Optional[QMetaObject.Connection] = cls._SHARED_SETTINGS_CONN
+        cls._SHARED_SETTINGS_CONN = None
+        cls._SHARED_SETTINGS_OWNER = None
+        cls._SHARED_Z_VALUE = None
+        if conn is not None:
+            QObject.disconnect(conn)
+
+    @classmethod
+    def _on_shared_settings_changed(cls) -> None:
+        settings_mgr: SettingsManager = SettingsManager.get()
+        cls._SHARED_Z_VALUE = cls._compute_z_value(settings_mgr)
+        for mgr in list(cls._INSTANCES):
+            mgr.sync_particle_z_values()
 
     def __init__(
         self,
         scene: QGraphicsScene,
         batched_field: Optional[BatchedParticleField] = None,
-    ):
+    ) -> None:
         self.scene = scene
         self.batched_field: Optional[BatchedParticleField] = batched_field
         self.active_particles: list[Particle] = []
         self.active_emitters: list[ParticleEmitter] = []
-        self._settings_conn: Optional[QMetaObject.Connection] = (
-            SettingsManager.get().settings_changed.connect(self.sync_particle_z_values)
-        )
+        self._particle_pool: list[Particle] = []
+        ParticleManager._INSTANCES.add(self)
+        ParticleManager._ensure_shared_settings_conn()
 
     def cleanup(self) -> None:
-        """Clears active particles/emitters and disconnects settings signals."""
+        """Clears active particles, emitters, and pool; disconnects shared signal if last."""
         self.clear_all()
-        conn: Optional[QMetaObject.Connection] = self._settings_conn
-        if conn is not None:
-            self._settings_conn = None
-            QObject.disconnect(conn)
+        self._particle_pool.clear()
+        ParticleManager._INSTANCES.discard(self)
+        if not ParticleManager._INSTANCES:
+            ParticleManager._disconnect_shared_settings_conn()
 
     def can_use_batched_emitter(self, cfg: ParticleEmitterConfig) -> bool:
         """
@@ -101,11 +154,13 @@ class ParticleManager:
 
     @staticmethod
     def get_particle_z_value() -> float:
-        return (
-            RenderLayer.PARTICLE_FRONT_UI if
-            SettingsManager.get().settings.particles_in_front_of_ui else
-            RenderLayer.PARTICLE_BEHIND_UI
-        )
+        settings_mgr: SettingsManager = SettingsManager.get()
+        if (
+            ParticleManager._SHARED_SETTINGS_OWNER is settings_mgr
+            and ParticleManager._SHARED_Z_VALUE is not None
+        ):
+            return ParticleManager._SHARED_Z_VALUE
+        return ParticleManager._compute_z_value(settings_mgr)
 
     def sync_particle_z_values(self) -> None:
         target_z: float = self.get_particle_z_value()
@@ -123,14 +178,24 @@ class ParticleManager:
     ) -> Particle:
         resolved_pixmap: QPixmap = ProceduralGraphics.resolve_texture(pixmap)
 
-        particle = Particle(
-            pixmap=resolved_pixmap,
-            pos=pos,
-            velocity=velocity,
-            config=config,
-            particle_manager=self,
-            parent=parent,
-        )
+        if parent is None and self._particle_pool:
+            particle: Particle = self._particle_pool.pop()
+            particle.reset_for_pool(
+                pixmap=resolved_pixmap,
+                pos=pos,
+                velocity=velocity,
+                config=config,
+                particle_manager=self,
+            )
+        else:
+            particle = Particle(
+                pixmap=resolved_pixmap,
+                pos=pos,
+                velocity=velocity,
+                config=config,
+                particle_manager=self,
+                parent=parent,
+            )
 
         if parent is None or particle.scene() is None:
             self.scene.addItem(particle)
@@ -212,43 +277,66 @@ class ParticleManager:
         return emitter
 
     def update(
-        self, dt_sec: float,
-        bounds_w: float, bounds_h: float,
+        self,
+        dt_sec: float,
+        bounds_w: float,
+        bounds_h: float,
         window_tracker: Optional[WindowTracker] = None,
         active_entities: Optional[list[BaseEntity]] = None,
+        entity_aabbs: Optional[
+            dict[BaseEntity, tuple[float, float, float, float]]
+        ] = None,
     ) -> None:
-        surviving_emitters: list[ParticleEmitter] = []
-        for emitter in self.active_emitters:
+        # Compact active emitters in place
+        emitters: list[ParticleEmitter] = self.active_emitters
+        e_write: int = 0
+        for e_read in range(len(emitters)):
+            emitter: ParticleEmitter = emitters[e_read]
             emitter.update(dt_sec)
             if not emitter.is_finished:
-                surviving_emitters.append(emitter)
-        self.active_emitters = surviving_emitters
+                emitters[e_write] = emitter
+                e_write += 1
+        del emitters[e_write:]
 
-        surviving_particles: list[Particle] = []
-        for particle in self.active_particles:
+        # Compact active particles in place and recycle plain expired items
+        particles: list[Particle] = self.active_particles
+        pool: list[Particle] = self._particle_pool
+        p_write: int = 0
+        for p_read in range(len(particles)):
+            particle: Particle = particles[p_read]
             particle.update_systems(
-                dt_sec, bounds_w, bounds_h,
+                dt_sec,
+                bounds_w,
+                bounds_h,
                 window_tracker=window_tracker,
                 active_entities=active_entities,
+                entity_aabbs=entity_aabbs,
             )
             if particle.is_dead:
-                if particle.scene():
+                if particle.scene() is not None:
                     self.scene.removeItem(particle)
+                if (
+                    type(particle) is Particle
+                    and particle.parentItem() is None
+                    and len(pool) < MAX_POOLED_PARTICLES
+                ):
+                    pool.append(particle)
             else:
-                surviving_particles.append(particle)
-
-        self.active_particles = surviving_particles
+                particles[p_write] = particle
+                p_write += 1
+        del particles[p_write:]
 
     def clear_all(self) -> None:
         self.clear_particles()
         self.clear_emitters()
-    
+
     def clear_particles(self) -> None:
         for particle in self.active_particles:
             particle.destroy()
             if particle.scene() is not None:
                 self.scene.removeItem(particle)
         self.active_particles.clear()
+        self._particle_pool.clear()
     
     def clear_emitters(self) -> None:
         for emitter in self.active_emitters:

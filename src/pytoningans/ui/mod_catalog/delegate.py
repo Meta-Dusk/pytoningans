@@ -35,14 +35,22 @@ class ModCatalogDelegate(QStyledItemDelegate):
     _THUMB_BOX = 42
 
     def sizeHint(
-        self, option: QStyleOptionViewItem,
-        index: QModelIndex | QPersistentModelIndex
+        self,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+        /,
     ) -> QSize:
         #? Width 0 tells QListWidget to fit items to the viewport width cleanly
         #? (no horizontal scrollbar)
         return QSize(0, self._ROW_HEIGHT)
 
-    def paint(self, painter: QPainter, option: QStyleOptionViewItem, index) -> None:
+    def paint(
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        index: QModelIndex | QPersistentModelIndex,
+        /,
+    ) -> None:
         kind: str = index.data(ROLE_KIND) or "mod"
         if kind == "folder":
             folder: Optional[CatalogFolderInfo] = index.data(ROLE_FOLDER)

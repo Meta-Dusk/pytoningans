@@ -40,7 +40,7 @@ class CustomToolTip(QWidget):
         self.label.setText(text)
         self.adjustSize()
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         """Forces the QSS engine to render backgrounds and borders on custom QWidgets."""
         opt = QStyleOption()
         opt.initFrom(self)

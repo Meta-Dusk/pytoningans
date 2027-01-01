@@ -23,7 +23,9 @@ from .mod_manager import ModManager
 from .mod_manager.dependencies import parse_dependency_spec, resolve_dependency_states
 from .mod_manager.modpack import ModPackRegistry
 from .spawning import SpawningSystem
-from .api import BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
+from .api import (
+    BaseStructureBehavior, BaseEntityBehavior, BaseItemBehavior, ModId, Pos2D
+)
 from .constants import EntityType
 
 if TYPE_CHECKING:
@@ -32,7 +34,10 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QScreen
     from .api import BaseBehavior, IEntity, IItem, IStructure
     from .entity import BaseEntity
-    from .mod_manager.dependencies import InstalledModVersion
+    from .mod_manager.dependencies import (
+        DependencyResolutionSnapshot,
+        InstalledModVersion,
+    )
     
 
 class EntityManager:
@@ -57,7 +62,7 @@ class EntityManager:
         self._window_track_worker: Optional[WindowTrackWorker] = None
         self._pending_taskbar_dt: int = 0
         self._is_shutdown: bool = False
-        self._dep_snap_cache: Optional[Any] = None
+        self._dep_snap_cache: Optional[DependencyResolutionSnapshot] = None
         self._dep_snap_ts: float = -10.0
         self._had_active_world_objects: bool = False
         
@@ -115,8 +120,8 @@ class EntityManager:
 
     def _on_window_track_ready(
         self,
-        raw_windows: list[Any],
-        taskbar_rects: list[Any],
+        raw_windows: list[tuple[int, str, QRect, bool, Optional[QRect]]],
+        taskbar_rects: list[QRect],
         collision_mode: str,
         did_windows: bool,
         did_taskbars: bool,
@@ -152,7 +157,7 @@ class EntityManager:
                 )
                 world.update_taskbar_rects(local_bars, taskbar_dt)
 
-    def _get_cached_dependency_states(self) -> Any:
+    def _get_cached_dependency_states(self) -> DependencyResolutionSnapshot:
         now: float = time.monotonic()
         if self._dep_snap_cache is None or (now - self._dep_snap_ts) >= 1.5:
             self._dep_snap_cache = resolve_dependency_states(self.mod_manager.mods_dir)

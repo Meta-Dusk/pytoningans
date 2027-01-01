@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QUrl
 from shiboken6 import isValid
@@ -11,6 +11,7 @@ if TYPE_CHECKING:
     from collections import OrderedDict
     from pathlib import Path
     from PySide6.QtCore import QObject
+    from PySide6.QtMultimedia import QMediaDevices, QSoundEffect
 
 MAX_CACHED_SOUNDS: int = 32
 MAX_VOICES_PER_SOUND: int = 3
@@ -20,7 +21,7 @@ MAX_VOICES_PER_SOUND: int = 3
 class _CachedSoundEntry:
     path: Path
     file_bytes: int
-    voices: list[Any] = field(default_factory=list)
+    voices: list[QSoundEffect] = field(default_factory=list)
 
 
 class _SfxVoicePoolMixin:
@@ -29,9 +30,9 @@ class _SfxVoicePoolMixin:
     if TYPE_CHECKING:
         _cache: OrderedDict[str, _CachedSoundEntry]
         _max_voices: int
-        _sound_effect_cls: Optional[type[Any]]
-        _media_devices_cls: Optional[type[Any]]
-        _status_enum: Optional[Any]
+        _sound_effect_cls: Optional[type[QSoundEffect]]
+        _media_devices_cls: Optional[type[QMediaDevices]]
+        _status_enum: Optional[type[QSoundEffect.Status]]
         _audio_host: Optional[QObject]
 
     def _count_active_voices(self) -> int:
@@ -43,7 +44,7 @@ class _SfxVoicePoolMixin:
         return active
 
     @staticmethod
-    def _dispose_voices(voices: list[Any]) -> None:
+    def _dispose_voices(voices: list[QSoundEffect]) -> None:
         for voice in voices:
             try:
                 voice.stop()
@@ -72,32 +73,32 @@ class _SfxVoicePoolMixin:
             self._dispose_voices(entry.voices)
 
     @staticmethod
-    def _safe_is_playing(voice: Any) -> bool:
+    def _safe_is_playing(voice: QSoundEffect) -> bool:
         try:
             return bool(voice.isPlaying())
         except RuntimeError:
             return False
 
-    def _safe_status(self, voice: Any) -> Any:
+    def _safe_status(self, voice: QSoundEffect) -> Optional[QSoundEffect.Status]:
         try:
             return voice.status()
         except RuntimeError:
             return None
 
-    def _is_status_loading(self, voice: Any) -> bool:
+    def _is_status_loading(self, voice: QSoundEffect) -> bool:
         return (
             self._status_enum is not None and
             self._safe_status(voice) == self._status_enum.Loading
         )
 
-    def _is_status_error(self, voice: Any) -> bool:
+    def _is_status_error(self, voice: QSoundEffect) -> bool:
         return (
             self._status_enum is not None and
             self._safe_status(voice) == self._status_enum.Error
         )
 
     def _prune_bad_voices(self, entry: _CachedSoundEntry) -> None:
-        kept: list[Any] = []
+        kept: list[QSoundEffect] = []
         for voice in entry.voices:
             bad: bool = False
             try:
@@ -129,7 +130,7 @@ class _SfxVoicePoolMixin:
                         pass
                     return
 
-    def _create_voice(self, path: Path) -> Optional[Any]:
+    def _create_voice(self, path: Path) -> Optional[QSoundEffect]:
         if self._sound_effect_cls is None:
             return None
         try:
@@ -138,7 +139,7 @@ class _SfxVoicePoolMixin:
                 if self._audio_host is not None and isValid(self._audio_host)
                 else None
             )
-            voice = self._sound_effect_cls(parent)
+            voice: QSoundEffect = self._sound_effect_cls(parent)
             if self._media_devices_cls is not None:
                 default_dev = self._media_devices_cls.defaultAudioOutput()
                 if not default_dev.isNull():
@@ -146,7 +147,7 @@ class _SfxVoicePoolMixin:
             voice.setLoopCount(1)
             voice.setMuted(False)
 
-            def _on_status_changed(v: Any = voice, p: Path = path) -> None:
+            def _on_status_changed(v: QSoundEffect = voice, p: Path = path) -> None:
                 if not isValid(v):
                     return
                 st = self._safe_status(v)
@@ -164,8 +165,8 @@ class _SfxVoicePoolMixin:
                     v.property("_pyto_pending_play")
                 ):
                     v.setProperty("_pyto_pending_play", False)
-                    pending_vol = v.property("_pyto_pending_vol")
-                    if pending_vol is not None:
+                    pending_vol: object = v.property("_pyto_pending_vol")
+                    if isinstance(pending_vol, (int, float)):
                         v.setVolume(float(pending_vol))
                     if not self._safe_is_playing(v):
                         v.setMuted(False)
@@ -184,7 +185,7 @@ class _SfxVoicePoolMixin:
         file_bytes: int,
         *,
         allow_overlap: bool = True,
-    ) -> Optional[Any]:
+    ) -> Optional[QSoundEffect]:
         entry: Optional[_CachedSoundEntry] = self._cache.get(key)
         if entry is not None:
             self._cache.move_to_end(key)

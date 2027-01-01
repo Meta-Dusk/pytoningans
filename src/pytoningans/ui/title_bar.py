@@ -49,7 +49,7 @@ class _WindowBorderOverlay(QWidget):
             self.raise_()
             self.update()
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         color = QColor(get_active_palette().input_border)
         color.setAlpha(180)
         painter = QPainter(self)
@@ -184,7 +184,7 @@ class CustomTitleBar(QWidget):
         self._layout.insertWidget(self._action_insert_idx, widget)
         self._action_insert_idx += 1
 
-    def paintEvent(self, _: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         """Forces the QSS engine to render backgrounds and borders on custom QWidgets."""
         opt = QStyleOption()
         opt.initFrom(self)

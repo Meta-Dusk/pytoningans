@@ -11,7 +11,7 @@ from PySide6.QtGui import QRegion
 from .settings import SettingsManager, WindowCollisionMode
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Iterator
     from .api import Pos2D
 
 
@@ -100,7 +100,7 @@ class TrackedWindow:
         self.title: str = title
         self.rect: QRect = rect
 
-    def __iter__(self):
+    def __iter__(self) -> Iterator[str | QRect]:
         yield self.title
         yield self.rect
 

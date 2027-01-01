@@ -606,6 +606,9 @@ class WorldOverlay(QMainWindow):
         centers: Optional[dict[BaseEntity, QPointF]] = (
             self._build_frame_snapshot() if has_objs else None
         )
+        frame_aabbs_ref: Optional[
+            dict[BaseEntity, tuple[float, float, float, float]]
+        ] = None
         try:
             # Tick static/interactive structures first
             if self.active_structures:
@@ -621,6 +624,7 @@ class WorldOverlay(QMainWindow):
             if self.active_items:
                 for item in list(self.active_items):
                     item.update_systems(dt, centers)
+            frame_aabbs_ref = self._frame_aabbs
         finally:
             self._frame_all_objects = None
             self._frame_solid_colliders = None
@@ -642,6 +646,7 @@ class WorldOverlay(QMainWindow):
                 bounds_h=scene_rect.height(),
                 window_tracker=self.entity_manager.window_tracker,
                 active_entities=cast(list["BaseEntity"], self.active_entities),
+                entity_aabbs=frame_aabbs_ref,
             )
 
         # Step high-density batched particle field in one flat-array pass

@@ -101,7 +101,7 @@ class AISystem:
             if not self.override_default_ai and self.entity.state != EntityState.ATTACK:
                 self.check_interactions()
 
-    def _ensure_ground_snap(self):
+    def _ensure_ground_snap(self) -> None:
         """Ensures snapping for the ground/platform after the attack finishes."""
         if (
             self.entity is None or

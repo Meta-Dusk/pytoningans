@@ -110,14 +110,19 @@ class AnimatedParticle(Particle):
         self.current_frame_index: int = 0
 
     def update_systems(
-        self, dt_sec: float,
-        bounds_w: float, bounds_h: float,
+        self,
+        dt_sec: float,
+        bounds_w: float,
+        bounds_h: float,
         window_tracker: Optional[WindowTracker] = None,
         active_entities: Optional[list[BaseEntity]] = None,
+        entity_aabbs: Optional[
+            dict[BaseEntity, tuple[float, float, float, float]]
+        ] = None,
     ) -> None:
         if self.is_dead:
             return
-        
+
         cfg: ParticleConfig = self.config
 
         # Advance frame accumulation timer if animation is playable
@@ -129,6 +134,7 @@ class AnimatedParticle(Particle):
             bounds_h=bounds_h,
             window_tracker=window_tracker,
             active_entities=active_entities,
+            entity_aabbs=entity_aabbs,
         )
 
     def _advance_frame_anim(self, dt_sec: float, cfg: ParticleConfig) -> None:

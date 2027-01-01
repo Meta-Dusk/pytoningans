@@ -4,7 +4,7 @@ from __future__ import annotations
 import os, time
 from collections import OrderedDict
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Callable, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from PySide6.QtCore import QMetaObject, QObject
 from PySide6.QtWidgets import QApplication
@@ -33,6 +33,12 @@ from .sfx_pool import (
 )
 
 if TYPE_CHECKING:
+    from PySide6.QtMultimedia import (
+        QAudioOutput,
+        QMediaDevices,
+        QMediaPlayer,
+        QSoundEffect,
+    )
     from ..settings import AppSettings
 
 MAX_SOUND_FILE_BYTES: int = 10 * 1024 * 1024
@@ -67,13 +73,13 @@ class AudioManager(_SfxVoicePoolMixin, _MediaStreamPoolMixin):
 
         self._backend_probed: bool = False
         self._backend_available: bool = False
-        self._sound_effect_cls: Optional[type[Any]] = None
-        self._media_devices_cls: Optional[type[Any]] = None
-        self._media_player_cls: Optional[type[Any]] = None
-        self._audio_output_cls: Optional[type[Any]] = None
-        self._status_enum: Optional[Any] = None
+        self._sound_effect_cls: Optional[type[QSoundEffect]] = None
+        self._media_devices_cls: Optional[type[QMediaDevices]] = None
+        self._media_player_cls: Optional[type[QMediaPlayer]] = None
+        self._audio_output_cls: Optional[type[QAudioOutput]] = None
+        self._status_enum: Optional[type[QSoundEffect.Status]] = None
         self._audio_host: Optional[QObject] = None
-        self._media_devices: Optional[Any] = None
+        self._media_devices: Optional[QMediaDevices] = None
         self._audio_outputs_conn: Optional[QMetaObject.Connection] = None
 
         self._cache: OrderedDict[str, _CachedSoundEntry] = OrderedDict()

@@ -145,12 +145,12 @@ class GraphicsTab(BaseSettingsTab):
             lbl.setFixedWidth(max_lbl_w)
 
         self.preload_menus_cb = QCheckBox(
-            "Maximize Menu Performance (Preload heavy menus in background after launch)"
+            "Maximize Menu Performance (Preload heavy menus during startup)"
         )
         self.preload_menus_cb.setToolTip(
-            "Opens the Control Panel immediately, then quietly preloads Settings, "
-            "Mod Settings, Mod Manager Hub, Mod Editor, Mod Browser, "
-            "and the Mod Selector during idle ticks so menus open instantly."
+            "Preloads Settings, Mod Settings, Mod Manager Hub, Mod Editor, "
+            "Mod Browser, and the Mod Selector on the startup loading screen "
+            "so menus open instantly later (adds a brief startup delay)."
         )
         self.preload_menus_cb.toggled.connect(self._on_control_changed)
         layout.addWidget(self.preload_menus_cb)

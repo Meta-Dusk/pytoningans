@@ -20,7 +20,7 @@ from ..theme import get_active_palette
 
 if TYPE_CHECKING:
     from pathlib import Path
-    from PySide6.QtGui import QPaintEvent
+    from PySide6.QtGui import QPaintEvent, QResizeEvent
     from ..theme.tokens import ThemePalette
 
 
@@ -74,7 +74,7 @@ class _CheckerboardCanvas(QWidget):
         )
         self.resize(self.minimumSize())
 
-    def paintEvent(self, _event: QPaintEvent) -> None:
+    def paintEvent(self, event: QPaintEvent) -> None:
         painter = QPainter(self)
         pal: ThemePalette = get_active_palette()
         is_dark: bool = QColor(pal.bg_base).lightness() < 128
@@ -160,7 +160,7 @@ class ImagePreviewWidget(QWidget):
         self.scroll_area.setWidget(self.canvas)
         layout.addWidget(self.scroll_area, stretch=1)
 
-    def resizeEvent(self, event) -> None:
+    def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
         self.canvas.set_viewport_hint(self.scroll_area.viewport().size())
 

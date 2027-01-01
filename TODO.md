@@ -42,12 +42,10 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] Update all method signatures to be accurate to the library auto-complete (such as for all PySide6 override methods, like `closeEvent()` being `def closeEvent(self, event: QCloseEvent) -> None`).
-- [P2] Update all method signatures or accurate type hints for all variables! Such as avoiding using `Any` when possible.
+None for now.
 
 ## Main Features
 
-- [P2] Further optimize the particle system, such as if having multiple instances of the particle manager (where it doesn't even have unique attributes), just make it a singelton or something.
 - [P2] Add a new interactive tutorial feature.
 - [P2] Revamp the way of showing hints/tips (instead of just the usual tooltip hint, it could instead open a custom popup that is specifically designed for tips/hints).
 

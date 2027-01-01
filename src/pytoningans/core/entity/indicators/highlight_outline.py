@@ -30,8 +30,11 @@ class HighlightOutlineItem(QGraphicsItem):
         return rect.adjusted(-5.0, -5.0, 5.0, 5.0)
 
     def paint(
-        self, painter: QPainter, _: QStyleOptionGraphicsItem,
-        widget: Optional[QWidget] = None
+        self,
+        painter: QPainter,
+        option: QStyleOptionGraphicsItem,
+        /,
+        widget: Optional[QWidget] = None,
     ) -> None:
         if not self.entity:
             return

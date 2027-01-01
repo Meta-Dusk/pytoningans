@@ -43,13 +43,15 @@ from .base_tab import BaseSettingsTab
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QMetaObject
+    from ....core.logging import LogsStorageStats
     from ....core.settings import AppSettings
+    from ....utils.cache import CacheStorageStats
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class _DevStorageSnapshot:
-    log_stats: Any
-    cache_stats: Any
+    log_stats: LogsStorageStats
+    cache_stats: CacheStorageStats
     local_api_status: str
     app_ver: str
 
@@ -426,7 +428,7 @@ class DeveloperTab(BaseSettingsTab):
         self._notify_values_changed()
         self._refresh_logs_storage_label()
 
-    def _apply_logs_storage_stats(self, stats: Any) -> None:
+    def _apply_logs_storage_stats(self, stats: LogsStorageStats) -> None:
         sess_size: str = formatted_size(stats.session_bytes)
         crash_size: str = formatted_size(stats.crash_bytes)
         self.logs_storage_pills.set_pills([
@@ -510,7 +512,7 @@ class DeveloperTab(BaseSettingsTab):
             guard=self,
         )
 
-    def _apply_cache_storage_stats(self, stats: Any) -> None:
+    def _apply_cache_storage_stats(self, stats: CacheStorageStats) -> None:
         file_word: str = "file" if stats.total_count == 1 else "files"
         self.cache_storage_pills.set_pills([
             (

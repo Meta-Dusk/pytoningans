@@ -93,7 +93,7 @@ def _mod_pack_actions(
 
 def _build_living_based_actions(
     menu: EntityContextMenu, layout: QVBoxLayout, entity: Entity
-):
+) -> None:
     if not entity.is_dead:
         # Action Row 1: Talk and Jump
         row_1 = QHBoxLayout(); row_1.setSpacing(6)

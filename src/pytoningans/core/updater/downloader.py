@@ -11,7 +11,9 @@ from .checker import is_allowed_release_url
 from .models import ReleaseAssetInfo, UpdateDownloadResult
 
 if TYPE_CHECKING:
+    from http.client import HTTPMessage
     import threading
+    from typing import IO
 
 type OptionalProgressCallback = Optional[Callable[[int, int], None]]
 
@@ -22,7 +24,15 @@ _CHUNK_SIZE: int = 65536
 class _SafeReleaseRedirectHandler(urllib.request.HTTPRedirectHandler):
     """Restricts redirects strictly to allowlisted HTTPS GitHub download hosts."""
 
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
+    def redirect_request(
+        self,
+        req: urllib.request.Request,
+        fp: IO[bytes],
+        code: int,
+        msg: str,
+        headers: HTTPMessage,
+        newurl: str,
+    ) -> Optional[urllib.request.Request]:
         if not is_allowed_release_url(newurl):
             raise urllib.error.URLError(
                 f"Blocked redirect to untrusted host: {newurl}"

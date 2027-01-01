@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import random
 from pathlib import Path
-from typing import Any, Optional
+from typing import Optional
 
 from .manager import AudioManager
 from .models import (
@@ -21,7 +21,9 @@ _MIN_WEIGHT: float = 0.01
 _MAX_WEIGHT: float = 10_000.0
 
 
-def _clamp_volume(raw: Any, default: float = 1.0) -> float:
+def _clamp_volume(raw: object, default: float = 1.0) -> float:
+    if not isinstance(raw, (int, float, str)):
+        return max(0.0, min(1.0, round(default, 3)))
     try:
         value = float(raw)
     except (TypeError, ValueError):
@@ -29,7 +31,9 @@ def _clamp_volume(raw: Any, default: float = 1.0) -> float:
     return max(0.0, min(1.0, round(value, 3)))
 
 
-def _clamp_cooldown_ms(raw: Any, default: int = 45) -> int:
+def _clamp_cooldown_ms(raw: object, default: int = 45) -> int:
+    if not isinstance(raw, (int, float, str)):
+        return max(0, min(_MAX_COOLDOWN_MS, default))
     try:
         value = int(raw)
     except (TypeError, ValueError):
@@ -37,7 +41,9 @@ def _clamp_cooldown_ms(raw: Any, default: int = 45) -> int:
     return max(0, min(_MAX_COOLDOWN_MS, value))
 
 
-def _clamp_playback_rate(raw: Any, default: float = 1.0) -> float:
+def _clamp_playback_rate(raw: object, default: float = 1.0) -> float:
+    if not isinstance(raw, (int, float, str)):
+        return max(_MIN_PLAYBACK_RATE, min(_MAX_PLAYBACK_RATE, round(default, 2)))
     try:
         value = float(raw)
     except (TypeError, ValueError):
@@ -45,7 +51,9 @@ def _clamp_playback_rate(raw: Any, default: float = 1.0) -> float:
     return max(_MIN_PLAYBACK_RATE, min(_MAX_PLAYBACK_RATE, round(value, 2)))
 
 
-def _clamp_rate_variance(raw: Any, default: float = 0.0) -> float:
+def _clamp_rate_variance(raw: object, default: float = 0.0) -> float:
+    if not isinstance(raw, (int, float, str)):
+        return max(0.0, min(_MAX_RATE_VARIANCE, round(default, 2)))
     try:
         value = float(raw)
     except (TypeError, ValueError):
@@ -53,7 +61,9 @@ def _clamp_rate_variance(raw: Any, default: float = 0.0) -> float:
     return max(0.0, min(_MAX_RATE_VARIANCE, round(value, 2)))
 
 
-def _clamp_weight(raw: Any, default: float = 1.0) -> float:
+def _clamp_weight(raw: object, default: float = 1.0) -> float:
+    if not isinstance(raw, (int, float, str)):
+        return max(_MIN_WEIGHT, min(_MAX_WEIGHT, round(default, 2)))
     try:
         value = float(raw)
     except (TypeError, ValueError):
@@ -80,7 +90,7 @@ def _has_supported_audio_ext(path_str: str) -> bool:
     return any(lower.endswith(ext) for ext in SUPPORTED_AUDIO_EXTENSIONS)
 
 
-def _sanitize_rel_audio_path(raw: Any) -> Optional[str]:
+def _sanitize_rel_audio_path(raw: object) -> Optional[str]:
     """
     Validates a relative audio path string, rejecting traversal and unsupported types.
     """
@@ -100,7 +110,7 @@ def _sanitize_rel_audio_path(raw: Any) -> Optional[str]:
     return rel_posix
 
 
-def parse_mod_sounds(raw: Any) -> dict[str, ModSoundBinding]:
+def parse_mod_sounds(raw: object) -> dict[str, ModSoundBinding]:
     """
     Parses the optional `sounds` mapping from `config.json`.
 
@@ -130,7 +140,7 @@ def parse_mod_sounds(raw: Any) -> dict[str, ModSoundBinding]:
         playback_rate: float = 1.0
         playback_rate_variance: float = 0.0
 
-        def _append_file(raw_item: Any, explicit_weight: Any = None) -> None:
+        def _append_file(raw_item: object, explicit_weight: object = None) -> None:
             if isinstance(raw_item, dict):
                 rel_p: Optional[str] = _sanitize_rel_audio_path(raw_item.get("file"))
                 w_val: float = _clamp_weight(raw_item.get("weight", 1.0))
@@ -157,9 +167,9 @@ def parse_mod_sounds(raw: Any) -> dict[str, ModSoundBinding]:
             playback_rate_variance = _clamp_rate_variance(
                 raw_val.get("playback_rate_variance", 0.0), default=0.0
             )
-            raw_files: Any = raw_val.get("files")
-            raw_single: Any = raw_val.get("file")
-            raw_weights: Any = raw_val.get("weights")
+            raw_files: object = raw_val.get("files")
+            raw_single: object = raw_val.get("file")
+            raw_weights: object = raw_val.get("weights")
             if isinstance(raw_single, str):
                 _append_file(raw_single)
             if isinstance(raw_files, (list, tuple)):
@@ -194,16 +204,18 @@ def parse_mod_sounds(raw: Any) -> dict[str, ModSoundBinding]:
     return parsed
 
 
-def serialize_mod_sounds(bindings: dict[str, ModSoundBinding]) -> dict[str, Any]:
+def serialize_mod_sounds(
+    bindings: dict[str, ModSoundBinding],
+) -> dict[str, dict[str, object]]:
     """Serializes normalized mod sound bindings into canonical JSON dictionaries."""
     if not bindings:
         return {}
-    result: dict[str, Any] = {}
+    result: dict[str, dict[str, object]] = {}
     for event_key in sorted(bindings.keys()):
         binding: ModSoundBinding = bindings[event_key]
         if not binding.files:
             continue
-        entry: dict[str, Any] = {
+        entry: dict[str, object] = {
             "files": list(binding.files),
             "volume": binding.volume,
             "cooldown_ms": binding.cooldown_ms,
@@ -219,7 +231,7 @@ def serialize_mod_sounds(bindings: dict[str, ModSoundBinding]) -> dict[str, Any]
 
 
 def parse_sound_mappings(
-    raw: Any, sounds: dict[str, ModSoundBinding]
+    raw: object, sounds: dict[str, ModSoundBinding]
 ) -> dict[str, str]:
     """
     Parses `sound_mappings` (`event_or_trigger -> sound_name`).
