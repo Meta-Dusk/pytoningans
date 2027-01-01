@@ -196,7 +196,11 @@ class EntityManager:
         if self.active_entities or self.active_structures or self.active_items:
             return True
         return any(
-            bool(w.particle_manager.active_particles or w.particle_manager.active_emitters)
+            bool(
+                w.particle_manager.active_particles or
+                w.particle_manager.active_emitters or
+                w.batched_field.count > 0
+            )
             for w in self.active_worlds
         )
 

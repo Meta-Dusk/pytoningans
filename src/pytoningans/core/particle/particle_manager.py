@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import weakref
+import random, weakref
 from typing import TYPE_CHECKING, Optional
 from dataclasses import replace
 
@@ -10,7 +10,7 @@ from .particle_emitter import ParticleEmitter
 from .procedural_graphics import ProceduralGraphics
 from .animated_particle import AnimatedParticle
 from .particle import Particle
-from ..api import DotShape, GlowCircleShape, SquareShape
+from ..api import DotShape
 from ..constants import RenderLayer
 from ..hardware_accel import BatchedParticleField, evaluate_accel_status
 from ..settings import SettingsManager
@@ -90,6 +90,8 @@ class ParticleManager:
         self.active_particles: list[Particle] = []
         self.active_emitters: list[ParticleEmitter] = []
         self._particle_pool: list[Particle] = []
+        self._emitters_clear_gen: int = 0
+        self._particles_clear_gen: int = 0
         ParticleManager._INSTANCES.add(self)
         ParticleManager._ensure_shared_settings_conn()
 
@@ -109,11 +111,17 @@ class ParticleManager:
             self.batched_field is None or
             cfg.local_space or
             cfg.on_particle_spawn_emitter is not None or
+            cfg.on_particle_expire_emitter is not None or
             cfg.collide_entities or
             cfg.on_hit_window is not None or
             cfg.on_hit_entity is not None or
             cfg.on_expire is not None or
-            not isinstance(cfg.pixmap, (DotShape, SquareShape, GlowCircleShape))
+            cfg.homing_target is not None or
+            cfg.orient_to_velocity or
+            cfg.rotation_speed_range != (0.0, 0.0) or
+            cfg.initial_rotation_range != (0.0, 0.0) or
+            cfg.scale_over_time_range != (1.0, 1.0) or
+            not isinstance(cfg.pixmap, DotShape)
         ):
             return False
         total_particles: int = len(self.active_particles) + self.batched_field.count
@@ -130,18 +138,11 @@ class ParticleManager:
         if self.batched_field is None:
             return False
         shape = cfg.pixmap
-        if isinstance(shape, DotShape):
-            radius: float = float(max(1, shape.radius))
-            raw_color = shape.color
-        elif isinstance(shape, SquareShape):
-            radius = max(1.0, float(shape.size) * 0.5)
-            raw_color = shape.color
-        elif isinstance(shape, GlowCircleShape):
-            radius = float(max(1, shape.radius))
-            raw_color = shape.core_color
-        else:
+        if not isinstance(shape, DotShape):
             return False
-        qcolor = ProceduralGraphics.to_qcolor(raw_color)
+        radius: float = float(max(1, shape.radius))
+        qcolor = ProceduralGraphics.to_qcolor(shape.color)
+        gravity: float = random.uniform(*cfg.gravity_range)
         return self.batched_field.add_particle(
             pos.x,
             pos.y,
@@ -150,6 +151,10 @@ class ParticleManager:
             radius=radius,
             lifetime=lifetime,
             color=qcolor,
+            gravity=gravity,
+            bounce_bounds=cfg.bounce_bounds,
+            collide_windows=cfg.collide_windows,
+            fade_out=cfg.fade_out,
         )
 
     @staticmethod
@@ -287,22 +292,33 @@ class ParticleManager:
             dict[BaseEntity, tuple[float, float, float, float]]
         ] = None,
     ) -> None:
-        # Compact active emitters in place
+        # Compact active emitters in place (preserve sub-emitters appended during update)
         emitters: list[ParticleEmitter] = self.active_emitters
+        emitters_gen: int = self._emitters_clear_gen
+        initial_e_count: int = len(emitters)
         e_write: int = 0
-        for e_read in range(len(emitters)):
+        for e_read in range(initial_e_count):
+            if self._emitters_clear_gen != emitters_gen:
+                break
             emitter: ParticleEmitter = emitters[e_read]
             emitter.update(dt_sec)
+            if self._emitters_clear_gen != emitters_gen:
+                break
             if not emitter.is_finished:
                 emitters[e_write] = emitter
                 e_write += 1
-        del emitters[e_write:]
+        if self._emitters_clear_gen == emitters_gen and e_write < initial_e_count:
+            del emitters[e_write:initial_e_count]
 
-        # Compact active particles in place and recycle plain expired items
+        # Compact active particles in place (preserve particles spawned by callbacks)
         particles: list[Particle] = self.active_particles
         pool: list[Particle] = self._particle_pool
+        particles_gen: int = self._particles_clear_gen
+        initial_p_count: int = len(particles)
         p_write: int = 0
-        for p_read in range(len(particles)):
+        for p_read in range(initial_p_count):
+            if self._particles_clear_gen != particles_gen:
+                break
             particle: Particle = particles[p_read]
             particle.update_systems(
                 dt_sec,
@@ -312,6 +328,8 @@ class ParticleManager:
                 active_entities=active_entities,
                 entity_aabbs=entity_aabbs,
             )
+            if self._particles_clear_gen != particles_gen:
+                break
             if particle.is_dead:
                 if particle.scene() is not None:
                     self.scene.removeItem(particle)
@@ -324,21 +342,26 @@ class ParticleManager:
             else:
                 particles[p_write] = particle
                 p_write += 1
-        del particles[p_write:]
+        if self._particles_clear_gen == particles_gen and p_write < initial_p_count:
+            del particles[p_write:initial_p_count]
 
     def clear_all(self) -> None:
         self.clear_particles()
         self.clear_emitters()
 
     def clear_particles(self) -> None:
+        self._particles_clear_gen += 1
         for particle in self.active_particles:
             particle.destroy()
             if particle.scene() is not None:
                 self.scene.removeItem(particle)
         self.active_particles.clear()
         self._particle_pool.clear()
-    
+        if self.batched_field is not None:
+            self.batched_field.clear()
+
     def clear_emitters(self) -> None:
+        self._emitters_clear_gen += 1
         for emitter in self.active_emitters:
             emitter.destroy()
         self.active_emitters.clear()

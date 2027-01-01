@@ -5,8 +5,8 @@ from typing import Optional, cast, TYPE_CHECKING
 from PySide6.QtCore import QEvent, QPoint, Qt, QObject, QTimer
 from PySide6.QtGui import QGuiApplication, QPainter, QHelpEvent, QMouseEvent
 from PySide6.QtWidgets import (
-    QApplication, QGraphicsItem, QHBoxLayout, QLabel, QMenu, QStyle, QStyleOption,
-    QTabBar, QWidget, QAbstractItemView, QHeaderView, QGraphicsView,
+    QApplication, QGraphicsItem, QHBoxLayout, QLabel, QLayout, QMenu, QStyle,
+    QStyleOption, QTabBar, QWidget, QAbstractItemView, QHeaderView, QGraphicsView,
 )
 
 if TYPE_CHECKING:
@@ -27,18 +27,49 @@ class CustomToolTip(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
         self.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
 
-        layout = QHBoxLayout(self); layout.setContentsMargins(10, 8, 10, 8)
+        self._max_text_width: int = 280
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(10, 8, 10, 8)
+        layout.setSizeConstraint(QLayout.SizeConstraint.SetDefaultConstraint)
 
-        self.label = QLabel(text); self.label.setObjectName("ToolTipText")
-        self.label.setWordWrap(True); self.label.setMaximumWidth(280)
+        self.label = QLabel(text)
+        self.label.setObjectName("ToolTipText")
+        self.label.setWordWrap(True)
+        self.label.setMaximumWidth(self._max_text_width)
 
         layout.addWidget(self.label)
         self.setObjectName("ToolTipLabel")
 
     def set_text(self, text: str) -> None:
-        """Updates the tooltip text and resizes layout accordingly."""
+        """Updates the tooltip text and pins exact wrapped size for Win32."""
         self.label.setText(text)
-        self.adjustSize()
+        self.ensurePolished()
+        self.label.ensurePolished()
+
+        fm = self.label.fontMetrics()
+        lines: list[str] = text.splitlines() or [text]
+        unwrapped_w: int = (
+            max((fm.horizontalAdvance(line) for line in lines), default=0) + 4
+        )
+        target_label_w: int = min(self._max_text_width, max(16, unwrapped_w))
+
+        self.label.setMinimumHeight(0)
+        self.label.setMaximumHeight(16777215)
+        self.label.setFixedWidth(target_label_w)
+        target_label_h: int = max(fm.height(), self.label.heightForWidth(target_label_w))
+        self.label.setFixedSize(target_label_w, target_label_h)
+
+        cur_layout: Optional[QLayout] = self.layout()
+        margins = cur_layout.contentsMargins() if cur_layout is not None else None
+        extra_w: int = (
+            (margins.left() + margins.right() + 2) if margins is not None else 2
+        )
+        extra_h: int = (
+            (margins.top() + margins.bottom() + 2) if margins is not None else 2
+        )
+        self.setFixedSize(target_label_w + extra_w, target_label_h + extra_h)
+        if cur_layout is not None:
+            cur_layout.activate()
 
     def paintEvent(self, event: QPaintEvent) -> None:
         """Forces the QSS engine to render backgrounds and borders on custom QWidgets."""
@@ -73,14 +104,16 @@ class CustomToolTipManager(QObject):
             self._tooltip_widget = CustomToolTip("")
         return self._tooltip_widget
 
-    def show_tip(self, watched: Optional[QObject], text: str, global_pos: QPoint) -> None:
+    def show_tip(
+        self, watched: Optional[QObject], text: str, global_pos: QPoint
+    ) -> None:
         clean_text: str = text.strip()
         if not clean_text:
             self.hide_tip()
             return
 
         tip: CustomToolTip = self._ensure_widget()
-        if tip.label.text() != clean_text:
+        if tip.label.text() != clean_text or tip.width() <= 0 or tip.height() <= 0:
             tip.set_text(clean_text)
         tip_w: int = tip.width()
         tip_h: int = tip.height()
@@ -207,7 +240,9 @@ class CustomToolTipManager(QObject):
         view: Optional[QGraphicsView] = None
         if isinstance(watched, QGraphicsView):
             view = watched
-        elif isinstance(watched, QWidget) and isinstance(watched.parent(), QGraphicsView):
+        elif (
+            isinstance(watched, QWidget) and isinstance(watched.parent(), QGraphicsView)
+        ):
             view = cast(QGraphicsView, watched.parent())
 
         if view is not None and view.scene() is not None:
@@ -217,7 +252,9 @@ class CustomToolTipManager(QObject):
             else:
                 viewport_pos = help_pos
             scene_pos: QPointF = view.mapToScene(viewport_pos)
-            item: Optional[QGraphicsItem] = view.scene().itemAt(scene_pos, view.transform())
+            item: Optional[QGraphicsItem] = (
+                view.scene().itemAt(scene_pos, view.transform())
+            )
             curr_item: Optional[QGraphicsItem] = item
             while curr_item is not None:
                 tip: str = curr_item.toolTip()
@@ -261,11 +298,15 @@ class CustomToolTipManager(QObject):
         elif event_type == QEvent.Type.MouseMove:
             if self._current_widget is not None and watched is self._current_widget:
                 is_dynamic: bool = (
-                    isinstance(watched, (QGraphicsView, QAbstractItemView, QTabBar, QMenu))
-                    or bool(watched.property("_pyto_dynamic_tooltip"))
-                    or (
+                    isinstance(
+                        watched, (QGraphicsView, QAbstractItemView, QTabBar, QMenu)
+                    ) or
+                    bool(watched.property("_pyto_dynamic_tooltip")) or
+                    (
                         isinstance(watched, QWidget)
-                        and isinstance(watched.parent(), (QGraphicsView, QAbstractItemView))
+                        and isinstance(
+                            watched.parent(), (QGraphicsView, QAbstractItemView)
+                        )
                     )
                 )
                 if not is_dynamic:

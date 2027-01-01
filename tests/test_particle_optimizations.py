@@ -5,11 +5,13 @@ import warnings
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+from PySide6.QtCore import QRect
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QApplication, QGraphicsScene
 
-from pytoningans.core.api import DotShape, Pos2D
+from pytoningans.core.api import DotShape, GlowCircleShape, Pos2D, RingShape, SquareShape
 from pytoningans.core.constants import RenderLayer
+from pytoningans.core.hardware_accel import BatchedParticleField
 from pytoningans.core.particle.animated_particle import AnimatedParticle
 from pytoningans.core.particle.particle import Particle
 from pytoningans.core.particle.particle_manager import (
@@ -17,8 +19,9 @@ from pytoningans.core.particle.particle_manager import (
     ParticleManager,
 )
 from pytoningans.core.particle.types import ParticleConfig, ParticleEmitterConfig
-from pytoningans.core.settings import SettingsManager
+from pytoningans.core.settings import HardwareAccelerationMode, SettingsManager
 from pytoningans.ui.main_menu.dialogs_mixin import _MainMenuDialogsMixin
+from pytoningans.ui.tool_tip import CustomToolTip
 
 
 def test_pos2d_fast_unpacking() -> None:
@@ -225,3 +228,255 @@ def test_preload_heavy_menus_reports_all_steps() -> None:
     assert progress[0] == (1, 6, "Application Settings")
     assert progress[-1] == (6, 6, "Mod Selector")
     assert len(dummy.called) == 6
+
+
+def test_particle_expire_callback_spawns_survive_compaction(
+    qapp: QApplication,
+    isolated_settings: SettingsManager,
+) -> None:
+    scene = QGraphicsScene(0, 0, 800, 600)
+    pm = ParticleManager(scene)
+    try:
+        spawned_burst: list[Particle] = []
+
+        def _detonate(mgr: ParticleManager, center: Pos2D) -> None:
+            spawned_burst.append(
+                mgr.spawn(
+                    GlowCircleShape(
+                        radius=20, core_color="#ffffff", outer_color="#ff4d6d"
+                    ),
+                    center,
+                    Pos2D(0.0, 0.0),
+                    ParticleConfig(lifetime=0.25, center_on_spawn=True),
+                )
+            )
+            spawned_burst.append(
+                mgr.spawn(
+                    RingShape(radius=10, thickness=2, color="#ff4d6d"),
+                    center,
+                    Pos2D(0.0, 0.0),
+                    ParticleConfig(lifetime=0.35, center_on_spawn=True),
+                )
+            )
+            for i in range(8):
+                spawned_burst.append(
+                    mgr.spawn(
+                        DotShape(3, "#ffd166"),
+                        center,
+                        Pos2D(100.0 * (i + 1), -50.0),
+                        ParticleConfig(lifetime=0.4, center_on_spawn=True),
+                    )
+                )
+
+        # Spawn rocket that detonates plus an unrelated expiring particle
+        pm.spawn(
+            DotShape(4, "#ffffff"),
+            Pos2D(200.0, 200.0),
+            Pos2D(0.0, 0.0),
+            ParticleConfig(
+                lifetime=0.1,
+                center_on_spawn=True,
+                on_particle_expire_emitter=_detonate,
+            ),
+        )
+        pm.spawn(
+            DotShape(2, "#aaaaaa"),
+            Pos2D(10.0, 10.0),
+            Pos2D(0.0, 0.0),
+            ParticleConfig(lifetime=0.1),
+        )
+
+        # Detonation tick: rocket + extra die, all 10 burst particles MUST survive
+        pm.update(0.15, 800.0, 600.0)
+        assert len(spawned_burst) == 10
+        assert len(pm.active_particles) == 10
+        assert all(p in pm.active_particles for p in spawned_burst)
+
+        moving: Particle = spawned_burst[-1]
+        start_x, start_y = moving.x(), moving.y()
+
+        # Next tick: burst particles actually move outward
+        pm.update(0.05, 800.0, 600.0)
+        assert moving.x() != start_x or moving.y() != start_y
+
+        # Final tick: all burst particles expire and leave scene completely empty
+        pm.update(1.0, 800.0, 600.0)
+        assert len(pm.active_particles) == 0
+        assert len(scene.items()) == 0
+    finally:
+        pm.cleanup()
+        scene.clear()
+        scene.deleteLater()
+        qapp.processEvents()
+
+
+def test_emitter_spawn_callback_sub_emitter_survives_compaction(
+    qapp: QApplication,
+    isolated_settings: SettingsManager,
+) -> None:
+    scene = QGraphicsScene(0, 0, 400, 300)
+    pm = ParticleManager(scene)
+    try:
+        created_children: list[Any] = []
+
+        def _on_spawn(mgr: ParticleManager, p: Particle) -> Any:
+            child = mgr.create_emitter(
+                ParticleEmitterConfig(
+                    pixmap=DotShape(2, "#fff"),
+                    target=p,
+                    rate=10.0,
+                    duration=1.0,
+                )
+            )
+            created_children.append(child)
+            return child
+
+        parent_emitter = pm.create_emitter(
+            ParticleEmitterConfig(
+                pixmap=DotShape(3, "#ff0"),
+                pos=Pos2D(100.0, 100.0),
+                rate=10.0,
+                duration=0.2,
+                on_particle_spawn_emitter=_on_spawn,
+            )
+        )
+        pm.update(0.15, 400.0, 300.0)
+        assert len(created_children) == 1
+        assert created_children[0] in pm.active_emitters
+        assert parent_emitter in pm.active_emitters
+
+        # Let parent expire — child remains active
+        pm.update(0.1, 400.0, 300.0)
+        assert parent_emitter not in pm.active_emitters
+        assert created_children[0] in pm.active_emitters
+    finally:
+        pm.cleanup()
+        scene.clear()
+        scene.deleteLater()
+        qapp.processEvents()
+
+
+def test_can_use_batched_emitter_rejects_expire_emitter_and_non_dot_shapes(
+    qapp: QApplication,
+    isolated_settings: SettingsManager,
+) -> None:
+    isolated_settings.update_settings(
+        hardware_acceleration_mode=HardwareAccelerationMode.ALWAYS
+    )
+    scene = QGraphicsScene(0, 0, 400, 300)
+    field = BatchedParticleField(max_particles=100)
+    pm = ParticleManager(scene, batched_field=field)
+    try:
+        base_ok = ParticleEmitterConfig(pixmap=DotShape(3, "#60a5fa"))
+        assert pm.can_use_batched_emitter(base_ok) is True
+
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(
+                    pixmap=DotShape(3, "#60a5fa"),
+                    on_particle_expire_emitter=lambda _pm, _pos: None,
+                )
+            )
+            is False
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(
+                    pixmap=GlowCircleShape(
+                        radius=5, core_color="#ffffff", outer_color="transparent"
+                    )
+                )
+            )
+            is False
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(pixmap=SquareShape(4, "#ffffff"))
+            )
+            is False
+        )
+        assert (
+            pm.can_use_batched_emitter(
+                ParticleEmitterConfig(
+                    pixmap=DotShape(3, "#60a5fa"),
+                    scale_over_time_range=(0.2, 0.8),
+                )
+            )
+            is False
+        )
+    finally:
+        pm.cleanup()
+        scene.clear()
+        scene.deleteLater()
+        qapp.processEvents()
+
+
+def test_batched_particle_per_particle_flags_and_clear(
+    qapp: QApplication,
+) -> None:
+    scene = QGraphicsScene(0, 0, 400, 300)
+    field = BatchedParticleField(max_particles=50)
+    pm = ParticleManager(scene, batched_field=field)
+    try:
+        # Particle with zero gravity, no bounce, no window collision
+        assert field.add_particle(
+            10.0,
+            10.0,
+            -200.0,
+            0.0,
+            lifetime=2.0,
+            gravity=0.0,
+            bounce_bounds=False,
+            collide_windows=False,
+            fade_out=False,
+        )
+        # Particle with default gravity=None falls under step(gravity=...)
+        assert field.add_particle(
+            50.0,
+            10.0,
+            0.0,
+            0.0,
+            lifetime=2.0,
+            gravity=None,
+            bounce_bounds=True,
+            collide_windows=True,
+            fade_out=True,
+        )
+        obs = [QRect(0, 18, 200, 20)]
+        assert field.step(0.1, 300.0, 300.0, gravity=400.0, obstacle_rects=obs) == 2
+        # Non-bouncing zero-g particle moved past left edge without clamping/falling
+        assert field.xs[0] < 0.0
+        assert field.ys[0] == 10.0
+        # Default particle accelerated downward and hit obstacle
+        assert field.ys[1] > 10.0 or field.vys[1] < 0.0
+
+        pm.clear_particles()
+        assert field.count == 0
+    finally:
+        pm.cleanup()
+        scene.clear()
+        scene.deleteLater()
+        qapp.processEvents()
+
+
+def test_custom_tooltip_fixed_size_matches_wrapped_height(
+    qapp: QApplication,
+) -> None:
+    tip = CustomToolTip("")
+    try:
+        samples = (
+            "Short tip",
+            "This is a much longer tooltip message that should wrap cleanly across "
+            "multiple lines without exceeding the maximum label width or triggering "
+            "Win32 MINMAXINFO geometry mismatches.\nSecond line here.",
+            "Back to short",
+        )
+        for text in samples:
+            tip.set_text(text)
+            assert tip.minimumSize() == tip.maximumSize() == tip.size()
+            assert tip.width() <= 280 + 24
+            assert tip.height() > 0
+    finally:
+        tip.close()
+        tip.deleteLater()
+        qapp.processEvents()

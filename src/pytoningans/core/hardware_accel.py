@@ -121,6 +121,11 @@ def evaluate_accel_status(
     )
 
 
+_FLAG_BOUNCE: int = 1
+_FLAG_COLLIDE_WINDOWS: int = 2
+_FLAG_FADE_OUT: int = 4
+
+
 class BatchedParticleField:
     """
     Compact flat-array particle simulation buffer designed for high-density effects
@@ -137,6 +142,8 @@ class BatchedParticleField:
         self.lifetimes: array.array[float] = array.array("f")
         self.max_lifetimes: array.array[float] = array.array("f")
         self.colors_argb: array.array[int] = array.array("I")
+        self.gravities: array.array[float] = array.array("f")
+        self.flags: array.array[int] = array.array("B")
 
     @property
     def count(self) -> int:
@@ -151,6 +158,8 @@ class BatchedParticleField:
         del self.lifetimes[:]
         del self.max_lifetimes[:]
         del self.colors_argb[:]
+        del self.gravities[:]
+        del self.flags[:]
 
     def add_particle(
         self,
@@ -162,6 +171,10 @@ class BatchedParticleField:
         radius: float = 3.0,
         lifetime: float = 2.0,
         color: QColor | int = 0xFF60A5FA,
+        gravity: Optional[float] = None,
+        bounce_bounds: bool = True,
+        collide_windows: bool = True,
+        fade_out: bool = True,
     ) -> bool:
         """Appends one particle if capacity allows."""
         if len(self.xs) >= self.max_particles:
@@ -171,6 +184,13 @@ class BatchedParticleField:
             else (int(color) & 0xFFFFFFFF)
         )
         life: float = max(0.01, float(lifetime))
+        mask: int = 0
+        if bounce_bounds:
+            mask |= _FLAG_BOUNCE
+        if collide_windows:
+            mask |= _FLAG_COLLIDE_WINDOWS
+        if fade_out:
+            mask |= _FLAG_FADE_OUT
         self.xs.append(float(x))
         self.ys.append(float(y))
         self.vxs.append(float(vx))
@@ -179,6 +199,8 @@ class BatchedParticleField:
         self.lifetimes.append(life)
         self.max_lifetimes.append(life)
         self.colors_argb.append(argb)
+        self.gravities.append(math.nan if gravity is None else float(gravity))
+        self.flags.append(mask)
         return True
 
     def spawn_burst(
@@ -235,6 +257,9 @@ class BatchedParticleField:
         lifetimes: array.array[float] = self.lifetimes
         max_lifetimes: array.array[float] = self.max_lifetimes
         colors_argb: array.array[int] = self.colors_argb
+        gravities: array.array[float] = self.gravities
+        flags: array.array[int] = self.flags
+        isnan = math.isnan
 
         obs: list[tuple[float, float, float, float]] = [
             (float(r.x()), float(r.y()), float(r.right()), float(r.bottom()))
@@ -255,6 +280,8 @@ class BatchedParticleField:
                     lifetimes[i] = lifetimes[last]
                     max_lifetimes[i] = max_lifetimes[last]
                     colors_argb[i] = colors_argb[last]
+                    gravities[i] = gravities[last]
+                    flags[i] = flags[last]
                 xs.pop()
                 ys.pop()
                 vxs.pop()
@@ -263,31 +290,37 @@ class BatchedParticleField:
                 lifetimes.pop()
                 max_lifetimes.pop()
                 colors_argb.pop()
+                gravities.pop()
+                flags.pop()
                 n = last
                 continue
 
             lifetimes[i] = rem
+            g: float = gravities[i]
+            eff_g: float = gravity if isnan(g) else g
+            pflags: int = flags[i]
             vx: float = vxs[i] * damping
-            vy: float = (vys[i] + gravity * dt_sec) * damping
+            vy: float = (vys[i] + eff_g * dt_sec) * damping
             x: float = xs[i] + vx * dt_sec
             y: float = ys[i] + vy * dt_sec
             rad: float = radii[i]
 
-            if x < rad:
-                x = rad
-                vx = abs(vx) * restitution
-            elif bounds_w > 0.0 and x > bounds_w - rad:
-                x = bounds_w - rad
-                vx = -abs(vx) * restitution
+            if pflags & _FLAG_BOUNCE:
+                if x < rad:
+                    x = rad
+                    vx = abs(vx) * restitution
+                elif bounds_w > 0.0 and x > bounds_w - rad:
+                    x = bounds_w - rad
+                    vx = -abs(vx) * restitution
 
-            if y < rad:
-                y = rad
-                vy = abs(vy) * restitution
-            elif bounds_h > 0.0 and y > bounds_h - rad:
-                y = bounds_h - rad
-                vy = -abs(vy) * restitution
+                if y < rad:
+                    y = rad
+                    vy = abs(vy) * restitution
+                elif bounds_h > 0.0 and y > bounds_h - rad:
+                    y = bounds_h - rad
+                    vy = -abs(vy) * restitution
 
-            if obs:
+            if obs and (pflags & _FLAG_COLLIDE_WINDOWS):
                 for ox1, oy1, ox2, oy2 in obs:
                     if ox1 <= x <= ox2 and oy1 <= y + rad <= oy2 and vy > 0.0:
                         y = oy1 - rad
@@ -363,6 +396,7 @@ class BatchedFieldItem(QGraphicsItem):
         lifetimes: array.array[float] = self.field.lifetimes
         max_lifetimes: array.array[float] = self.field.max_lifetimes
         colors_argb: array.array[int] = self.field.colors_argb
+        flags: array.array[int] = self.field.flags
 
         dp = painter.drawPixmap
         last_key: tuple[int, int] = (-1, -1)
@@ -376,8 +410,13 @@ class BatchedFieldItem(QGraphicsItem):
             if key != last_key:
                 last_key = key
                 last_pix = _get_dot_pixmap(argb, r_int)
-            ratio: float = lifetimes[i] / max(0.01, max_lifetimes[i])
-            opacity: float = round(max(0.0, ratio / 0.35), 1) if ratio < 0.35 else 1.0
+            if flags[i] & _FLAG_FADE_OUT:
+                ratio: float = lifetimes[i] / max(0.01, max_lifetimes[i])
+                opacity: float = (
+                    round(max(0.0, ratio / 0.35), 1) if ratio < 0.35 else 1.0
+                )
+            else:
+                opacity = 1.0
             if opacity != last_opacity:
                 painter.setOpacity(opacity)
                 last_opacity = opacity
