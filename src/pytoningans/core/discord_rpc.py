@@ -7,7 +7,7 @@ Never blocks the Qt main thread and never auto-retries after a failed connect.
 """
 from __future__ import annotations
 
-import json, os, platform, queue, socket, struct, threading, time, uuid, weakref
+import json, os, queue, socket, struct, sys, threading, time, uuid, weakref
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Optional
 
@@ -36,7 +36,7 @@ class _DiscordIPCClient:
     def __init__(self) -> None:
         self._pipe: Optional[FileIO] = None
         self._sock: Optional[socket.socket] = None
-        self._is_windows: bool = platform.system() == "Windows"
+        self._is_windows: bool = sys.platform == "win32"
 
     @property
     def is_connected(self) -> bool:

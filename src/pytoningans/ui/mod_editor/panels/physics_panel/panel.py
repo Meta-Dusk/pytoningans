@@ -30,6 +30,7 @@ from .frame_io import (
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QWidget
     from pytoningans.core.constants import AnimationMeta
     from ...components import PreviewLabel
     from ...controller import ModEditorController
@@ -43,8 +44,9 @@ class PhysicsPanel(BasePanel):
         self,
         controller: ModEditorController,
         preview_label: Optional[PreviewLabel] = None,
+        parent: Optional[QWidget] = None,
     ) -> None:
-        super().__init__(controller)
+        super().__init__(controller, parent=parent)
         self.preview_label: Optional[PreviewLabel] = preview_label
         self._is_loading: bool = False
         self._copied_physics: Optional[FramePhysicsValues] = None
@@ -55,7 +57,8 @@ class PhysicsPanel(BasePanel):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        self.section = CollapsibleSection("Physics and Alignment")
+        self.section = CollapsibleSection("Physics and Alignment", parent=self)
+        layout.addWidget(self.section)
         content = self.section.content_layout
 
         self.top_controls = PhysicsTopControls()
@@ -115,7 +118,6 @@ class PhysicsPanel(BasePanel):
         content.addWidget(self.combat_group)
         content.addWidget(self.triggers_group)
         content.addWidget(self.actions_group)
-        layout.addWidget(self.section)
 
     def _connect_signals(self) -> None:
         self.state_combo.currentIndexChanged.connect(self._on_state_combo_changed)

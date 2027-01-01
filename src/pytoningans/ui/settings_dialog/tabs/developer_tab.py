@@ -222,7 +222,8 @@ class DeveloperTab(BaseSettingsTab):
         self.clear_all_cache_btn = QPushButton("Clear App Cache")
         self.clear_all_cache_btn.setToolTip(
             "Deletes cached thumbnails, downloaded avatars, update installers, "
-            "and catalog metadata (keeps settings, mods, collections, and custom avatar)."
+            "theme styles, startup catalog cache, and catalog metadata "
+            "(keeps settings, mods, collections, and custom avatar)."
         )
         self.clear_all_cache_btn.clicked.connect(self._on_clear_app_cache)
         cache_clear_row.addWidget(self.clear_all_cache_btn)
@@ -551,7 +552,7 @@ class DeveloperTab(BaseSettingsTab):
             self,
             "Clear App Cache",
             "Delete all cached thumbnails, downloaded avatars, update installers, "
-            "and catalog metadata?\n\n"
+            "theme styles, startup catalog cache, and catalog metadata?\n\n"
             "Your settings, mods, collections, logs, and custom avatar will be kept.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,

@@ -14,7 +14,6 @@ from ...utils import get_main_icon
 from ..hints import HintSpec, create_section_header_with_hint, set_window_help_topic
 from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_catalog import ModCatalogTableWidget, clear_mod_preview_cache
-from ..mod_editor import ModEditorWindow
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import UiIcon, apply_button_icon
 from ..title_bar import CustomTitleBar
@@ -31,6 +30,7 @@ if TYPE_CHECKING:
     from ...core.mod_manager import ModEntryInfo, ModManager
     from ..main_menu import MainMenu
     from ..mod_catalog import CatalogFolderInfo
+    from ..mod_editor import ModEditorWindow
     from ..sprite_editor import SpriteEditorWindow
 
 
@@ -420,6 +420,8 @@ class ModManagerHub(QWidget):
         """Builds the hidden ModEditorWindow shell once for instant opening."""
         if self.editor_window is not None:
             return
+        from ..mod_editor import ModEditorWindow
+
         editor = ModEditorWindow(
             self.mod_manager,
             on_request_switch_mod=self._focus_hub_for_mod_switch,
@@ -438,6 +440,8 @@ class ModManagerHub(QWidget):
         )
         if self.editor_window is None:
             def _init_editor(loader: StartupLoadingScreen) -> None:
+                from ..mod_editor import ModEditorWindow
+
                 editor = ModEditorWindow(
                     self.mod_manager,
                     initial_mod=mod_folder,

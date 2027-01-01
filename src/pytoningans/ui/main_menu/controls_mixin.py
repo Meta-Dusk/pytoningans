@@ -22,12 +22,12 @@ from ..theme import (
     get_themed_icon,
 )
 from ..tutorial import TutorialManager
-from ..updater import UpdateCheckWorker
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QTabWidget, QWidget
     from ...core.entity_manager import EntityManager
     from ..settings_dialog import SettingsTab
+    from ..updater import UpdateCheckWorker
     from .live_controls_panel import LiveControlsPanel
 
 
@@ -258,6 +258,8 @@ class _MainMenuControlsMixin:
         """Checks GitHub Releases on a detached worker and shows a banner if newer."""
         if self._update_check_worker is not None:
             return
+        from ..updater import UpdateCheckWorker
+
         worker = UpdateCheckWorker()
         self._update_check_worker = worker
         self_widget = cast("QWidget", self)

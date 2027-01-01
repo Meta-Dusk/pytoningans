@@ -37,6 +37,7 @@ from .sound_mapping_group import SoundMappingGroup
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QAction
+    from PySide6.QtWidgets import QWidget
     from ..controller import ModEditorController
     from ....core.audio.models import ModSoundBinding
 
@@ -47,8 +48,10 @@ _ROLE_WEIGHT: int = int(Qt.ItemDataRole.UserRole) + 1
 class SoundPanel(BasePanel):
     """Optional collapsible panel for declaring mod sounds and mapping them to events."""
 
-    def __init__(self, controller: ModEditorController) -> None:
-        super().__init__(controller)
+    def __init__(
+        self, controller: ModEditorController, parent: Optional[QWidget] = None
+    ) -> None:
+        super().__init__(controller, parent=parent)
         self._is_loading: bool = False
         self._active_entity_type: str = EntityType.ENTITY
         self._setup_ui()
@@ -56,7 +59,7 @@ class SoundPanel(BasePanel):
     def _setup_ui(self) -> None:
         root = QVBoxLayout(self)
         root.setContentsMargins(0, 0, 0, 0)
-        self.section = CollapsibleSection("Sound Effects", checked=False)
+        self.section = CollapsibleSection("Sound Effects", checked=False, parent=self)
         root.addWidget(self.section)
 
         # --- Group 1: Named Sound Configs ---

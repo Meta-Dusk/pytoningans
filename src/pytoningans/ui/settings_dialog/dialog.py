@@ -3,12 +3,12 @@ PyToNingans - Application Settings Dialog
 =========================================
 Orchestrates modular category tabs for Creator Profile, Combat and Visuals,
 Spawning, Developer Tools, and Discord Rich Presence with a fixed comfortable
-initial size, per-tab scrolling, and a custom resize grip.
+initial size, per-tab scrolling, lazy tab materialization, and a custom resize grip.
 """
 from __future__ import annotations
 
 from enum import IntEnum, unique
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtGui import QGuiApplication
@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QMessageBox,
     QPushButton,
+    QScrollArea,
     QTabWidget,
     QVBoxLayout,
     QWidget,
@@ -24,29 +25,27 @@ from PySide6.QtWidgets import (
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...core.settings import SettingsManager
+from ...utils import get_discord_icon
 from ..hints import set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import UiIcon, apply_button_icon
 from ..title_bar import CustomTitleBar
 from ..tutorial import TourId, TutorialManager, create_titlebar_tour_button
-from ...utils import get_discord_icon
-from .helpers import wrap_tab_in_scroll
-from .tabs import (
-    AudioTab,
-    BaseSettingsTab,
-    CombatTab,
-    DeveloperTab,
-    DiscordTab,
-    GraphicsTab,
-    KeybindsTab,
-    ProfileTab,
-    UpdatesTab,
-)
+from .helpers import create_empty_tab_scroll
+from .tabs.base_tab import BaseSettingsTab
+from .tabs.profile_tab import ProfileTab
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect, QSize
     from PySide6.QtGui import QCloseEvent, QResizeEvent, QScreen
     from ...core.settings import AppSettings
+    from .tabs.audio_tab import AudioTab
+    from .tabs.combat_tab import CombatTab
+    from .tabs.developer_tab import DeveloperTab
+    from .tabs.discord_tab import DiscordTab
+    from .tabs.graphics_tab import GraphicsTab
+    from .tabs.keybinds_tab import KeybindsTab
+    from .tabs.updates_tab import UpdatesTab
 
 
 @unique
@@ -70,7 +69,8 @@ class SettingsDialog(QDialog):
     - Developer / debug mode and offline catalog fixtures
     - Optional Discord Rich Presence
     - Offline-first GitHub Releases update checks
-    Uses a fixed initial size with per-tab scrolling and a custom resize grip.
+    Uses a fixed initial size with per-tab scrolling, lazy tab materialization,
+    and a custom resize grip.
     """
 
     open_console_requested = Signal()
@@ -87,7 +87,8 @@ class SettingsDialog(QDialog):
         self._is_loading: bool = True
         self._force_close: bool = False
         self._cleaned_up: bool = False
-        self._tab_widgets: list[BaseSettingsTab] = []
+        self._tabs_by_id: dict[SettingsTab, BaseSettingsTab] = {}
+        self._tab_scrolls: dict[SettingsTab, QScrollArea] = {}
         self._setup_ui()
         if not defer_initial_load:
             self._load_current_values()
@@ -95,11 +96,128 @@ class SettingsDialog(QDialog):
             self._center_window()
             self._is_loading = False
 
+    @property
+    def _tab_widgets(self) -> list[BaseSettingsTab]:
+        """Returns all currently materialized tab widgets in enum order."""
+        return [
+            self._tabs_by_id[tid]
+            for tid in SettingsTab
+            if tid in self._tabs_by_id
+        ]
+
+    @property
+    def profile_tab(self) -> ProfileTab:
+        return cast("ProfileTab", self.ensure_tab_loaded(SettingsTab.CreatorProfile))
+
+    @property
+    def combat_tab(self) -> CombatTab:
+        return cast("CombatTab", self.ensure_tab_loaded(SettingsTab.Combat))
+
+    @property
+    def graphics_tab(self) -> GraphicsTab:
+        return cast("GraphicsTab", self.ensure_tab_loaded(SettingsTab.Graphics))
+
+    @property
+    def audio_tab(self) -> AudioTab:
+        return cast("AudioTab", self.ensure_tab_loaded(SettingsTab.Audio))
+
+    @property
+    def keybinds_tab(self) -> KeybindsTab:
+        return cast("KeybindsTab", self.ensure_tab_loaded(SettingsTab.Keybinds))
+
+    @property
+    def developer_tab(self) -> DeveloperTab:
+        return cast(
+            "DeveloperTab", self.ensure_tab_loaded(SettingsTab.DeveloperAndDebugging)
+        )
+
+    @property
+    def discord_tab(self) -> DiscordTab:
+        return cast("DiscordTab", self.ensure_tab_loaded(SettingsTab.Discord))
+
+    @property
+    def updates_tab(self) -> UpdatesTab:
+        return cast("UpdatesTab", self.ensure_tab_loaded(SettingsTab.Updates))
+
+    def is_tab_loaded(self, tab_id: SettingsTab | int) -> bool:
+        """Returns True if the given tab's widget tree has been materialized."""
+        return SettingsTab(int(tab_id)) in self._tabs_by_id
+
+    def _create_tab_widget(
+        self, tab_id: SettingsTab, parent: QWidget
+    ) -> BaseSettingsTab:
+        if tab_id == SettingsTab.CreatorProfile:
+            return ProfileTab(parent)
+        if tab_id == SettingsTab.Combat:
+            from .tabs.combat_tab import CombatTab
+
+            return CombatTab(parent)
+        if tab_id == SettingsTab.Graphics:
+            from .tabs.graphics_tab import GraphicsTab
+
+            return GraphicsTab(parent)
+        if tab_id == SettingsTab.Audio:
+            from .tabs.audio_tab import AudioTab
+
+            return AudioTab(parent)
+        if tab_id == SettingsTab.Keybinds:
+            from .tabs.keybinds_tab import KeybindsTab
+
+            return KeybindsTab(parent)
+        if tab_id == SettingsTab.DeveloperAndDebugging:
+            from .tabs.developer_tab import DeveloperTab
+
+            dev_tab = DeveloperTab(parent)
+            dev_tab.open_console_requested.connect(self.open_console_requested.emit)
+            return dev_tab
+        if tab_id == SettingsTab.Discord:
+            from .tabs.discord_tab import DiscordTab
+
+            return DiscordTab(parent)
+        from .tabs.updates_tab import UpdatesTab
+
+        upd_tab = UpdatesTab(parent)
+        upd_tab.check_updates_requested.connect(self.check_updates_requested.emit)
+        return upd_tab
+
+    def ensure_tab_loaded(self, tab_id: SettingsTab | int) -> BaseSettingsTab:
+        """Lazily constructs, attaches, and populates `tab_id` on first access."""
+        tid: SettingsTab = SettingsTab(int(tab_id))
+        existing: Optional[BaseSettingsTab] = self._tabs_by_id.get(tid)
+        if existing is not None:
+            return existing
+
+        scroll: QScrollArea = self._tab_scrolls[tid]
+        tab: BaseSettingsTab = self._create_tab_widget(tid, scroll.viewport())
+        tab.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        scroll.setWidget(tab)
+        tab.values_changed.connect(self._on_values_changed)
+        self._tabs_by_id[tid] = tab
+
+        if not self._is_loading:
+            prev_loading: bool = self._is_loading
+            self._is_loading = True
+            try:
+                tab.load_values(self.settings_manager.settings)
+                if tid == SettingsTab.Audio:
+                    cast("AudioTab", tab).refresh_audio_cache_label()
+            finally:
+                self._is_loading = prev_loading
+        return tab
+
+    def refresh_materialized_tabs(self) -> None:
+        """Refreshes dynamic labels on already-materialized tabs without forcing loads."""
+        audio = self._tabs_by_id.get(SettingsTab.Audio)
+        if audio is not None:
+            cast("AudioTab", audio).refresh_audio_cache_label()
+        developer = self._tabs_by_id.get(SettingsTab.DeveloperAndDebugging)
+        if developer is not None:
+            cast("DeveloperTab", developer).refresh_storage_labels()
+
     def finish_initial_load(self) -> None:
-        """Completes deferred value loading, storage refreshes, sizing, and centering."""
+        """Completes deferred value loading, sizing, and centering."""
         self._load_current_values()
-        self.audio_tab.refresh_audio_cache_label()
-        self.developer_tab.refresh_storage_labels()
+        self.refresh_materialized_tabs()
         self._apply_initial_size()
         self._center_window()
         self._is_loading = False
@@ -121,67 +239,51 @@ class SettingsDialog(QDialog):
         set_window_help_topic(self, "builtin:physics_limits")
         main_layout.addWidget(self.title_bar)
 
-        content = QWidget()
+        content = QWidget(self)
         content_layout = QVBoxLayout(content)
         content_layout.setContentsMargins(16, 14, 16, 14)
         content_layout.setSpacing(10)
+        main_layout.addWidget(content)
 
-        self.tabs = QTabWidget()
-
-        self.profile_tab = ProfileTab(self)
-        self.combat_tab = CombatTab(self)
-        self.graphics_tab = GraphicsTab(self)
-        self.audio_tab = AudioTab(self)
-        self.keybinds_tab = KeybindsTab(self)
-        self.developer_tab = DeveloperTab(self)
-        self.developer_tab.open_console_requested.connect(
-            self.open_console_requested.emit
-        )
-        self.discord_tab = DiscordTab(self)
-        self.updates_tab = UpdatesTab(self)
-        self.updates_tab.check_updates_requested.connect(
-            self.check_updates_requested.emit
-        )
-
-        self._tab_widgets = [
-            self.profile_tab,
-            self.combat_tab,
-            self.graphics_tab,
-            self.audio_tab,
-            self.keybinds_tab,
-            self.developer_tab,
-            self.discord_tab,
-            self.updates_tab,
-        ]
-
-        self.tabs.addTab(wrap_tab_in_scroll(self.profile_tab), "Profile")
-        self.tabs.addTab(wrap_tab_in_scroll(self.combat_tab), "Combat")
-        self.tabs.addTab(wrap_tab_in_scroll(self.graphics_tab), "Graphics")
-        self.tabs.addTab(wrap_tab_in_scroll(self.audio_tab), "Audio")
-        self.tabs.addTab(wrap_tab_in_scroll(self.keybinds_tab), "Keybinds")
-        self.tabs.addTab(wrap_tab_in_scroll(self.developer_tab), "Developer")
-        self.tabs.addTab(wrap_tab_in_scroll(self.discord_tab), get_discord_icon(), "Discord")
-        self.tabs.addTab(wrap_tab_in_scroll(self.updates_tab), "Updates")
-
-        for tab in self._tab_widgets:
-            tab.values_changed.connect(self._on_values_changed)
-
+        self.tabs = QTabWidget(content)
         content_layout.addWidget(self.tabs)
+
+        tab_specs: tuple[tuple[SettingsTab, str, bool], ...] = (
+            (SettingsTab.CreatorProfile, "Profile", False),
+            (SettingsTab.Combat, "Combat", False),
+            (SettingsTab.Graphics, "Graphics", False),
+            (SettingsTab.Audio, "Audio", False),
+            (SettingsTab.Keybinds, "Keybinds", False),
+            (SettingsTab.DeveloperAndDebugging, "Developer", False),
+            (SettingsTab.Discord, "Discord", True),
+            (SettingsTab.Updates, "Updates", False),
+        )
+        for tid, label, use_discord_icon in tab_specs:
+            scroll: QScrollArea = create_empty_tab_scroll(self.tabs)
+            self._tab_scrolls[tid] = scroll
+            if use_discord_icon:
+                self.tabs.addTab(scroll, get_discord_icon(), label)
+            else:
+                self.tabs.addTab(scroll, label)
+
+        # Materialize only the initial Profile tab upfront; others load on demand.
+        self.ensure_tab_loaded(SettingsTab.CreatorProfile)
+        self.tabs.currentChanged.connect(self._on_tab_changed)
 
         # Bottom Buttons: Reset Defaults and Close
         btn_layout = QHBoxLayout()
-        self.reset_btn = QPushButton("Reset Defaults")
+        self.reset_btn = QPushButton("Reset Defaults", content)
         self.reset_btn.setToolTip("Restore all settings back to original defaults")
         self.reset_btn.clicked.connect(self._on_reset_defaults)
 
-        self.tutorials_btn = QPushButton("Interactive Tours")
+        self.tutorials_btn = QPushButton("Interactive Tours", content)
         self.tutorials_btn.setToolTip(
             "Launch guided interactive tours for PyToNingans windows"
         )
         apply_button_icon(self.tutorials_btn, UiIcon.COMPASS, size=13)
         self.tutorials_btn.clicked.connect(self._show_tours_menu)
 
-        self.close_btn = QPushButton("Close")
+        self.close_btn = QPushButton("Close", content)
         self.close_btn.clicked.connect(self.close)
 
         btn_layout.addWidget(self.reset_btn)
@@ -190,8 +292,6 @@ class SettingsDialog(QDialog):
         btn_layout.addWidget(self.close_btn)
         content_layout.addLayout(btn_layout)
 
-        main_layout.addWidget(content)
-
         # Resize grip at the bottom-right corner
         self.grip = CustomSizeGrip(self)
         self.grip.setFixedSize(16, 16)
@@ -199,6 +299,18 @@ class SettingsDialog(QDialog):
             self.width() - self.grip.width(),
             self.height() - self.grip.height(),
         )
+
+    def _on_tab_changed(self, index: int) -> None:
+        if index < 0 or index >= len(SettingsTab):
+            return
+        tid: SettingsTab = SettingsTab(index)
+        already_loaded: bool = tid in self._tabs_by_id
+        tab: BaseSettingsTab = self.ensure_tab_loaded(tid)
+        if already_loaded:
+            if tid == SettingsTab.Audio:
+                cast("AudioTab", tab).refresh_audio_cache_label()
+            elif tid == SettingsTab.DeveloperAndDebugging:
+                cast("DeveloperTab", tab).refresh_storage_labels()
 
     def _apply_initial_size(self) -> None:
         """
@@ -237,12 +349,12 @@ class SettingsDialog(QDialog):
     def prepare_for_show(self) -> None:
         """Reloads settings state before re-showing the cached dialog."""
         self._load_current_values()
-        self.audio_tab.refresh_audio_cache_label()
+        self.refresh_materialized_tabs()
 
     def _cleanup_tabs(self) -> None:
         if self._cleaned_up: return
         self._cleaned_up = True
-        for tab in self._tab_widgets:
+        for tab in self._tabs_by_id.values():
             tab.cleanup()
 
     def force_close(self) -> None:
@@ -267,14 +379,16 @@ class SettingsDialog(QDialog):
             self.height() - self.grip.height(),
         )
 
-    def set_tab(self, tab: SettingsTab) -> None:
-        """Set directly the current tab to display."""
-        self.tabs.setCurrentIndex(tab)
+    def set_tab(self, tab: SettingsTab | int) -> None:
+        """Set directly the current tab to display, materializing it on demand."""
+        tid: SettingsTab = SettingsTab(int(tab))
+        self.ensure_tab_loaded(tid)
+        self.tabs.setCurrentIndex(int(tid))
 
     def _load_current_values(self) -> None:
         self._is_loading = True
         settings: AppSettings = self.settings_manager.settings
-        for tab in self._tab_widgets:
+        for tab in self._tabs_by_id.values():
             tab.load_values(settings)
         self._is_loading = False
 
@@ -283,7 +397,7 @@ class SettingsDialog(QDialog):
             return
 
         merged: dict[str, Any] = {}
-        for tab in self._tab_widgets:
+        for tab in self._tabs_by_id.values():
             merged.update(tab.collect_values())
 
         self.settings_manager.update_settings(**merged)

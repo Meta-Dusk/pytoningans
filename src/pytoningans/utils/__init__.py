@@ -32,6 +32,8 @@ from .paths import (
     get_updates_cache_directory,
     get_mod_preview_cache_directory,
     get_mod_meta_cache_path,
+    get_theme_qss_cache_path,
+    get_startup_catalog_cache_path,
     _DEFAULT_APP_VERSION,
     get_app_version,
 )
@@ -98,6 +100,8 @@ __all__ = [
     "get_updates_cache_directory",
     "get_mod_preview_cache_directory",
     "get_mod_meta_cache_path",
+    "get_theme_qss_cache_path",
+    "get_startup_catalog_cache_path",
     "_DEFAULT_APP_VERSION",
     "get_app_version",
 

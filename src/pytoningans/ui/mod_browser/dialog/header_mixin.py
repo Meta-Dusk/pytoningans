@@ -14,7 +14,6 @@ from PySide6.QtWidgets import (
 from shiboken6 import isValid
 
 from ....utils.avatar import load_circular_avatar
-from ...settings_dialog import SettingsDialog, SettingsTab
 from ...theme import UiIcon, apply_button_icon, get_themed_icon, repolish
 from ..async_workers import AdminCheckWorker, track_worker
 from ..components import AuthDialog, VerificationDialog
@@ -243,6 +242,8 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
             if self.main_menu is not None:
                 self.main_menu.open_settings()
             else:
+                from ...settings_dialog import SettingsDialog, SettingsTab
+
                 settings_dlg = SettingsDialog(self)
                 settings_dlg.set_tab(SettingsTab.CreatorProfile)
                 result: int = settings_dlg.exec()
@@ -370,6 +371,8 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
             if self.main_menu is not None:
                 self.main_menu.open_settings()
             else:
+                from ...settings_dialog import SettingsDialog, SettingsTab
+
                 settings_dlg = SettingsDialog(self)
                 settings_dlg.set_tab(SettingsTab.DeveloperAndDebugging)
                 result: int = settings_dlg.exec()

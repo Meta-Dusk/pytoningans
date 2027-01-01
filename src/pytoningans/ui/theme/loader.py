@@ -1,14 +1,19 @@
 """JSON-based theme loader, discovery, and runtime application helper."""
 from __future__ import annotations
 
-import dataclasses, json
+import dataclasses, hashlib, json, os
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Callable, Optional
 
 from PySide6.QtWidgets import QAbstractButton, QApplication
 from shiboken6 import isValid
 
-from ...utils.paths import get_settings_path
+from ...utils.paths import (
+    get_app_version,
+    get_settings_path,
+    get_theme_qss_cache_path,
+    is_compiled,
+)
 from .builder import build_theme
 from .icons import (
     refresh_button_icon,
@@ -22,10 +27,142 @@ if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget, QStyle
 
 
-_PALETTE_FIELDS: frozenset[str] = frozenset(f.name for f in dataclasses.fields(ThemePalette))
+_PALETTE_FIELDS: frozenset[str] = frozenset(
+    f.name for f in dataclasses.fields(ThemePalette)
+)
 
 _active_theme_name: str = "dark"
 _active_palette: ThemePalette = DARK_PALETTE
+_QSS_CACHE_SCHEMA_VERSION: int = 1
+_QSS_MEM_CACHE: dict[str, str] = {}
+_QSS_DISK_CACHE: dict[str, str] = {}
+_QSS_DISK_LOADED: bool = False
+
+
+def _theme_sources_fingerprint() -> str:
+    """Computes a lightweight mtime/size fingerprint of theme builder sources."""
+    if is_compiled():
+        return "compiled"
+    theme_dir: Path = Path(__file__).resolve().parent
+    parts: list[str] = []
+    candidates: list[Path] = [theme_dir / "builder.py", theme_dir / "tokens.py"]
+    comp_dir: Path = theme_dir / "components"
+    if comp_dir.is_dir():
+        candidates.extend(sorted(comp_dir.glob("*.py"), key=lambda p: p.name))
+    for src in candidates:
+        try:
+            st = src.stat()
+            parts.append(f"{src.name}:{st.st_mtime_ns}:{st.st_size}")
+        except OSError:
+            continue
+    return "|".join(parts)
+
+
+def _compute_theme_cache_key(
+    palette: ThemePalette,
+    source_path: Optional[Path] = None,
+) -> str:
+    payload: dict[str, Any] = {
+        "schema": _QSS_CACHE_SCHEMA_VERSION,
+        "app_version": get_app_version(),
+        "palette": dataclasses.asdict(palette),
+        "sources": _theme_sources_fingerprint(),
+    }
+    if source_path is not None:
+        try:
+            st = source_path.stat()
+            payload["source_file"] = f"{source_path.resolve()}:{st.st_mtime_ns}:"
+            f"{st.st_size}"
+        except OSError:
+            payload["source_file"] = str(source_path)
+    raw: bytes = json.dumps(payload, sort_keys=True).encode("utf-8")
+    return hashlib.sha256(raw).hexdigest()
+
+
+def _ensure_qss_disk_cache_loaded(cache_path: Optional[Path] = None) -> None:
+    global _QSS_DISK_LOADED, _QSS_DISK_CACHE
+    if _QSS_DISK_LOADED and cache_path is None:
+        return
+    path: Path = cache_path if cache_path is not None else get_theme_qss_cache_path()
+    if cache_path is None:
+        _QSS_DISK_LOADED = True
+    if not path.is_file():
+        if cache_path is None:
+            _QSS_DISK_CACHE = {}
+        return
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+        if (
+            isinstance(raw, dict)
+            and raw.get("version") == _QSS_CACHE_SCHEMA_VERSION
+            and isinstance(raw.get("entries"), dict)
+        ):
+            entries: dict[str, str] = {
+                str(k): str(v) for k, v in raw["entries"].items() if isinstance(v, str)
+            }
+            if cache_path is None:
+                _QSS_DISK_CACHE = entries
+            else:
+                _QSS_DISK_CACHE.update(entries)
+    except Exception:
+        if cache_path is None:
+            _QSS_DISK_CACHE = {}
+
+
+def _save_qss_disk_cache(cache_path: Optional[Path] = None) -> None:
+    path: Path = cache_path if cache_path is not None else get_theme_qss_cache_path()
+    tmp_path: Path = path.with_suffix(".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        payload: dict[str, Any] = {
+            "version": _QSS_CACHE_SCHEMA_VERSION,
+            "entries": _QSS_DISK_CACHE,
+        }
+        tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+        os.replace(tmp_path, path)
+    except OSError:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
+def get_cached_theme_qss(
+    palette: ThemePalette,
+    *,
+    source_path: Optional[Path] = None,
+    cache_path: Optional[Path] = None,
+) -> str:
+    """Returns compiled QSS for `palette`, using memory and disk caches."""
+    key: str = _compute_theme_cache_key(palette, source_path=source_path)
+    if cache_path is None:
+        cached_mem: Optional[str] = _QSS_MEM_CACHE.get(key)
+        if cached_mem is not None:
+            return cached_mem
+    _ensure_qss_disk_cache_loaded(cache_path)
+    cached_disk: Optional[str] = _QSS_DISK_CACHE.get(key)
+    if cached_disk is not None:
+        _QSS_MEM_CACHE[key] = cached_disk
+        return cached_disk
+    qss: str = build_theme(palette)
+    _QSS_MEM_CACHE[key] = qss
+    _QSS_DISK_CACHE[key] = qss
+    _save_qss_disk_cache(cache_path)
+    return qss
+
+
+def clear_theme_qss_cache(cache_path: Optional[Path] = None) -> None:
+    """Clears compiled theme QSS cache from memory and disk."""
+    global _QSS_DISK_LOADED
+    _QSS_MEM_CACHE.clear()
+    _QSS_DISK_CACHE.clear()
+    _QSS_DISK_LOADED = False
+    try:
+        path: Path = cache_path if cache_path is not None else get_theme_qss_cache_path()
+        if path.is_file():
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 def get_themes_dir() -> Path:
@@ -128,9 +265,15 @@ def resolve_theme(
     clean: str = name.strip() or "dark"
     lower: str = clean.lower()
     if lower == "light":
-        return ResolvedTheme(palette=LIGHT_PALETTE, qss=build_theme(LIGHT_PALETTE))
+        return ResolvedTheme(
+            palette=LIGHT_PALETTE,
+            qss=get_cached_theme_qss(LIGHT_PALETTE),
+        )
     if lower == "dark":
-        return ResolvedTheme(palette=DARK_PALETTE, qss=build_theme(DARK_PALETTE))
+        return ResolvedTheme(
+            palette=DARK_PALETTE,
+            qss=get_cached_theme_qss(DARK_PALETTE),
+        )
 
     target_dir: Path = themes_dir if themes_dir is not None else get_themes_dir()
     candidates: tuple[Path, Path] = (
@@ -142,13 +285,18 @@ def resolve_theme(
         try:
             palette, icons_dir = load_palette_from_json(candidate)
             return ResolvedTheme(
-                palette=palette, qss=build_theme(palette), icons_dir=icons_dir
+                palette=palette,
+                qss=get_cached_theme_qss(palette, source_path=candidate),
+                icons_dir=icons_dir,
             )
         except Exception as e:
             print(f"Warning: Failed to load theme '{clean}' from {candidate}: {e}")
             break
 
-    return ResolvedTheme(palette=DARK_PALETTE, qss=build_theme(DARK_PALETTE))
+    return ResolvedTheme(
+        palette=DARK_PALETTE,
+        qss=get_cached_theme_qss(DARK_PALETTE),
+    )
 
 
 def _refresh_live_widgets(

@@ -47,7 +47,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Try making a menu cache (if possible), so that the app doesn't have to always rebuild the same menus on startup.
+None for now.
 
 ## Mod Editor Improvements
 

@@ -10,8 +10,10 @@ from ....utils import open_script_in_editor
 
 class BasePanel(QWidget):
     """Contains the shared methods of all Mod Editor Panels."""
-    def __init__(self, controller: ModEditorController) -> None:
-        super().__init__()
+    def __init__(
+        self, controller: ModEditorController, parent: Optional[QWidget] = None
+    ) -> None:
+        super().__init__(parent)
         self.controller: ModEditorController = controller
     
     def _setup_ui(self) -> None: ...
@@ -23,7 +25,8 @@ class BaseBehaviorPanel(BasePanel):
     def __init__(
         self, controller: ModEditorController, *,
         section_name: str = "Custom Behavior", override: bool = False,
-        boilerplate_script: str = ""
+        boilerplate_script: str = "",
+        parent: Optional[QWidget] = None,
     ) -> None:
         """Simple setup for similar behavior panels.
 
@@ -32,8 +35,9 @@ class BaseBehaviorPanel(BasePanel):
             section_name (str, optional): The section name. Defaults to "Custom Behavior".
             override (bool, optional): Set to True if you will override the build methods. Defaults to False.
             boilerplate_script (str, optional): The generated script on create. Defaults to "".
+            parent (Optional[QWidget], optional): Optional parent widget for top-down parenting.
         """
-        super().__init__(controller)
+        super().__init__(controller, parent=parent)
         self.boilerplate_script: str = boilerplate_script
         if override: return
         self.section_name: str = section_name
@@ -44,7 +48,7 @@ class BaseBehaviorPanel(BasePanel):
     def _build_ui(self) -> None:
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
-        self.section = CollapsibleSection(self.section_name)
+        self.section = CollapsibleSection(self.section_name, parent=self)
         form = QFormLayout()
         
         self.add_btn = QPushButton("Create Custom Behavior")

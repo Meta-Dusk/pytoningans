@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import sys, signal, os
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from PySide6.QtWidgets import QApplication
 from PySide6.QtGui import QFontDatabase, QFont
@@ -10,18 +11,13 @@ from shiboken6 import isValid
 
 from pytoningans.core.audio import AudioManager, SystemSound
 from pytoningans.core.constants import APP_CONFIG, EntityType
-from pytoningans.core.discord_rpc import DiscordRPCManager
 from pytoningans.core.logging import LogLevel, LogManager, install_logging
-from pytoningans.core.mod_manager import ModManager
-from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.focus_nav import install_global_focus_nav_filter
 from pytoningans.ui.hints import install_global_hint_filter
 from pytoningans.ui.ui_animations import install_global_ui_motion_filter
 from pytoningans.ui.ui_sounds import install_global_ui_sound_filter
 from pytoningans.ui.loading_screen import StartupLoadingScreen
-from pytoningans.ui.main_menu import MainMenu
-from pytoningans.ui.tray_menu import AppTray
 from pytoningans.ui.theme import apply_theme, get_main_icon
 from pytoningans.ui.tool_tip import install_global_tooltip_filter
 from pytoningans.utils import (
@@ -31,6 +27,9 @@ from pytoningans.utils import (
     handle_post_exit_restart,
     wait_for_active_workers,
 )
+
+if TYPE_CHECKING:
+    from pytoningans.ui.main_menu import MainMenu
 
 
 def _close_open_windows(menu: MainMenu) -> None:
@@ -116,6 +115,13 @@ def main() -> None:
     else:
         loading.show()
     try:
+        loading.set_progress(5, "Loading core subsystems...")
+        from pytoningans.core.discord_rpc import DiscordRPCManager
+        from pytoningans.core.entity_manager import EntityManager
+        from pytoningans.core.mod_manager import ModManager
+        from pytoningans.ui.main_menu import MainMenu
+        from pytoningans.ui.tray_menu import AppTray
+
         # Initialize Mod Manager
         mods_dir: Path = get_mods_directory()
         loading.set_progress(10, "Initializing mod workspace...", str(mods_dir))

@@ -16,15 +16,17 @@ if TYPE_CHECKING:
 class CollapsibleSection(QWidget):
     """A reusable UI component that expands and collapses its contents."""
 
-    def __init__(self, title: str, checked: bool = False) -> None:
-        super().__init__()
+    def __init__(
+        self, title: str, checked: bool = False, parent: Optional[QWidget] = None
+    ) -> None:
+        super().__init__(parent)
         self.title = title
 
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
         layout.setSpacing(0)
 
-        self.btn = QPushButton(f" {title}")
+        self.btn = QPushButton(f" {title}", self)
         self.btn.setCheckable(True)
         self.btn.setChecked(checked)
         self.btn.toggled.connect(self._on_toggle)
@@ -40,7 +42,7 @@ class CollapsibleSection(QWidget):
             QPushButton:hover { background-color: rgba(150, 150, 150, 80); }
         """)
 
-        self.content = QWidget()
+        self.content = QWidget(self)
         self.content_layout = QVBoxLayout(self.content)
         self.content_layout.setContentsMargins(10, 10, 10, 15)
 
