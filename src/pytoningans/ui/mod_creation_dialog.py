@@ -26,7 +26,9 @@ from ..core.constants import (
 from ..core.mod_manager import (
     build_pack_script_boilerplate, get_available_packs, sync_pack_manifest,
 )
+from ..core.validation import MAX_CREATOR_HANDLE_LEN
 from ..utils.paths import get_app_version
+from .theme import UiIcon, get_active_palette, get_themed_icon
 from .title_bar import CustomTitleBar
 from .hints import clean_hint_title, create_hint_widget, hint_spec_from_text
 from .mod_browser.auth import AuthManager
@@ -134,12 +136,36 @@ class ModCreationDialog(QDialog):
         )
 
         # Creator / Author handle and Description
-        default_author: str = AuthManager.get().get_creator_name()
+        auth: AuthManager = AuthManager.get()
+        is_account_locked: bool = auth.is_signed_in_account
+        default_author: str = auth.get_creator_name()
         self.author_input = QLineEdit(default_author)
+        self.author_input.setMaxLength(MAX_CREATOR_HANDLE_LEN)
         self.author_input.setPlaceholderText("e.g. YourName")
-        self.author_row = self._add_form_row(
-            form, "Author Handle:", self.author_input,
+        author_hint: str = (
             "Your creator handle or username (defaults to your Profile setting)."
+        )
+        if is_account_locked:
+            lock_tip: str = (
+                "Locked to your signed-in account handle. "
+                "Change your handle in Settings -> Profile."
+            )
+            self.author_input.setReadOnly(True)
+            self.author_input.setObjectName("ReadOnlyInput")
+            self.author_input.setToolTip(lock_tip)
+            lock_action = self.author_input.addAction(
+                get_themed_icon(
+                    UiIcon.SHIELD, size=14, color=get_active_palette().helper_text
+                ),
+                QLineEdit.ActionPosition.TrailingPosition,
+            )
+            lock_action.setToolTip(lock_tip)
+            author_hint = (
+                "Locked to your signed-in account handle. "
+                "Update it in Settings -> Profile if you want to rename your account."
+            )
+        self.author_row = self._add_form_row(
+            form, "Author Handle:", self.author_input, author_hint
         )
 
         self.desc_input = QTextEdit()
@@ -393,10 +419,19 @@ class ModCreationDialog(QDialog):
         # Case 3: Create Standalone Mod
         self._create_standalone_mod(folder_name, display_name)
 
+    def _resolve_author_handle(self) -> str:
+        """Returns the authoritative creator handle, enforcing the account name when signed in."""
+        auth: AuthManager = AuthManager.get()
+        if auth.is_signed_in_account:
+            return auth.get_creator_name()
+        return self.author_input.text().strip() or auth.get_creator_name()
+
     def _create_new_pack(self, folder_name: str, display_name: str) -> None:
         target_dir: Path = self.mods_dir / folder_name
         if target_dir.exists():
-            QMessageBox.warning(self, "Error", f"A folder named '{folder_name}' already exists.")
+            QMessageBox.warning(
+                self, "Error", f"A folder named '{folder_name}' already exists."
+            )
             return
 
         try:
@@ -409,7 +444,7 @@ class ModCreationDialog(QDialog):
                 (target_dir / "items").mkdir(exist_ok=True)
                 (target_dir / "structures").mkdir(exist_ok=True)
 
-            author: str = self.author_input.text().strip() or "Modder"
+            author: str = self._resolve_author_handle()
             default_desc: dict[ModPackType, str] = {
                 ModPackType.CONTENT: "Content pack containing multiple mods.",
                 ModPackType.UI: "UI / tool pack adding custom menus or windows.",
@@ -566,7 +601,7 @@ class ModCreationDialog(QDialog):
         )
 
         config_dict = new_config.to_dict()
-        author_val: str = self.author_input.text().strip() or AuthManager.get().get_creator_name()
+        author_val: str = self._resolve_author_handle()
         config_dict["author"] = author_val
 
         with open(config_path, "w", encoding="utf-8") as f:

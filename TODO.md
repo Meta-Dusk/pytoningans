@@ -42,7 +42,7 @@ but around medium effort required.
 
 ## Important Fixes
 
-- [P2] Make sure if a modder is logged in with an account, the author handle will be locked in, so that the modder can't accidentally change it (since the account's name will be used instead).
+None for now.
 
 ## Main Features
 

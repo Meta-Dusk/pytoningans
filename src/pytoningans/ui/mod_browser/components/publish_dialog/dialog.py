@@ -35,7 +35,7 @@ from pytoningans.core.validation import (
 from pytoningans.utils import formatted_size, get_main_icon, run_async_task
 
 from ....mod_editor.components import CustomSizeGrip
-from ....theme import get_active_palette, repolish
+from ....theme import UiIcon, get_active_palette, get_themed_icon, repolish
 from ....title_bar import CustomTitleBar
 from ...auth import AuthManager
 from ...models import parse_semver
@@ -161,9 +161,21 @@ class PublishModDialog(
         self.author_input = QLineEdit(author_name)
         self.author_input.setReadOnly(True)
         self.author_input.setObjectName("ReadOnlyInput")
-        self.author_input.setStyleSheet(
-            f"background-color: {p.input_bg}; color: {p.helper_text};"
-        )
+        if self.auth.is_signed_in_account:
+            lock_tip: str = (
+                "Locked to your signed-in account handle. "
+                "Change your handle in Settings -> Profile."
+            )
+            self.author_input.setToolTip(lock_tip)
+            lock_action = self.author_input.addAction(
+                get_themed_icon(UiIcon.SHIELD, size=14, color=p.helper_text),
+                QLineEdit.ActionPosition.TrailingPosition,
+            )
+            lock_action.setToolTip(lock_tip)
+        else:
+            self.author_input.setToolTip(
+                "Uses your Profile creator handle from Settings -> Profile."
+            )
         layout.addWidget(self.author_input)
 
         ver_row = QHBoxLayout()
@@ -409,7 +421,11 @@ class PublishModDialog(
         if target_id is None or self.client is None:
             return
 
-        author: str = self.author_input.text().strip() or "Modder"
+        author: str = (
+            self.auth.get_creator_name()
+            if self.auth.is_signed_in_account
+            else (self.author_input.text().strip() or "Modder")
+        )
         version_str: str = self.version_input.text().strip() or "1.0.0"
         desc: str = self.desc_input.toPlainText().strip()
         changelog: str = self.changelog_input.toPlainText().strip()
