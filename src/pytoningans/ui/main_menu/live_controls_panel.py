@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 
 from ...core.audio import AudioManager
 from ...core.settings import SettingsManager
+from ..hints import HintSpec, create_section_header_with_hint
 from ..theme import UiIcon, apply_button_icon
 
 if TYPE_CHECKING:
@@ -135,9 +136,24 @@ class LiveControlsPanel(QWidget):
         layout.addWidget(self._create_separator())
 
         # Time Control Section
-        time_label = QLabel("Time Control:")
-        time_label.setObjectName("SectionHeader")
-        layout.addWidget(time_label)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Time Control:",
+                HintSpec(
+                    title="Simulation Time Control",
+                    summary=(
+                        "Pause, single-step, or adjust the global simulation speed "
+                        "multiplier for all active entities and particles."
+                    ),
+                    tips=(
+                        "Use Step while paused to inspect hitboxes or frame animations.",
+                        "Lower speeds (0.25x - 0.5x) are great for testing physics.",
+                    ),
+                    category="Controls",
+                    help_topic="builtin:controls",
+                ),
+            )
+        )
 
         time_frame = QFrame()
         time_frame.setObjectName("ActionRow")
@@ -174,9 +190,24 @@ class LiveControlsPanel(QWidget):
         layout.addWidget(self._create_separator())
 
         # Audio Controls Section
-        audio_label = QLabel("Audio Controls:")
-        audio_label.setObjectName("SectionHeader")
-        layout.addWidget(audio_label)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Audio Controls:",
+                HintSpec(
+                    title="Live Audio Controls",
+                    summary=(
+                        "Quickly mute all application audio or immediately cut off "
+                        "every active sound effect, music loop, and preview."
+                    ),
+                    tips=(
+                        "Right-click the speaker icon on the top status strip for quick audio actions.",
+                        "Tune mixer volumes and max voices in Settings -> Audio.",
+                    ),
+                    category="Audio",
+                    help_topic="builtin:physics_limits",
+                ),
+            )
+        )
 
         audio_frame = QFrame()
         audio_frame.setObjectName("ActionRow")

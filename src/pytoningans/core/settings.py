@@ -88,6 +88,7 @@ class AppSettings:
     audio_ui_volume: float = 1.0
     audio_music_volume: float = 0.8
     audio_max_voices: int = 8
+    tutorial_completed: bool = False
     disabled_mods: list[str] = field(default_factory=list)
     disabled_packs: list[str] = field(default_factory=list)
 
@@ -196,6 +197,7 @@ class SettingsManager(QObject):
                 audio_max_voices=self._clamp_audio_voices(
                     data.get("audio_max_voices", 8)
                 ),
+                tutorial_completed=bool(data.get("tutorial_completed", False)),
                 disabled_mods=self._normalize_id_list(data.get("disabled_mods")),
                 disabled_packs=self._normalize_id_list(data.get("disabled_packs")),
             )
@@ -376,6 +378,7 @@ class SettingsManager(QObject):
         audio_ui_volume: Optional[float] = None,
         audio_music_volume: Optional[float] = None,
         audio_max_voices: Optional[int] = None,
+        tutorial_completed: Optional[bool] = None,
         disabled_mods: Optional[list[str]] = None,
         disabled_packs: Optional[list[str]] = None,
     ) -> None:
@@ -628,6 +631,12 @@ class SettingsManager(QObject):
             if self.settings.audio_max_voices != clamped_voices:
                 self.settings.audio_max_voices = clamped_voices
                 changed = True
+        if (
+            tutorial_completed is not None and
+            self.settings.tutorial_completed != tutorial_completed
+        ):
+            self.settings.tutorial_completed = tutorial_completed
+            changed = True
         if disabled_mods is not None:
             norm_mods = self._normalize_id_list(disabled_mods)
             if self.settings.disabled_mods != norm_mods:

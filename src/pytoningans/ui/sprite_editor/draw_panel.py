@@ -26,6 +26,7 @@ from ...core.mod_manager.pixel_ops import (
     DrawTool,
     PixelBrushSpec,
 )
+from ..hints import HintSpec, create_section_header_with_hint
 from ..settings_dialog.helpers import create_separator
 from ..theme import UiIcon, apply_button_icon
 
@@ -86,9 +87,25 @@ class DrawToolsPanel(QWidget):
         layout.setSpacing(8)
 
         # Tools
-        tools_header = QLabel("Tools:")
-        tools_header.setObjectName("SectionHeader")
-        layout.addWidget(tools_header)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Tools:",
+                HintSpec(
+                    title="Pixel Drawing Tools",
+                    summary=(
+                        "Draw directly on the sprite sheet canvas with per-pixel precision, "
+                        "brush sizes, flood fill, eyedropper, and single-cell isolation."
+                    ),
+                    tips=(
+                        "Use the scroll wheel to zoom and middle-mouse drag to pan.",
+                        "Enable Single-Cell Isolation to edit one animation frame safely.",
+                    ),
+                    shortcuts=("B", "E", "G", "I", "L", "R", "X", "Ctrl+Z", "Ctrl+Y"),
+                    category="Sprite Editor",
+                    help_topic="builtin:mod_editor",
+                ),
+            )
+        )
 
         self._tool_group = QButtonGroup(self)
         self._tool_group.setExclusive(True)

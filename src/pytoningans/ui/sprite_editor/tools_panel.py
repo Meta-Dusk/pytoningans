@@ -29,6 +29,7 @@ from ...core.mod_manager.sprite_ops import (
     trim_and_normalize_cells,
 )
 from ...utils import run_async_task
+from ..hints import HintSpec, create_section_header_with_hint
 from ..settings_dialog.helpers import create_separator
 
 type SheetStateProvider = Callable[[], Optional[tuple[object, int, int]]]
@@ -86,9 +87,26 @@ class SheetToolsPanel(QWidget):
         layout.setSpacing(8)
 
         # Grid & Overlay
-        grid_header = QLabel("Grid and Overlay:")
-        grid_header.setObjectName("SectionHeader")
-        layout.addWidget(grid_header)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Grid and Overlay:",
+                HintSpec(
+                    title="Sprite Sheet Grid and Transforms",
+                    summary=(
+                        "Adjust slice columns/rows, resize sheets with crisp "
+                        "Nearest-Neighbor scaling, auto-trim empty borders, "
+                        "or bake crop/stride settings directly into the PNG."
+                    ),
+                    tips=(
+                        "Use Nearest-Neighbor for pixel art to avoid blurry edges.",
+                        "All sheet transforms support full Undo/Redo before saving.",
+                    ),
+                    shortcuts=("Ctrl+Z", "Ctrl+Y"),
+                    category="Sprite Editor",
+                    help_topic="builtin:mod_editor",
+                ),
+            )
+        )
 
         grid_row = QHBoxLayout()
         grid_row.setSpacing(8)

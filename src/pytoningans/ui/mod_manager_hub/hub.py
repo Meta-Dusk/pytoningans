@@ -11,12 +11,14 @@ from shiboken6 import isValid
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
+from ..hints import HintSpec, create_section_header_with_hint, set_window_help_topic
 from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_catalog import ModCatalogTableWidget, clear_mod_preview_cache
 from ..mod_editor import ModEditorWindow
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import UiIcon, apply_button_icon
 from ..title_bar import CustomTitleBar
+from ..tutorial import TourId, create_titlebar_tour_button
 from . import actions
 from .context_menu import build_catalog_context_menu
 from .preview_card import ModPreviewCard
@@ -176,9 +178,23 @@ class ModManagerHub(QWidget):
         lib_pair_row.addWidget(self.import_zip_btn, stretch=1)
         btn_layout.addLayout(lib_pair_row)
 
-        bulk_header = QLabel("Bulk Tools:")
-        bulk_header.setObjectName("SectionHeader")
-        btn_layout.addWidget(bulk_header)
+        btn_layout.addWidget(
+            create_section_header_with_hint(
+                "Bulk Tools:",
+                HintSpec(
+                    title="Bulk Library Tools",
+                    summary=(
+                        "Enable or disable all mods at once, or upgrade outdated "
+                        "configs to the latest schema and app version."
+                    ),
+                    tips=(
+                        "Right-click any catalog item for Inspect, Export, Collections, and VS Code options.",
+                    ),
+                    category="Mod Manager",
+                    help_topic="builtin:mod_manager",
+                ),
+            )
+        )
 
         bulk_pair_row = QHBoxLayout()
         bulk_pair_row.setContentsMargins(0, 0, 0, 0)
@@ -263,6 +279,10 @@ class ModManagerHub(QWidget):
         main_layout.setSpacing(0)
 
         self.title_bar = CustomTitleBar(self, "Mod Manager Hub")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.MOD_MANAGER_HUB)
+        )
+        set_window_help_topic(self, "builtin:mod_manager")
         main_layout.addWidget(self.title_bar)
 
         content_widget = QWidget()
@@ -532,10 +552,34 @@ class ModManagerHub(QWidget):
     def _on_disable_all_clicked(self) -> None:
         actions.disable_all_mods(self)
 
+    def open_editor_for_tour(self) -> Optional[ModEditorWindow]:
+        """Opens (or returns) the Mod Editor shell prepped for the interactive tour."""
+        selected: Optional[str] = self._get_selected_folder()
+        if selected is not None:
+            self._open_editor(selected)
+            return self.editor_window
+        mods = self.mod_manager.get_available_mods_with_type()
+        if mods:
+            first_mod: str = next(iter(mods.keys()))
+            self._open_editor(first_mod)
+            return self.editor_window
+        self.preload_editor()
+        if self.editor_window is not None:
+            self.editor_window.prepare_for_show()
+            self.editor_window.show()
+            self.editor_window.raise_()
+            self.editor_window.activateWindow()
+        return self.editor_window
+
+    def open_sprite_editor_for_tour(self) -> Optional[SpriteEditorWindow]:
+        """Opens (or returns) the Sprite Editor prepped for the interactive tour."""
+        self._on_open_sprite_editor_clicked()
+        return self.sprite_editor_window
+
     def _on_open_sprite_editor_clicked(self) -> None:
         from ..sprite_editor import SpriteEditorWindow
 
-        win = self.sprite_editor_window
+        win: Optional[SpriteEditorWindow] = self.sprite_editor_window
         if not isinstance(win, SpriteEditorWindow) or not isValid(win):
             win = SpriteEditorWindow()
             win.sheet_saved.connect(self._on_sprite_editor_saved)

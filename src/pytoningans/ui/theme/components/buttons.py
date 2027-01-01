@@ -433,5 +433,49 @@ QPushButton#MagicPropagateBtn {{
 QPushButton#MagicPropagateBtn:disabled {{
     color: {p.btn_disabled_text};
 }}
+
+QPushButton#HintIconBtn {{
+    background-color: rgba(148, 163, 184, 0.14);
+    border: 1px solid {p.input_border};
+    border-radius: 10px;
+    padding: 0px;
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    max-height: 20px;
+}}
+
+QPushButton#HintIconBtn:hover {{
+    background-color: {p.badge_info_bg};
+    border: 1px solid {p.accent};
+}}
+
+QPushButton#HintIconBtn:pressed {{
+    background-color: {p.btn_pressed_bg};
+    border: 1px solid {p.accent};
+}}
+
+QPushButton#HintIconBtn:focus {{
+    border: 1px solid {p.accent};
+}}
+
+QPushButton#HintPopupCloseBtn {{
+    background: transparent;
+    border: none;
+    border-radius: 4px;
+    padding: 2px;
+    min-width: 20px;
+    max-width: 20px;
+    min-height: 20px;
+    max-height: 20px;
+}}
+
+QPushButton#HintPopupCloseBtn:hover {{
+    background-color: {p.btn_hover_bg};
+}}
+
+QPushButton#HintPopupCloseBtn:pressed {{
+    background-color: {p.btn_pressed_bg};
+}}
 """
 

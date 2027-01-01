@@ -24,8 +24,10 @@ from PySide6.QtWidgets import (
 from ....core.discord_rpc import DiscordRPCManager
 from ....core.settings import SettingsManager
 from ....utils import get_main_icon
+from ...hints import set_window_help_topic
 from ...mod_editor.components import CustomSizeGrip
 from ...title_bar import CustomTitleBar
+from ...tutorial import TourId, create_titlebar_tour_button
 from ..auth import AuthManager
 from ..client import ModBrowserClient
 from ..components import FilterBarWidget
@@ -119,6 +121,10 @@ class ModBrowserDialog(
         main_layout.setSpacing(0)
 
         self.title_bar = CustomTitleBar(self, "Community Mod Browser")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.MOD_BROWSER)
+        )
+        set_window_help_topic(self, "builtin:mod_manager")
         main_layout.addWidget(self.title_bar)
 
         content = QWidget(self)

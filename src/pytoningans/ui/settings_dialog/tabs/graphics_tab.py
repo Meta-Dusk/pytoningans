@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 
 from ....core.hardware_accel import probe_hardware_capabilities
 from ....core.settings import HardwareAccelerationMode, SettingsManager
+from ...hints import HintSpec, create_section_header_with_hint
 from ...theme import PillGroupWidget, PillTone
 from ..benchmark_dialog import SystemBenchmarkDialog
 from ..helpers import create_separator
@@ -92,9 +93,24 @@ class GraphicsTab(BaseSettingsTab):
         layout.addWidget(create_separator())
 
         # Performance and Spawn Limits
-        limits_header = QLabel("Performance and Spawn Limits:")
-        limits_header.setObjectName("SectionHeader")
-        layout.addWidget(limits_header)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Performance and Spawn Limits:",
+                HintSpec(
+                    title="Performance and Spawn Limits",
+                    summary=(
+                        "Set per-type hard caps to keep your desktop responsive. "
+                        "A value of 0 means unlimited."
+                    ),
+                    tips=(
+                        "Run the System Benchmark below for tailored spawn cap recommendations.",
+                        "Spawning stops with a warning banner once a cap is reached.",
+                    ),
+                    category="Performance",
+                    help_topic="builtin:physics_limits",
+                ),
+            )
+        )
 
         limits_note = QLabel(
             "Limit how many objects of each type can exist at once. Set to 0 for unlimited."
@@ -158,14 +174,30 @@ class GraphicsTab(BaseSettingsTab):
         layout.addWidget(create_separator())
 
         # Hardware Acceleration (High-Density Simulation Groundwork)
-        hw_header = QLabel("Hardware Acceleration (High-Density Simulation):")
-        hw_header.setObjectName("SectionHeader")
-        layout.addWidget(hw_header)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Hardware Acceleration (High-Density Simulation):",
+                HintSpec(
+                    title="Smart Hardware Acceleration",
+                    summary=(
+                        "Keeps light everyday loads on the CPU and automatically "
+                        "engages the batched high-density pipeline once active "
+                        "objects reach the threshold."
+                    ),
+                    tips=(
+                        "Ideal for particle-heavy or fluid simulation modpacks.",
+                        "Switch to 'Disabled' if troubleshooting visual artifacts.",
+                    ),
+                    category="Performance",
+                    help_topic="builtin:physics_limits",
+                ),
+            )
+        )
 
         hw_note = QLabel(
-            "Everyday desktop pets run lightest on CPU. Smart Auto keeps normal loads "
-            "on CPU and switches to the batched high-density pipeline only when active "
-            "entities/particles reach the threshold (e.g. fluid or particle modpacks)."
+            "Everyday desktop entities run lightest on CPU. Smart Auto keeps normal "
+            "loads on CPU and switches to the batched high-density pipeline only when active entities/particles reach the threshold "
+            "(e.g. fluid or particle modpacks)."
         )
         hw_note.setObjectName("HelperText")
         hw_note.setWordWrap(True)

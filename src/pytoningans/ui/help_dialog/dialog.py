@@ -36,6 +36,7 @@ from ...utils import formatted_size, get_main_icon, track_worker
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import UiIcon, apply_button_icon, get_active_palette
 from ..title_bar import CustomTitleBar
+from ..tutorial import TutorialManager
 from .docs_catalog import (
     build_help_catalog,
     filter_help_topics,
@@ -127,6 +128,14 @@ class HelpDialog(QDialog):
         apply_button_icon(self.open_online_btn, UiIcon.EXTERNAL_LINK, size=13)
         self.open_online_btn.clicked.connect(self._on_open_online_clicked)
         top_row.addWidget(self.open_online_btn)
+
+        self.tours_btn = QPushButton("Interactive Tours")
+        self.tours_btn.setToolTip(
+            "Launch guided interactive tours for any PyToNingans window"
+        )
+        apply_button_icon(self.tours_btn, UiIcon.COMPASS, size=13)
+        self.tours_btn.clicked.connect(self._show_tours_menu)
+        top_row.addWidget(self.tours_btn)
         content_layout.addLayout(top_row)
 
         # Compact Offline Docs status strip
@@ -426,6 +435,12 @@ class HelpDialog(QDialog):
                 return
         if raw.startswith("#"):
             self.doc_browser.scrollToAnchor(raw[1:])
+
+    def _show_tours_menu(self) -> None:
+        menu = TutorialManager.get().build_tours_menu(self.tours_btn)
+        menu.exec(
+            self.tours_btn.mapToGlobal(self.tours_btn.rect().bottomLeft())
+        )
 
     def _on_open_online_clicked(self) -> None:
         target_url: str = (

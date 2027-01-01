@@ -46,5 +46,71 @@ QLabel#TitleBarVersion {{
     font-family: 'Pixel Code', monospace;
     font-size: 14px;
 }}
+
+QFrame#HintPopupCard {{
+    background-color: {p.menu_bg};
+    border: 1px solid {p.accent};
+    border-radius: 8px;
+}}
+
+QLabel#HintPopupTitle {{
+    color: {p.text_base};
+    font-weight: bold;
+    font-size: 13px;
+}}
+
+QLabel#HintPopupBody {{
+    color: {p.text_base};
+    font-size: 12px;
+}}
+
+QLabel#HintPopupBullet {{
+    color: {p.helper_text};
+    font-size: 11px;
+}}
+
+QFrame#HintPopupDivider {{
+    background-color: {p.input_border};
+    max-height: 1px;
+    min-height: 1px;
+    border: none;
+}}
+
+QFrame#TutorialCard {{
+    background-color: {p.menu_bg};
+    border: 2px solid {p.accent};
+    border-radius: 10px;
+}}
+
+QLabel#TutorialTourName {{
+    color: {p.helper_text};
+    font-size: 11px;
+    font-weight: bold;
+}}
+
+QLabel#TutorialStepTitle {{
+    color: {p.text_base};
+    font-size: 14px;
+    font-weight: bold;
+}}
+
+QLabel#TutorialStepBody {{
+    color: {p.text_base};
+    font-size: 12px;
+}}
+
+QProgressBar#TutorialProgressBar {{
+    border: none;
+    border-radius: 2px;
+    background-color: {p.input_bg};
+    max-height: 4px;
+    min-height: 4px;
+    text-align: center;
+}}
+
+QProgressBar#TutorialProgressBar::chunk {{
+    background-color: {p.accent};
+    border-radius: 2px;
+}}
 """
 

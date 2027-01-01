@@ -24,8 +24,11 @@ from PySide6.QtWidgets import (
 
 from ...core.discord_rpc import DiscordRPCManager
 from ...core.settings import SettingsManager
+from ..hints import set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
+from ..theme import UiIcon, apply_button_icon
 from ..title_bar import CustomTitleBar
+from ..tutorial import TourId, TutorialManager, create_titlebar_tour_button
 from ...utils import get_discord_icon
 from .helpers import wrap_tab_in_scroll
 from .tabs import (
@@ -110,6 +113,10 @@ class SettingsDialog(QDialog):
         self.title_bar = CustomTitleBar(
             self, "Application Settings", can_minimize=False, can_maximize=True
         )
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.SETTINGS)
+        )
+        set_window_help_topic(self, "builtin:physics_limits")
         main_layout.addWidget(self.title_bar)
 
         content = QWidget()
@@ -162,10 +169,18 @@ class SettingsDialog(QDialog):
         self.reset_btn.setToolTip("Restore all settings back to original defaults")
         self.reset_btn.clicked.connect(self._on_reset_defaults)
 
+        self.tutorials_btn = QPushButton("Interactive Tours")
+        self.tutorials_btn.setToolTip(
+            "Launch guided interactive tours for PyToNingans windows"
+        )
+        apply_button_icon(self.tutorials_btn, UiIcon.COMPASS, size=13)
+        self.tutorials_btn.clicked.connect(self._show_tours_menu)
+
         self.close_btn = QPushButton("Close")
         self.close_btn.clicked.connect(self.close)
 
         btn_layout.addWidget(self.reset_btn)
+        btn_layout.addWidget(self.tutorials_btn)
         btn_layout.addStretch()
         btn_layout.addWidget(self.close_btn)
         content_layout.addLayout(btn_layout)
@@ -268,6 +283,16 @@ class SettingsDialog(QDialog):
 
         self.settings_manager.update_settings(**merged)
         DiscordRPCManager.get().sync_with_settings()
+
+    def _show_tours_menu(self) -> None:
+        menu = TutorialManager.get().build_tours_menu(
+            self.tutorials_btn,
+            current_tour_id=TourId.SETTINGS,
+            current_window=self,
+        )
+        menu.exec(
+            self.tutorials_btn.mapToGlobal(self.tutorials_btn.rect().topLeft())
+        )
 
     def _on_reset_defaults(self) -> None:
         self._is_loading = True

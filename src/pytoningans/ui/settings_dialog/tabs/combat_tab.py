@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from pytoningans.core.settings import HealthBarMode, WindowCollisionMode
+from ...hints import HintSpec, create_section_header_with_hint
 from ..helpers import create_separator
 from .base_tab import BaseSettingsTab
 
@@ -104,9 +105,24 @@ class CombatTab(BaseSettingsTab):
         combat_layout.addWidget(create_separator())
 
         # Desktop Window Physics
-        env_header = QLabel("Desktop Environment Physics:")
-        env_header.setObjectName("SectionHeader")
-        combat_layout.addWidget(env_header)
+        combat_layout.addWidget(
+            create_section_header_with_hint(
+                "Desktop Environment Physics:",
+                HintSpec(
+                    title="Desktop Environment Physics",
+                    summary=(
+                        "Lets entities and items stand, walk, and land on non-maximized "
+                        "desktop windows and react to rising taskbars."
+                    ),
+                    tips=(
+                        "'Accurate' clips occluded portions of windows underneath others.",
+                        "'Unoccluded Windows Only' is lighter on CPU with many open windows.",
+                    ),
+                    category="Physics",
+                    help_topic="builtin:physics_limits",
+                ),
+            )
+        )
 
         self.window_physics_cb = QCheckBox("Enable Desktop Window Physics")
         self.window_physics_cb.setToolTip(

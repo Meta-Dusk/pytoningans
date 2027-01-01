@@ -24,6 +24,7 @@ from ....core.logging import LogManager
 from ....core.mod_manager import get_local_api_version, sync_mods_api
 from ....core.settings import ScreenshotSaveMode, SettingsManager
 from ...mod_browser.client import ModBrowserClient
+from ...hints import HintSpec, create_hint_widget
 from ...theme import PillGroupWidget, PillTone
 from ....utils import (
     clear_app_caches,
@@ -130,7 +131,24 @@ class DeveloperTab(BaseSettingsTab):
         )
         self.show_fps_cb.toggled.connect(self._on_show_fps_toggled)
         self.show_fps_cb.toggled.connect(self._notify_values_changed)
-        dev_layout.addWidget(self.show_fps_cb)
+        dev_layout.addWidget(
+            create_hint_widget(
+                self.show_fps_cb,
+                HintSpec(
+                    title="System Stats Overlay",
+                    summary=(
+                        "Shows a compact draggable FPS overlay on your desktop, "
+                        "or expands into Verbose Mode with TPS, entity counts, "
+                        "particles, and Smart Acceleration status."
+                    ),
+                    tips=(
+                        "Right-click the overlay at any time to toggle Verbose Mode or hide it.",
+                    ),
+                    category="Diagnostics",
+                    help_topic="builtin:controls",
+                ),
+            )
+        )
 
         verbose_row = QHBoxLayout()
         verbose_row.setContentsMargins(22, 0, 0, 0)

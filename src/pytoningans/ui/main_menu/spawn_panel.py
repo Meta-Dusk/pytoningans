@@ -12,6 +12,7 @@ from PySide6.QtGui import QGuiApplication, QScreen, QPixmap
 from ...core.world import WorldOverlay
 from ...core.settings import SettingsManager
 from ...core.spawning import SpawnAreaMode
+from ..hints import HintSpec, create_section_header_with_hint
 from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_catalog import (
     ModPickerPopup, clear_mod_preview_cache, load_mod_preview_pixmap
@@ -54,9 +55,26 @@ class SpawnPanel(QWidget):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0); layout.setSpacing(8)
 
-        spawn_label = QLabel("Spawn Objects:")
-        spawn_label.setObjectName("SectionHeader")
-        layout.addWidget(spawn_label)
+        layout.addWidget(
+            create_section_header_with_hint(
+                "Spawn Objects:",
+                HintSpec(
+                    title="Spawning Objects",
+                    summary=(
+                        "Browse installed entities, structures, or items and spawn "
+                        "them randomly inside an area or place them directly with "
+                        "your cursor."
+                    ),
+                    tips=(
+                        "Use 'Avoid Desktop Windows' to prevent spawning inside open windows.",
+                        "When multiple monitors are connected, choose a target screen above.",
+                    ),
+                    shortcuts=("Esc", "F1"),
+                    category="Quick Tip",
+                    help_topic="builtin:quickstart",
+                ),
+            )
+        )
 
         # Monitor Selection Row (Shown only if multiple monitors exist)
         self.monitor_layout = QHBoxLayout()

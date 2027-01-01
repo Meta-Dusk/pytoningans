@@ -20,7 +20,9 @@ from ...core.discord_rpc import DiscordRPCManager
 from ...utils import get_main_icon
 
 from ...ui.title_bar import CustomTitleBar
+from ...ui.hints import set_window_help_topic
 from ...ui.theme import PillGroupWidget, UiIcon, apply_button_icon, repolish
+from ...ui.tutorial import TourId, create_titlebar_tour_button
 from ...ui.mod_editor.actions_mixin import _ModEditorActionsMixin
 from ...ui.mod_editor.components import CollapsibleSection, CustomSizeGrip
 from ...ui.mod_editor.controller import ModEditorController
@@ -241,6 +243,10 @@ class ModEditorWindow(_ModEditorActionsMixin, QWidget):
         main_layout.setContentsMargins(0, 0, 0, 0)
         main_layout.setSpacing(0)
         self.title_bar = CustomTitleBar(self, "Mod Editor")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.MOD_EDITOR)
+        )
+        set_window_help_topic(self, "builtin:mod_editor")
         main_layout.addWidget(self.title_bar)
         
         content_widget = QWidget()

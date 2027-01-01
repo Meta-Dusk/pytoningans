@@ -21,6 +21,7 @@ but around medium effort required.
 
 ## Planned Features
 
+- [P4] Add more types of mod/packs (such as mod/packs that only add UI, or a library mod, etc.); just in case a modder just wants to extend specific areas of the app, and not just the usual entities.
 - [P6] Make a GitHub banner for the repo.
 
 ### [P6] Immersive Conversations Modpack
@@ -46,8 +47,7 @@ None for now.
 
 ## Main Features
 
-- [P2] Add a new interactive tutorial feature.
-- [P2] Revamp the way of showing hints/tips (instead of just the usual tooltip hint, it could instead open a custom popup that is specifically designed for tips/hints).
+- [P2] Add customizable keybinds system and a dedicated Keybinds tab in Application Settings (covering F1 hints/help, dialogue editor, sprite editor, and global controls).
 
 ## Mod Editor Improvements
 

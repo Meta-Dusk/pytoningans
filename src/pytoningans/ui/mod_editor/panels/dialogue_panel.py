@@ -68,8 +68,15 @@ class DialoguePanel(BasePanel):
         sec_layout.addWidget(
             create_info_widget(
                 self.plain_header_lbl,
-                "Dialogues randomly spoken while wandering.\n"
-                "Tip: Select text and press Ctrl+G to wrap kaomoji or phrases in <g>...</g>.",
+                "Dialogues randomly spoken while wandering.",
+                title="Plain Dialogue",
+                tips=(
+                    "Select a kaomoji or phrase and press Ctrl+G to wrap it in <g>...</g> so it never splits mid-line.",
+                    "Press Ctrl+Shift+G to strip grouping tags or Ctrl+Enter to save quickly.",
+                ),
+                shortcuts=("Ctrl+G", "Ctrl+Shift+G", "Ctrl+Enter", "Delete"),
+                category="Dialogue",
+                help_topic="builtin:mod_editor",
             )
         )
 
@@ -94,6 +101,11 @@ class DialoguePanel(BasePanel):
             create_info_widget(
                 self.death_header_lbl,
                 "Dialogues spoken when the entity dies or takes fatal damage.",
+                title="Death Dialogue",
+                tips=("Supports <g>...</g> grouping tags just like Plain Dialogue.",),
+                shortcuts=("Ctrl+G", "Ctrl+Enter", "Delete"),
+                category="Dialogue",
+                help_topic="builtin:mod_editor",
             )
         )
 
@@ -118,6 +130,14 @@ class DialoguePanel(BasePanel):
             create_info_widget(
                 self.trigger_header_lbl,
                 "Dialogues triggered locally by matching active window titles.",
+                title="Window Triggers",
+                tips=(
+                    "Matching runs strictly offline on your PC and window titles are never uploaded.",
+                    "Use the offline preset dropdown inside the dialog for common apps.",
+                ),
+                shortcuts=("Ctrl+Enter", "Delete"),
+                category="Dialogue",
+                help_topic="builtin:mod_editor",
             )
         )
 

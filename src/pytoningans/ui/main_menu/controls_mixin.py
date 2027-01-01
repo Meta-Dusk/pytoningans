@@ -21,6 +21,7 @@ from ..theme import (
     get_active_theme_name,
     get_themed_icon,
 )
+from ..tutorial import TutorialManager
 from ..updater import UpdateCheckWorker
 
 if TYPE_CHECKING:
@@ -61,6 +62,7 @@ class _MainMenuControlsMixin:
             auto_check: bool = True,
         ) -> None: ...
         def open_help(self, topic_id: Optional[str] = None) -> None: ...
+        def show_tutorial_welcome(self) -> None: ...
         def open_console(self) -> None: ...
         def request_shutdown(self) -> None: ...
         def _adjust_size_if_needed(self) -> None: ...
@@ -97,6 +99,14 @@ class _MainMenuControlsMixin:
             get_themed_icon(UiIcon.HELP, size=16), "Help and Docs"
         )
         help_act.triggered.connect(lambda: self.open_help())
+
+        tutorials_menu = TutorialManager.get().build_tours_menu(
+            menu,
+            on_show_welcome=self.show_tutorial_welcome,
+        )
+        tutorials_menu.setTitle("Interactive Tutorials")
+        tutorials_menu.setIcon(get_themed_icon(UiIcon.COMPASS, size=16))
+        menu.addMenu(tutorials_menu)
 
         if SettingsManager.get().settings.enable_debug_mode:
             console_act = menu.addAction(

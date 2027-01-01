@@ -11,12 +11,14 @@ from ...core.settings import SettingsManager
 from ...utils import request_application_quit
 from ..developer_console import DeveloperConsoleDialog
 from ..help_dialog import HelpDialog
+from ..hints import HintManager
 from ..loading_screen import StartupLoadingScreen, run_with_loading
 from ..mod_browser import ModBrowserDialog
 from ..mod_manager_hub import ModManagerHub
 from ..mod_settings_dialog import ModSettingsDialog
 from ..notifications import NotificationsDialog
 from ..settings_dialog import SettingsDialog, SettingsTab
+from ..tutorial import TourId, TutorialManager, TutorialWelcomeDialog
 from ..updater import AppUpdateDialog
 
 if TYPE_CHECKING:
@@ -427,8 +429,67 @@ class _MainMenuDialogsMixin:
             self.help_dialog.raise_()
             self.help_dialog.activateWindow()
 
+    def maybe_show_first_launch_tutorial(self) -> None:
+        """Displays the welcome tour prompt once on first launch."""
+        self_widget = cast("QWidget", self)
+        if (
+            not isValid(self_widget) or
+            not self_widget.isVisible() or
+            SettingsManager.get().settings.tutorial_completed
+        ):
+            return
+        self.show_tutorial_welcome()
+
+    def show_tutorial_welcome(self) -> None:
+        """Shows the Welcome & Interactive Tour launcher dialog."""
+        parent = cast("QWidget", self)
+        dlg = TutorialWelcomeDialog(parent)
+        accepted: bool = dlg.exec() == dlg.DialogCode.Accepted
+        sm = SettingsManager.get()
+        if not sm.settings.tutorial_completed:
+            sm.update_settings(tutorial_completed=True)
+        if accepted and dlg.start_requested:
+            self.start_tutorial(dlg.selected_tour_id)
+
+    def start_tutorial(self, tour_id: TourId = TourId.CONTROL_PANEL) -> bool:
+        """Starts the requested interactive tour, opening its target window if needed."""
+        return TutorialManager.get().start_tour(tour_id)
+
+    def _open_window_for_tour(self, tour_id: TourId) -> Optional[QWidget]:
+        """Ensures the window corresponding to `tour_id` is open and returns it."""
+        menu_widget = cast("QWidget", self)
+        if tour_id == TourId.CONTROL_PANEL:
+            if not menu_widget.isVisible():
+                menu_widget.show()
+            return menu_widget
+        if tour_id == TourId.MOD_MANAGER_HUB:
+            self._open_hub()
+            return self.hub_window
+        if tour_id == TourId.MOD_EDITOR:
+            self._open_hub()
+            if self.hub_window is not None:
+                return self.hub_window.open_editor_for_tour()
+            return None
+        if tour_id == TourId.SPRITE_EDITOR:
+            self._open_hub()
+            if self.hub_window is not None:
+                return self.hub_window.open_sprite_editor_for_tour()
+            return None
+        if tour_id == TourId.MOD_BROWSER:
+            self.open_browser()
+            return self.browser_dialog
+        if tour_id == TourId.SETTINGS:
+            self.open_settings()
+            return self.settings_dialog
+        if tour_id == TourId.MOD_SETTINGS:
+            self.open_mod_settings()
+            return self.mod_settings_dialog
+        return None
+
     def shutdown_dialogs(self) -> None:
         """Permanently closes all cached dialogs and cleans up child resources."""
+        TutorialManager.get().stop()
+        HintManager.get().hide_popup()
         self.cancel_idle_menu_prewarming()
         for child in (
             self.hub_window,

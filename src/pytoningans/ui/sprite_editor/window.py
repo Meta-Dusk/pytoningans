@@ -30,9 +30,11 @@ from ...core.mod_manager import ModManager, resolve_mod_path
 from ...core.mod_manager.pixel_ops import DrawTool
 from ...core.mod_manager.sprite_ops import CombineSheetResult, save_sheet_image
 from ...utils import get_main_icon
+from ..hints import set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
 from ..theme import PillGroupWidget, PillTone, UiIcon, apply_button_icon, repolish
 from ..title_bar import CustomTitleBar
+from ..tutorial import TourId, create_titlebar_tour_button
 from .canvas import ZOOM_STEPS, SpriteSheetCanvas
 from .combiner_panel import SheetCombinerPanel
 from .draw_panel import DrawToolsPanel
@@ -103,6 +105,10 @@ class SpriteEditorWindow(QWidget):
         root.setSpacing(0)
 
         self.title_bar = CustomTitleBar(self, "Sprite Editor")
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.SPRITE_EDITOR)
+        )
+        set_window_help_topic(self, "builtin:mod_editor")
         root.addWidget(self.title_bar)
 
         body = QWidget()

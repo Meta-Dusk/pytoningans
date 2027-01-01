@@ -1,9 +1,9 @@
 from __future__ import annotations
 
+import weakref
 from typing import Any, Optional, TYPE_CHECKING
 
 from PySide6.QtCore import QMetaObject, QObject, Qt, QTimer
-from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -18,10 +18,12 @@ from PySide6.QtWidgets import (
 from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult
 from ...utils import get_main_icon
+from ..hints import HintManager, set_window_help_topic
 from ..mod_editor.components import CustomSizeGrip
 from ..notifications import NotificationIndicatorWidget
 from ..theme import UiIcon, apply_button_icon, get_themed_pixmap
 from ..title_bar import CustomTitleBar
+from ..tutorial import TourId, TutorialManager, create_titlebar_tour_button
 from ..ui_sounds import mark_silent_click
 from .controls_mixin import _MainMenuControlsMixin
 from .dialogs_mixin import PreloadProgressCallback, _MainMenuDialogsMixin
@@ -94,6 +96,9 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         self.notification_indicator = NotificationIndicatorWidget(self.title_bar)
         self.notification_indicator.clicked.connect(self.open_notifications)
         self.title_bar.add_action_widget(self.notification_indicator)
+        self.title_bar.add_action_widget(
+            create_titlebar_tour_button(self, TourId.CONTROL_PANEL)
+        )
         main_layout.addWidget(self.title_bar)
 
         content_widget = QWidget(self)
@@ -239,12 +244,31 @@ class MainMenu(_MainMenuDialogsMixin, _MainMenuControlsMixin, QWidget):
         )
         self._sync_mute_button()
         self._refresh_live_summary()
-        self._help_shortcut = QShortcut(
-            QKeySequence("F1"),
-            self,
-            self.open_help,
-            context=Qt.ShortcutContext.WindowShortcut,
-        )
+        set_window_help_topic(self, "builtin:quickstart")
+        self._register_global_helpers()
+
+    def _register_global_helpers(self) -> None:
+        menu_ref: weakref.ref[MainMenu] = weakref.ref(self)
+
+        def _open_help(topic_id: Optional[str] = None) -> None:
+            menu = menu_ref()
+            if menu is not None:
+                menu.open_help(topic_id)
+
+        HintManager.get().set_help_opener(_open_help)
+
+        tm: TutorialManager = TutorialManager.get()
+        for tid in TourId:
+            def _make_opener(tour_id: TourId):
+                def _opener() -> Optional[QWidget]:
+                    menu = menu_ref()
+                    if menu is None:
+                        return None
+                    return menu._open_window_for_tour(tour_id)
+
+                return _opener
+
+            tm.register_window_opener(tid, _make_opener(tid))
 
     def _on_main_settings_changed(self) -> None:
         self._sync_mute_button()

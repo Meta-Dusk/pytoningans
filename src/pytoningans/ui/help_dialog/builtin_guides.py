@@ -60,12 +60,17 @@ PyToNingans is an **offline-first** desktop entities platform with custom mods, 
 
 | Shortcut | Context | Action |
 | --- | --- | --- |
-| `F1` | Control Panel | Open Help and Documentation |
-| `Esc` | Control Panel / World | Cancel active cursor placement or custom region selection |
+| `F1` | Any Window | Show a tip popup for the hovered/focused control, or open Help & Docs for the current window |
+| `Esc` | Control Panel / World / Popups | Cancel placement/region selection, close tip popups, or skip an active tour |
 | `Ctrl+G` | Dialogue Editor | Toggle `<g>...</g>` group tags around selected text |
 | `Ctrl+Shift+G` | Dialogue Editor | Strip `<g>` / `<nobr>` tags from the dialogue line |
 | `Ctrl+Enter` | Dialogue Editor | Save and close the dialogue line or trigger dialog |
 | `Delete` | Dialogue Lists | Remove the selected dialogue line or window trigger |
+
+## Interactive Tips and Guided Tours
+
+- **Clickable `?` Hint Buttons:** Click any circular **`?`** button next to a section header or control to open a structured tip popup with bulleted tips, shortcuts, and a deep link to **Help & Docs**.
+- **Interactive Tutorials:** Click the **compass** icon on any window's title bar (right-click for all tours), or open **Control Panel → Menu → Interactive Tutorials** to replay guided spotlight walkthroughs across all 7 main windows. You can also access them from **Settings** and **Help & Docs**.
 
 ## Title Bar Power Tools
 
