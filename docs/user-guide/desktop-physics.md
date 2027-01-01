@@ -33,13 +33,15 @@ flowchart TD
 
 ## Configuring Window Physics
 
-You can configure physics behavior dynamically in the **Settings** dialog under the **Combat and Visuals** tab:
+You can configure physics behavior dynamically in the **Settings** dialog under the **Combat** tab:
 
 * **Enable Desktop Window Physics**: Check to allow characters to stand and walk on non-maximized application windows.
 * **Window Collision Mode**: Choose between *Accurate* (window hitboxes clip dynamically to visible unoccluded regions) and *Unoccluded Only* (skip occluded windows for collision).
 * **Enable Taskbar Physics**: Enabled by default; entities resting near or intersecting the OS taskbar are supported and receive an upward bump when pushed by taskbar changes.
 * **Solid & Bouncy Structures**: Structures configured with `solid_collision` act as world obstacles. By default they are wall-climbable, which can be toggled per mod via `allow_wall_climb`.
 * **Avoid Spawning Over Open Windows** *(Control Panel → Spawn tab)*: Prevents characters from appearing directly over your active work windows, prioritizing unobstructed desktop regions.
+
+> At high object densities, entity repulsion and solid collision broad-phase checks automatically scale via `SpatialHashGrid` when **Smart Hardware Acceleration** engages (configured in **Settings → Graphics**).
 
 ---
 

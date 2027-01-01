@@ -60,7 +60,7 @@ PyToNingans is an **offline-first** desktop entities platform with custom mods, 
 
 | Shortcut | Context | Action |
 | --- | --- | --- |
-| {key:global.context_hint} | Any Window | Show a tip popup for the hovered/focused control, or open Help & Docs for the current window |
+| {key:global.context_hint} | Any Window | Show a tip popup for the hovered/focused control, or open Help and Docs for the current window |
 | {key:global.toggle_pause} | Control Panel | Pause or resume the simulation |
 | {key:global.toggle_mute} | Control Panel | Mute or unmute all application audio |
 | {key:global.open_settings} | Control Panel | Open Application Settings |
@@ -70,6 +70,7 @@ PyToNingans is an **offline-first** desktop entities platform with custom mods, 
 | {key:dialogue.submit} | Dialogue Editor | Save and close the dialogue line or trigger dialog |
 | {key:dialogue.delete} | Dialogue Lists | Remove the selected dialogue line or window trigger |
 | {key:sprite.undo} / {key:sprite.redo} | Sprite Editor | Undo or redo sprite edits |
+| {key:sprite.tool_pencil} / {key:sprite.tool_eraser} / {key:sprite.tool_bucket} / {key:sprite.tool_eyedropper} / {key:sprite.tool_line} / {key:sprite.tool_rect} / {key:sprite.swap_colors} | Sprite Editor | Select Pencil, Eraser, Fill Bucket, Color Picker, Line, Rectangle, or Swap Colors |
 | {key:inspector.find} | Mod Inspector | Open the find bar in the code viewer |
 
 ## Customizing Keybinds
@@ -78,8 +79,8 @@ Open {menu:Control Panel > Menu > Settings > Keybinds} to rebind any shortcut ab
 
 ## Interactive Tips and Guided Tours
 
-- **Clickable `?` Hint Buttons:** Click any circular {ui:?} button next to a section header or control to open a structured tip popup with bulleted tips, live keycap chips, and a deep link to **Help & Docs**.
-- **Interactive Tutorials:** Click the **compass** icon on any window's title bar (right-click for all tours), or open {menu:Control Panel > Menu > Interactive Tutorials} to replay guided spotlight walkthroughs across all 7 main windows. You can also access them from {ui:Settings} and {ui:Help & Docs}.
+- **Clickable `?` Hint Buttons:** Click any circular {ui:?} button next to a section header or control to open a structured tip popup with bulleted tips, live keycap chips, and a deep link to **Help and Docs**.
+- **Interactive Tutorials:** Click the **compass** icon on any window's title bar (right-click for all tours), or open {menu:Control Panel > Menu > Interactive Tutorials} to replay guided spotlight walkthroughs across all 7 main windows. You can also access them from {ui:Settings} and {ui:Help and Docs}.
 
 ## Title Bar Power Tools
 
@@ -108,7 +109,11 @@ Customize health bar visibility (`Show On Damage Only`, `Always Visible`, or `Hi
 
 ## Graphics, Animations and Spawn Limits
 
-Open {menu:Settings > Graphics} to configure particle layering, skippable startup/shutdown logo animations, subtle UI micro-animations, startup menu preloading, and **Run System Benchmark...** (isolated 5-50 entity test with one-click recommended presets).
+Open {menu:Settings > Graphics} to configure particle layering, skippable startup/shutdown logo animations, subtle UI micro-animations, startup menu preloading, and **Run System Benchmark...** (isolated 5–1000 entity and hardware-acceleration comparison test with one-click recommended presets).
+
+### Smart Hardware Acceleration
+
+Choose **Smart Auto**, **Disabled**, or **Always Active** in {menu:Settings > Graphics}, with a configurable **Auto Threshold** (`50` to `5000` objects). At high density, PyToNingans automatically engages its spatial-hash broad-phase grid and batched-particle rendering pipeline.
 
 To keep your desktop responsive, set per-type hard caps:
 
@@ -171,6 +176,14 @@ The **Mod Editor** provides live sprite preview, grid slicing, grouped state-to-
 
 - **Sound Effects Panel:** Declare reusable `.wav`, `.ogg`, `.mp3`, or `.flac` sounds, map them to built-in hooks (`spawn`, `click`, `drag`, `attack`, `hurt`, etc.), tune looping, overlap, playback speed/variance, and per-file weights, and test them with the seekable audio preview bar.
 - **Unsaved-Changes Tracking:** Any pending edits show `*` in the window title and an **Unsaved** pill badge, prompting **Save / Discard / Cancel** before closing or switching mods.
+
+## Sprite Editor
+
+Open the dedicated **Sprite Editor** to prepare and touch up sprite sheets:
+
+- **Combine Sheets:** Stitch multiple strips or frame sheets into a single grid.
+- **Sheet Tools:** Resize (Nearest-Neighbor or Bilinear), auto-trim empty borders, pad/crop cell canvases, flip horizontally/vertically, and bake mod crop and stride values.
+- **Per-Pixel Drawing:** Edit frames directly with cell isolation, undo/redo ({key:sprite.undo} / {key:sprite.redo}), tool shortcuts, middle-mouse pan, and scroll-wheel zoom.
 """,
         ),
         HelpTopic(
@@ -207,7 +220,8 @@ Before running untrusted Python behavior scripts, use **Inspect** to run the sta
 Open {menu:Settings > Developer} to:
 
 - Inspect **Log Files** storage usage and adjust how many log files are kept (`1–100`).
-- Check **App Cache** storage (thumbnails, downloaded avatars, cached update installers, and catalog metadata) and click **Clear App Cache** safely without losing settings, logs, custom avatars, or mods.
+- Toggle **Show FPS / System Stats Overlay** and **Verbose System Stats** (or right-click the floating overlay) to inspect live TPS, per-type entity counts, particles, and Smart Acceleration status.
+- Check **App Cache** storage (thumbnails, downloaded avatars, cached update installers, catalog metadata, and persistent startup mod-discovery / sprite-thumbnail caches) and click **Clear App Cache** safely without losing settings, logs, custom avatars, or mods.
 
 ## App Updates
 

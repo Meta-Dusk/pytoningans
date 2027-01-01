@@ -41,6 +41,11 @@ Combat feedback options (health bar mode, auto-hide delay, floating damage numbe
 are customizable in **Settings** :material-arrow-right: **Combat**.
 
 Particle layering, startup and shutdown logo animations, UI micro-animations, per-type spawn limits, menu
-preloading, and the **System Performance Benchmark** are configured in **Settings** :material-arrow-right: **Graphics**.
+preloading, **Smart Hardware Acceleration**, and the **System Performance Benchmark** are configured in
+**Settings** :material-arrow-right: **Graphics**.
+
+PyToNingans also features pill-based metadata badges, a ring-spinner loading overlay during theme switches,
+and a draggable compact/verbose **FPS / System Stats Overlay** (configured in **Settings**
+:material-arrow-right: **Developer** or by right-clicking the overlay).
 
 Adjustments apply instantly to all active entities without restarting the app.

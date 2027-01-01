@@ -141,7 +141,7 @@ def get_offline_docs_directory(*, create: bool = False) -> Path:
         offline_docs_dir.mkdir(parents=True, exist_ok=True)
     return offline_docs_dir
 
-_DEFAULT_APP_VERSION: str = "0.16.0"
+_DEFAULT_APP_VERSION: str = "0.17.0"
 _CACHED_APP_VERSION: Optional[str] = None
 
 def get_app_version() -> str:

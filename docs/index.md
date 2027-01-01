@@ -84,12 +84,13 @@ do everything for me, and it's more of like using it as a tool to support me.
     - **Entity Interactions**: Entities can be made to interact with each other, or even your OS windows as physics, or just detect the window names for dialogue triggers and such.
     - **Particle System**: Spawn particles for visual flair or make them act as projectiles, with both being able to physically interact with entities and OS windows on your desktop.
     - **Optional Audio System**: Multi-format (`.wav`, `.ogg`, `.mp3`, `.flac`) mod SFX, looping music, subtle UI interaction clicks, and built-in system chimes with independent mixer channels — or disable entirely to free audio memory.
-    - **Performance & Spawn Limits**: Spatial-grid collision optimizations, per-type spawn caps (entities, structures, items), optional startup menu preloading, and a built-in **System Performance Benchmark**.
+    - **Performance & Spawn Limits**: Smart Hardware Acceleration (`SpatialHashGrid` and `BatchedParticleField` with a configurable `Smart Auto` threshold), non-blocking async background workers, persistent startup caches, per-type spawn caps (entities, structures, items), optional startup menu preloading, and a **5–1000 entity System Performance Benchmark** with side-by-side acceleration comparisons.
+    - **Customizable Keybinds & Interactive Onboarding**: Rebindable shortcuts across 4 scopes with an interactive visual keyboard map and conflict highlights, clickable `?` hint popups plus global `F1` contextual tips, and spotlight-guided **Interactive Tutorials** across all 7 main windows.
 
 === "Combat & Visuals"
     - **Interactive Combat**: Characters can battle and unleash animated attacks on your screen.
     - **Customizable Feedback**: Floating damage popups, proportional health bar impact shaking, numerical HP displays, and auto-hide timing.
-    - **Animations & Polish**: Skippable startup and shutdown logo animations, subtle UI micro-animations, loading bar shimmer, and consistent themed icons across both **Light** and **Dark** modes with a live title-bar notification bell for warnings and errors.
+    - **Animations & Polish**: Skippable startup and shutdown logo animations, subtle UI micro-animations, ring-spinner theme-switch loading overlay, pill-based metadata badges, draggable compact/verbose FPS and System Stats overlay, consistent CRUD and tutorial UI audio cues, themed custom tooltips, and a live title-bar notification bell across both **Light** and **Dark** modes.
 
 === "Community & Modding"
     - **Modpacks & Multi-File Scripts**: Group multiple entities into cohesive bundles with shared controllers (`BaseModPack`), global state, and isolated multi-file/subfolder Python scripts.
@@ -97,7 +98,7 @@ do everything for me, and it's more of like using it as a tool to support me.
     - **GitHub-Hosted Community Hub**: Discover, install, rate, and update mods hosted in public GitHub repositories with commit SHA pinning and SHA-256 package integrity verification — no mandatory login required.
     - **Offline-First Help & Docs Viewer**: Press `F1` or open **Menu → Help and Docs** for always-available Quick Help guides plus an optional full offline documentation bundle.
     - **In-App Developer Console**: View timestamped live logs, filter messages, and run commands with Tab autocomplete and syntax hints.
-    - **Mod Editor & Unsaved-Changes Tracking**: Visual sprite slicing, grouped state/sound mappings, reworked Dialogue Editor, seekable audio preview, and `Unsaved` badge prompts before closing or switching mods.
+    - **Mod Editor & Sprite Editor**: Visual sprite slicing, grouped state/sound mappings, reworked Dialogue Editor, seekable audio preview, and `Unsaved` badge prompts before closing or switching mods — plus a dedicated **Sprite Editor** with multi-sheet combining, auto-trim/resize/flip/bake sheet tools, per-pixel drawing with cell isolation, and middle-mouse pan / scroll-wheel zoom.
     - **Cloud Sync**: Optional Supabase Cloud catalog integration with Google and GitHub sign-in, per-version review status, and Git-like release versioning.
 
 ---
