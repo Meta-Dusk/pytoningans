@@ -1,8 +1,7 @@
 """Tests for centralized input validation and dependency helpers."""
 from __future__ import annotations
 
-from typing import Optional
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 from pytoningans.core.mod_manager.dependencies import normalize_dependency_list
 from pytoningans.core.validation import (
@@ -18,6 +17,10 @@ from pytoningans.core.validation import (
     validate_creator_handle,
     validate_safe_mod_id,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from typing import Optional
 
 
 def test_validate_safe_mod_id_and_traversal_protection(tmp_path: Path) -> None:

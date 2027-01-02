@@ -2,11 +2,8 @@
 from __future__ import annotations
 
 import json, os, warnings
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import patch
-
-from PySide6.QtWidgets import QApplication
 
 from pytoningans.core.discord_rpc import (
     DEFAULT_DISCORD_CLIENT_ID,
@@ -19,7 +16,6 @@ from pytoningans.core.mod_manager.dependencies import (
     reset_startup_catalog_memory_cache,
     resolve_dependency_states,
 )
-from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.mod_editor import ModEditorWindow
 from pytoningans.ui.settings_dialog import SettingsDialog, SettingsTab
 from pytoningans.ui.theme import loader as theme_loader
@@ -27,6 +23,12 @@ from pytoningans.ui.theme.loader import clear_theme_qss_cache, get_cached_theme_
 from pytoningans.ui.theme.tokens import DARK_PALETTE, LIGHT_PALETTE
 from pytoningans.ui.tutorial import TourId, get_tour_definition
 from pytoningans.utils.cache import clear_app_caches, get_cache_storage_stats
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from typing import Any
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.core.settings import SettingsManager
 
 
 def test_theme_qss_disk_cache_hits_and_clears(tmp_path: Path) -> None:

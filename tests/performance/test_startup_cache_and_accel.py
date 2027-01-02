@@ -2,13 +2,12 @@
 from __future__ import annotations
 
 import json, os
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QRect, Qt
-from PySide6.QtGui import QColor, QImage, QPixmap
-from PySide6.QtWidgets import QApplication, QGraphicsScene, QInputDialog, QMessageBox
+from PySide6.QtGui import QColor, QImage
+from PySide6.QtWidgets import QGraphicsScene, QInputDialog, QMessageBox
 
 from pytoningans.core.api import Colors, DotShape, Pos2D
 from pytoningans.core.audio import AudioManager, SystemSound
@@ -43,6 +42,12 @@ from pytoningans.ui.mod_catalog.previews import (
 )
 from pytoningans.ui.mod_editor.panels.dialogue_panel import DialoguePanel
 from pytoningans.ui.mod_editor.panels.instance_names_panel import InstanceNamesPanel
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from typing import Any
+    from PySide6.QtGui import QPixmap
+    from PySide6.QtWidgets import QApplication
 from pytoningans.ui.mod_editor.panels.physics_panel.extra_hitboxes import (
     ExtraHitboxesGroup,
 )

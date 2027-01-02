@@ -1,10 +1,9 @@
 """Tests for Audio v2 models, weighted random picking, serialization, and AudioManager."""
 from __future__ import annotations
 
-from typing import Any
-
 import random
 import wave
+from typing import TYPE_CHECKING
 
 from pytoningans.core.audio import (
     SUPPORTED_AUDIO_EXTENSIONS,
@@ -15,8 +14,11 @@ from pytoningans.core.audio import (
     parse_mod_sounds,
     serialize_mod_sounds,
 )
-from pytoningans.core.settings import SettingsManager
 from pytoningans.utils import get_asset_path
+
+if TYPE_CHECKING:
+    from typing import Any
+    from pytoningans.core.settings import SettingsManager
 
 
 def test_supported_audio_extensions_and_music_category() -> None:

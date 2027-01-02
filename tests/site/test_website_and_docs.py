@@ -5,7 +5,7 @@ from pathlib import Path
 
 from pytoningans.core.docs_manager import DOCS_SITE_URL, doc_rel_path_to_online_url
 
-ROOT_DIR: Path = Path(__file__).resolve().parent.parent
+ROOT_DIR: Path = Path(__file__).resolve().parents[2]
 
 
 def test_docs_site_url_points_to_docs_subpath() -> None:

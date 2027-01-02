@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from typing import Any, Optional
+from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QApplication, QMenu
+from PySide6.QtWidgets import QMenu
 
 from pytoningans.core.api import BaseModPack, ModPackConfig, ModPackType, PackMenuAction
 from pytoningans.core.api.modpack import (
@@ -27,18 +26,23 @@ from pytoningans.core.mod_manager import (
     load_pack_manifest,
     order_pack_dirs_by_dependencies,
 )
-from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.mod_browser.client.catalog_ops import _matches_category
 from pytoningans.ui.mod_browser.client.local_scanner import LocalModScannerMixin
 from pytoningans.ui.mod_browser.components.publish_dialog.manifest_helper import (
     inspect_local_mod_for_publish,
 )
-from pytoningans.ui.mod_browser.models import CommunityModItem
 from pytoningans.ui.mod_catalog import ModCatalogTableWidget, ModPickerPopup
 from pytoningans.ui.mod_catalog.models import ROLE_FOLDER, ROLE_KIND
 from pytoningans.ui.mod_creation_dialog import ModCreationDialog
 from pytoningans.ui.mod_settings_dialog import ModSettingsDialog
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from typing import Any, Optional
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.core.settings import SettingsManager
+    from pytoningans.ui.mod_browser.models import CommunityModItem
 
 
 def _write_pack(

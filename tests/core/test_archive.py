@@ -4,8 +4,7 @@ from __future__ import annotations
 import json, stat, sys
 import zipfile
 from contextlib import contextmanager
-from pathlib import Path
-from typing import Generator
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -14,6 +13,10 @@ from pytoningans.core.mod_manager.archive import (
     export_mod_or_pack_to_zip,
     extract_mod_or_pack_from_zip,
 )
+
+if TYPE_CHECKING:
+    from collections.abc import Generator
+    from pathlib import Path
 
 
 def test_export_excludes_cache_and_pyc(tmp_path: Path) -> None:

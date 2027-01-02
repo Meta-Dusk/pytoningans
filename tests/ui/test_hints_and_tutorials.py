@@ -1,14 +1,12 @@
 """Headless Qt & unit tests for revamped Hint Popups and Interactive Tutorials."""
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Callable, Optional
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 import pytest
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
-    QApplication,
     QLabel,
     QPushButton,
     QVBoxLayout,
@@ -21,7 +19,6 @@ from pytoningans.ui.context_menu.helpers import create_info_row
 from pytoningans.ui.hints import (
     HintButton,
     HintManager,
-    HintPopup,
     HintSpec,
     attach_hint,
     clean_hint_title,
@@ -33,6 +30,12 @@ from pytoningans.ui.mod_editor.components.helpers import (
     create_info_widget,
 )
 from pytoningans.ui.mod_editor.window import ModEditorWindow
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from typing import Callable, Optional
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.ui.hints import HintPopup
 from pytoningans.ui.mod_manager_hub.hub import ModManagerHub
 from pytoningans.ui.settings_dialog.dialog import SettingsDialog, SettingsTab
 from pytoningans.ui.sprite_editor.window import SpriteEditorWindow

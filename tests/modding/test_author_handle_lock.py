@@ -2,18 +2,21 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
-from PySide6.QtWidgets import QApplication
 
 from pytoningans.core.mod_manager import ModCollection, ModCollectionManager
-from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.mod_browser.auth import AuthManager
 from pytoningans.ui.mod_browser.auth.models import AuthSession, UserProfile
 from pytoningans.ui.mod_collections import CollectionEditorDialog
 from pytoningans.ui.mod_creation_dialog import ModCreationDialog
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from typing import Any
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.core.settings import SettingsManager
 
 
 def _make_cloud_session(username: str = "CloudModder") -> AuthSession:

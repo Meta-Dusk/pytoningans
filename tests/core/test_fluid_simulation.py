@@ -2,12 +2,11 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QImage, QMouseEvent, QPainter
-from PySide6.QtWidgets import QApplication, QStyleOptionGraphicsItem
+from PySide6.QtWidgets import QStyleOptionGraphicsItem
 
 from pytoningans.core.api import (
     FLUID_PRESETS,
@@ -24,11 +23,15 @@ from pytoningans.core.mod_manager import (
     ModPackRegistry,
     get_available_packs,
 )
-from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.mod_editor.components.layout_widgets import CustomSizeGrip
 from pytoningans.ui.mod_settings_dialog import ModSettingsDialog
 from pytoningans.ui.settings_dialog import SettingsDialog, SettingsTab
 from pytoningans.ui.theme import apply_theme
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.core.settings import SettingsManager
 
 
 class _DummyLocks:

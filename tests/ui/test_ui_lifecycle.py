@@ -3,14 +3,13 @@ from __future__ import annotations
 
 import json
 import warnings
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
-from PySide6.QtWidgets import QApplication, QMessageBox, QPushButton, QWidget
+from PySide6.QtWidgets import QMessageBox, QPushButton, QWidget
 
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.mod_manager import ModManager
-from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.developer_console import DeveloperConsoleDialog
 from pytoningans.ui.mod_editor import ModEditorWindow
 from pytoningans.ui.mod_editor.panels.audio_preview_bar import AudioPreviewBar
@@ -21,6 +20,11 @@ from pytoningans.ui.settings_dialog.dialog import SettingsDialog, SettingsTab
 from pytoningans.ui.theme import apply_theme
 from pytoningans.ui.title_bar import CustomTitleBar
 from pytoningans.ui.ui_animations import UiMotionFilter, mark_no_motion
+
+if TYPE_CHECKING:
+    from typing import Any
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.core.settings import SettingsManager
 
 
 @pytest.mark.parametrize("theme", ["dark", "light"])

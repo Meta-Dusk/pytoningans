@@ -3,12 +3,12 @@ from __future__ import annotations
 
 import threading, time
 import urllib.request
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import patch
 
 from PySide6.QtCore import QEvent
 from PySide6.QtGui import QColor, QImage
-from PySide6.QtWidgets import QApplication, QWidget
+from PySide6.QtWidgets import QWidget
 
 from pytoningans.ui.mod_browser.auth.manager import AuthManager
 from pytoningans.ui.mod_browser.auth.models import AuthSession, UserProfile
@@ -22,6 +22,10 @@ from pytoningans.utils.workers import (
     run_async_task,
     wait_for_active_workers,
 )
+
+if TYPE_CHECKING:
+    from typing import Any
+    from PySide6.QtWidgets import QApplication
 
 
 def _pump_until(app: QApplication, predicate: Any, timeout_sec: float = 3.0) -> bool:

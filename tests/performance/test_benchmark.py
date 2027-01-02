@@ -1,7 +1,7 @@
 """Tests for the isolated System Performance Benchmark engine and dialog."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QApplication
+from typing import TYPE_CHECKING
 
 from pytoningans.core.benchmark import (
     BenchmarkStageResult,
@@ -11,8 +11,11 @@ from pytoningans.core.benchmark import (
     run_particle_accel_comparison,
     run_system_benchmark,
 )
-from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.settings_dialog.benchmark_dialog import SystemBenchmarkDialog
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.core.settings import SettingsManager
 
 
 def _stage(count: int, avg_ms: float) -> BenchmarkStageResult:

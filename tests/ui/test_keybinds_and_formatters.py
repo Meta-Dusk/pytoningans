@@ -1,9 +1,10 @@
 """Unit and headless Qt tests for Keybinds, KeyboardMap, and Rich Formatters."""
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
 from PySide6.QtCore import QEvent, Qt
 from PySide6.QtGui import QKeyEvent
-from PySide6.QtWidgets import QApplication
 
 from pytoningans.core.keybinds import (
     KeybindAction,
@@ -33,6 +34,9 @@ from pytoningans.ui.theme import (
     strip_rich_tokens,
 )
 from pytoningans.ui.tutorial import TourId, get_tour_definition
+
+if TYPE_CHECKING:
+    from PySide6.QtWidgets import QApplication
 
 
 def test_keybind_registry_defaults_and_normalization(
@@ -318,7 +322,7 @@ def test_hint_popup_polish_and_custom_tooltip_coverage(
     apply_theme("dark")
 
     # 2. Zero direct QToolTip.showText calls left in src/pytoningans/ui/
-    ui_root = Path(__file__).resolve().parents[1] / "src" / "pytoningans" / "ui"
+    ui_root = Path(__file__).resolve().parents[2] / "src" / "pytoningans" / "ui"
     direct_calls = [
         str(p)
         for p in ui_root.rglob("*.py")

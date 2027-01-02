@@ -2,12 +2,15 @@
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING
 
 from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION, ModConfig
 from pytoningans.core.mod_manager import ModManager
 from pytoningans.core.mod_manager.upgrader import force_upgrade_mod
 from pytoningans.utils.paths import get_app_version
+
+if TYPE_CHECKING:
+    from typing import Any
 
 
 def test_current_config_version() -> None:

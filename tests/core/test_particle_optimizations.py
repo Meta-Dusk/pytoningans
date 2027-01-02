@@ -2,12 +2,12 @@
 from __future__ import annotations
 
 import warnings
-from typing import Any
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock, patch
 
 from PySide6.QtCore import QRect, Qt
 from PySide6.QtGui import QImage, QPainter, QPixmap
-from PySide6.QtWidgets import QApplication, QGraphicsScene, QStyleOptionGraphicsItem
+from PySide6.QtWidgets import QGraphicsScene, QStyleOptionGraphicsItem
 
 from pytoningans.core.api import (
     DotShape,
@@ -25,12 +25,17 @@ from pytoningans.core.particle.particle_manager import (
     MAX_POOLED_PARTICLES,
     BatchedParticleHandle,
     ParticleManager,
-    SpawnedParticle,
 )
 from pytoningans.core.particle.types import ParticleConfig, ParticleEmitterConfig
-from pytoningans.core.settings import HardwareAccelerationMode, SettingsManager
+from pytoningans.core.settings import HardwareAccelerationMode
 from pytoningans.ui.main_menu.dialogs_mixin import _MainMenuDialogsMixin
 from pytoningans.ui.tool_tip import CustomToolTip
+
+if TYPE_CHECKING:
+    from typing import Any
+    from PySide6.QtWidgets import QApplication
+    from pytoningans.core.particle.particle_manager import SpawnedParticle
+    from pytoningans.core.settings import SettingsManager
 
 
 def test_pos2d_fast_unpacking() -> None:

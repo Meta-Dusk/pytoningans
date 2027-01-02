@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import io, json, zipfile
-from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -11,6 +11,9 @@ from tools.sample_mods import (
     load_sample_manifest,
     stage_sample_mods,
 )
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _build_zip(entries: dict[str, bytes]) -> bytes:

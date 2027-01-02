@@ -1,7 +1,7 @@
 """Tests for sprite loading, frame caching, and frame physics helpers."""
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Optional
+from typing import TYPE_CHECKING
 
 from pytoningans.core.constants import HitboxShapeKind
 from pytoningans.core.mod_manager import ModManager
@@ -11,6 +11,7 @@ from pytoningans.core.mod_manager.physics import (
 )
 
 if TYPE_CHECKING:
+    from typing import Any, Optional
     from PySide6.QtGui import QPixmap
 
 

@@ -2,11 +2,10 @@
 from __future__ import annotations
 
 import warnings
-from pathlib import Path
+from typing import TYPE_CHECKING
 from unittest.mock import MagicMock
 
 from PySide6.QtGui import QColor
-from PySide6.QtWidgets import QApplication
 
 from pytoningans.core.entity.indicators.stats_overlay import StatsOverlayWindow
 from pytoningans.core.hardware_accel import BatchedParticleField
@@ -32,6 +31,10 @@ from pytoningans.ui.theme import (
     apply_theme_with_loading,
 )
 from pytoningans.ui.updater.dialog import AppUpdateDialog
+
+if TYPE_CHECKING:
+    from pathlib import Path
+    from PySide6.QtWidgets import QApplication
 
 
 def test_ring_loading_overlay_and_theme_switch_progress(
