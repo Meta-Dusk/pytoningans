@@ -37,9 +37,7 @@ but around medium effort required.
 
 ### [P2] PyPixelSimBox (Sandbox Modpack)
 
-- [x] Add some more fluid types (such as oil)
-- [x] Try moving away from fluids, to a more "sandbox" experience instead; this would mean that the engine should also handle the usual sandbox simulations, such as sand, and not just focus on fluids only.
-- [x] Make a better menu, where selecting particles/fluids is a lot more intuitive, such as a visual menu of what they are, making it feel more like a sandbox.
+None for now.
 
 ## Important Fixes
 
