@@ -224,15 +224,16 @@ def build_ascii_glyphs(
     material: SandboxMaterialDTO, particle_radius: float
 ) -> tuple[int, list[QPixmap]]:
     """Pre-bakes crisp transparent glyph pixmaps for each phase-specific ASCII ramp step."""
-    cell: int = max(10, int(round(particle_radius * 1.8)))
+    cell: int = max(8, int(round(particle_radius * 1.4)))
     font = QFont("Pixel Code")
-    font.setPixelSize(max(9, cell - 2))
+    font.setPixelSize(max(8, cell))
     font.setBold(True)
     col_hi = QColor(material.highlight_color)
     col_base = QColor(material.color)
     col_core = QColor(material.core_color)
     rect = QRectF(0.0, 0.0, float(cell), float(cell))
-    ramp: str = PHASE_ASCII_RAMPS.get(material.phase, " .:-=+*#%@")
+    ramp: str = PHASE_ASCII_RAMPS.get(material.phase, " ~-=+*#%@@")
+    is_solid: bool = material.phase == SandboxMaterialPhase.SOLID
 
     glyphs: list[QPixmap] = []
     for idx, ch in enumerate(ramp):
@@ -241,7 +242,10 @@ def build_ascii_glyphs(
         if ch != " ":
             gp = QPainter(pix)
             gp.setFont(font)
-            gp.setPen(col_hi if idx <= 1 else (col_base if idx <= 3 else col_core))
+            if is_solid:
+                gp.setPen(col_base if idx <= 2 else (col_hi if idx <= 4 else col_core))
+            else:
+                gp.setPen(col_hi if idx <= 1 else (col_base if idx <= 3 else col_core))
             gp.drawText(rect, Qt.AlignmentFlag.AlignCenter, ch)
             gp.end()
         glyphs.append(pix)

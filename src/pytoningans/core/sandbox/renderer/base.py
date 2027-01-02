@@ -65,7 +65,7 @@ class SandboxRendererBase:
             self._stamp_key = key
             self._metaball_stamp = build_field_stamp(float(r_key), METABALL_SCALE)
             self._pixel_stamp = build_field_stamp(float(r_key), 1.0 / float(px_scale))
-            self._ascii_cell = max(10, int(round(float(r_key) * 1.8)))
+            self._ascii_cell = max(8, int(round(float(r_key) * 1.4)))
             self._slot_assets.clear()
         return r_key, px_scale
 

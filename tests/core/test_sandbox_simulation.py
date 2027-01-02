@@ -732,6 +732,58 @@ def test_settings_dialog_and_passthrough_shape(
         qapp.processEvents()
 
 
+def test_voxel_and_ascii_solid_walls_are_gapless_and_dense(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        sb = em.active_worlds[0].sandbox
+        # Default appearance mode must be Pixel / Voxel Sandbox
+        assert sb.render_mode == SandboxRenderMode.PIXEL
+
+        # Draw a solid horizontal Stone wall via the stroke brush
+        sb.set_active_material(SandboxPresetId.STONE)
+        sb.set_active_tool(SandboxToolMode.POUR)
+        sb._paint_solid_brush(80.0, 150.0, (220.0, 150.0))
+        sb.update(0.016, 300.0, 300.0)
+
+        # Voxel mode must paint ZERO alpha gaps along the wall centerline
+        sb.set_render_mode(SandboxRenderMode.PIXEL)
+        pix_canvas = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+        pix_canvas.fill(0)
+        p = QPainter(pix_canvas)
+        opt = QStyleOptionGraphicsItem()
+        opt.exposedRect = QRectF(0.0, 0.0, 300.0, 300.0)
+        sb.graphics_item.paint(p, opt, None)
+        p.end()
+        gaps = [
+            x for x in range(88, 213, 2)
+            if pix_canvas.pixelColor(x, 150).alpha() == 0
+        ]
+        assert not gaps, f"Found voxel gaps along solid Stone wall at x={gaps[:10]}"
+
+        # ASCII mode must paint dense glyphs in every 10 px column along the wall
+        sb.set_render_mode(SandboxRenderMode.ASCII)
+        ascii_canvas = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+        ascii_canvas.fill(0)
+        p2 = QPainter(ascii_canvas)
+        sb.graphics_item.paint(p2, opt, None)
+        p2.end()
+        empty_cols: list[int] = []
+        for col_x in range(88, 212, 10):
+            has_ink = any(
+                ascii_canvas.pixelColor(x, y).alpha() > 0
+                for y in range(140, 162, 2)
+                for x in range(col_x, col_x + 10, 2)
+            )
+            if not has_ink:
+                empty_cols.append(col_x)
+        assert not empty_cols, f"Found empty ASCII columns along solid Stone wall: {empty_cols}"
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
 def test_register_custom_sandbox_material(
     qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
 ) -> None:

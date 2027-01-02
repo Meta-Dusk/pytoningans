@@ -53,7 +53,7 @@ class SandboxSimulation:
         self.graphics_item = SandboxFieldItem(self)
         self.graphics_item.setVisible(False)
 
-        self._render_mode: SandboxRenderMode = SandboxRenderMode.METABALL
+        self._render_mode: SandboxRenderMode = SandboxRenderMode.PIXEL
         self._active_tool: SandboxToolMode = SandboxToolMode.NONE
         self._collide_windows: bool = True
         self._entity_coupling: bool = True
@@ -240,7 +240,7 @@ class SandboxSimulation:
             try:
                 self._render_mode = SandboxRenderMode(norm)
             except ValueError:
-                self._render_mode = SandboxRenderMode.METABALL
+                self._render_mode = SandboxRenderMode.PIXEL
         self.graphics_item.update_dirty_region()
 
     def set_active_tool(

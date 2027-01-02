@@ -28,10 +28,10 @@ type PhasePartition = tuple[SlotPointsMap, SlotPointsMap, list[PowderPoint], Slo
 
 METABALL_SCALE: float = 0.5
 PHASE_ASCII_RAMPS: dict[SandboxMaterialPhase, str] = {
-    SandboxMaterialPhase.LIQUID: " .:-=+*#%@",
-    SandboxMaterialPhase.POWDER: " .,:;oO0@#",
-    SandboxMaterialPhase.SOLID: " .:-+=*#%@",
-    SandboxMaterialPhase.GAS: " .'~^*+%@%",
+    SandboxMaterialPhase.LIQUID: " ~-=+*#%@@",
+    SandboxMaterialPhase.POWDER: " :;oO0@##@",
+    SandboxMaterialPhase.SOLID: " ##%%@@#%@",
+    SandboxMaterialPhase.GAS: " ^~*+%@*+^",
 }
 WINNER_MASK_LUT: ColorLUT = [qRgba(255, 255, 255, 255)] + [0] * 255
 TOOL_RETICLE_COLORS: dict[SandboxToolMode, str] = {

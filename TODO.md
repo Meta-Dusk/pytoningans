@@ -35,9 +35,9 @@ but around medium effort required.
 - [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
 - [ ] Add an affection meter for pets.
 
-### [P2] PyPixelSimBox (Sandbox Modpack)
+### [P2] PyxSimulator (Sandbox Modpack)
 
-None for now.
+- [x] Rename to "PyxSimulator" instead. The current name is way too long.
 
 ## Important Fixes
 

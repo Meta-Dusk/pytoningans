@@ -77,27 +77,67 @@ class RenderModesMixin(SandboxRendererBase):
         self._paint_powders(painter, powders, r_key, px_scale)
         self._paint_sprite_slots(painter, gases, r_key, px_scale, "gas_pixmap")
 
+    def _stamp_voxel_footprint(
+        self,
+        draw_pix,
+        occupied: set[GridCell],
+        variants: list[QPixmap],
+        px: float,
+        py: float,
+        sz: int,
+        cover_r: float,
+        is_solid: bool,
+    ) -> None:
+        gx0: int = int(math.floor((px - cover_r) / sz))
+        gx1: int = int(math.floor((px + cover_r) / sz))
+        gy0: int = int(math.floor((py - cover_r) / sz))
+        gy1: int = int(math.floor((py + cover_r) / sz))
+        thresh2: float = (cover_r + sz * 0.35) ** 2
+        vlen: int = len(variants)
+        for gy in range(gy0, gy1 + 1):
+            cy: float = (gy + 0.5) * sz
+            dy: float = cy - py
+            dy2: float = dy * dy
+            for gx in range(gx0, gx1 + 1):
+                cell: GridCell = (gx, gy)
+                if cell in occupied:
+                    continue
+                cx: float = (gx + 0.5) * sz
+                dx: float = cx - px
+                if dx * dx + dy2 > thresh2:
+                    continue
+                occupied.add(cell)
+                v_idx: int = (gx + gy) % vlen if is_solid else (gx * 7 + gy * 13) % vlen
+                draw_pix(gx * sz, gy * sz, variants[v_idx])
+
     def _paint_voxel_group(
-        self, painter: QPainter, slot_map: SlotPointsMap, r_key: int, px_scale: int
+        self,
+        painter: QPainter,
+        slot_map: SlotPointsMap,
+        occupied: set[GridCell],
+        r_key: int,
+        px_scale: int,
     ) -> None:
         if not slot_map:
             return
         solver = self.simulation.solver
         sz: int = max(2, px_scale)
-        occupied: set[GridCell] = set()
         draw_pix = painter.drawPixmap
         for sl, pts in slot_map.items():
-            variants = self._ensure_slot_assets(
-                sl, solver.get_material_by_slot(sl), r_key, px_scale
-            ).voxel_pixmaps
-            for idx, (px, py) in enumerate(pts):
-                gx: int = int(px // sz)
-                gy: int = int(py // sz)
-                cell: GridCell = (gx, gy)
-                if cell in occupied:
-                    continue
-                occupied.add(cell)
-                draw_pix(gx * sz, gy * sz, variants[idx % len(variants)])
+            mat = solver.get_material_by_slot(sl)
+            phase: SandboxMaterialPhase = mat.phase
+            is_solid: bool = phase == SandboxMaterialPhase.SOLID
+            if is_solid:
+                cover_r: float = max(float(r_key) * 0.90, float(sz) * 0.50)
+            elif phase == SandboxMaterialPhase.GAS:
+                cover_r = max(float(r_key) * 0.85, float(sz) * 0.50)
+            else:
+                cover_r = max(float(r_key) * 0.65, float(sz) * 0.50)
+            variants = self._ensure_slot_assets(sl, mat, r_key, px_scale).voxel_pixmaps
+            for px, py in pts:
+                self._stamp_voxel_footprint(
+                    draw_pix, occupied, variants, px, py, sz, cover_r, is_solid
+                )
 
     def _paint_pixel_mode(
         self, painter: QPainter, r_key: int, px_scale: int
@@ -106,13 +146,14 @@ class RenderModesMixin(SandboxRendererBase):
         powder_map: SlotPointsMap = {}
         for _idx, px, py, sl in powders:
             powder_map.setdefault(sl, []).append((px, py))
-        self._paint_voxel_group(painter, solids, r_key, px_scale)
+        occupied: set[GridCell] = set()
+        self._paint_voxel_group(painter, solids, occupied, r_key, px_scale)
         self._paint_liquid_density(
             painter, liquids, self._pixel_stamp, float(px_scale),
             r_key, px_scale, smooth=False,
         )
-        self._paint_voxel_group(painter, powder_map, r_key, px_scale)
-        self._paint_voxel_group(painter, gases, r_key, px_scale)
+        self._paint_voxel_group(painter, powder_map, occupied, r_key, px_scale)
+        self._paint_voxel_group(painter, gases, occupied, r_key, px_scale)
 
     def _paint_droplets(
         self, painter: QPainter, exposed: QRectF, r_key: int, px_scale: int
@@ -148,33 +189,50 @@ class RenderModesMixin(SandboxRendererBase):
             pix = pix_map[sl]
             draw_pix(int(px) - pix.width() // 2, int(py) - pix.height() // 2, pix)
 
-    def _paint_ascii(
-        self, painter: QPainter, active: QRectF, r_key: int, px_scale: int
-    ) -> None:
+    def _accumulate_ascii_cells(
+        self, active: QRectF, cell: int, r_key: int
+    ) -> tuple[CellCounts, CellSlotCounts]:
         solver = self.simulation.solver
-        xs: list[float] = solver.xs
-        ys: list[float] = solver.ys
-        slots: list[int] = solver.type_slots
-        if not xs:
-            return
-        cell: int = self._ascii_cell
+        mats = solver._materials
         inv_cell: float = 1.0 / float(cell)
         min_x: float = active.left() - cell
         min_y: float = active.top() - cell
         max_x: float = active.right() + cell
         max_y: float = active.bottom() + cell
+        solid_r: float = max(float(r_key) * 0.80, float(cell) * 0.50)
 
         counts: CellCounts = {}
         cell_slots: CellSlotCounts = {}
         get_cnt = counts.get
-        for px, py, sl in zip(xs, ys, slots):
+        for px, py, sl in zip(solver.xs, solver.ys, solver.type_slots):
             if px < min_x or px > max_x or py < min_y or py > max_y:
                 continue
-            key: GridCell = (int(px * inv_cell), int(py * inv_cell))
+            if mats[sl].phase == SandboxMaterialPhase.SOLID:
+                gx0: int = int(math.floor((px - solid_r) * inv_cell))
+                gx1: int = int(math.floor((px + solid_r) * inv_cell))
+                gy0: int = int(math.floor((py - solid_r) * inv_cell))
+                gy1: int = int(math.floor((py + solid_r) * inv_cell))
+                for gy in range(gy0, gy1 + 1):
+                    for gx in range(gx0, gx1 + 1):
+                        key: GridCell = (gx, gy)
+                        counts[key] = get_cnt(key, 0) + 2
+                        sc: dict[int, int] = cell_slots.setdefault(key, {})
+                        sc[sl] = sc.get(sl, 0) + 2
+                continue
+            key = (int(px * inv_cell), int(py * inv_cell))
             counts[key] = get_cnt(key, 0) + 1
-            sc: dict[int, int] = cell_slots.setdefault(key, {})
+            sc = cell_slots.setdefault(key, {})
             sc[sl] = sc.get(sl, 0) + 1
+        return counts, cell_slots
 
+    def _paint_ascii(
+        self, painter: QPainter, active: QRectF, r_key: int, px_scale: int
+    ) -> None:
+        solver = self.simulation.solver
+        if not solver.xs:
+            return
+        cell: int = self._ascii_cell
+        counts, cell_slots = self._accumulate_ascii_cells(active, cell, r_key)
         if not counts:
             return
 
