@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import math
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Callable
 
 from .base import FluidSolverBase
 from .constants import REST_DENSITY, WALL_BASE_DENSITY
@@ -11,21 +11,141 @@ if TYPE_CHECKING:
     from ...api.fluid import FluidMaterialDTO
 
 
-def _forward_neighbor_cells(
-    cell_idx: int, cx: int, cy: int, cols: int, rows: int
+def _nonempty_forward_cells(
+    cell_idx: int,
+    cx: int,
+    cy: int,
+    cols: int,
+    rows: int,
+    head: list[int],
 ) -> list[int]:
-    """Returns forward neighbor cells (E, SW, S, SE) for half-neighborhood traversal."""
+    """Returns non-empty forward neighbor cells (E, SW, S, SE)."""
     fwd: list[int] = []
-    if cx + 1 < cols:
+    if cx + 1 < cols and head[cell_idx + 1] != -1:
         fwd.append(cell_idx + 1)
     if cy + 1 < rows:
         south: int = cell_idx + cols
-        if cx > 0:
+        if cx > 0 and head[south - 1] != -1:
             fwd.append(south - 1)
-        fwd.append(south)
-        if cx + 1 < cols:
+        if head[south] != -1:
+            fwd.append(south)
+        if cx + 1 < cols and head[south + 1] != -1:
             fwd.append(south + 1)
     return fwd
+
+
+def _nonempty_wall_cells(
+    cx: int,
+    cy: int,
+    cols: int,
+    rows: int,
+    whead: list[int],
+) -> list[int]:
+    """Returns non-empty 3x3 wall cells around `(cx, cy)`."""
+    wx0: int = cx - 1 if cx > 0 else 0
+    wx1: int = cx + 1 if cx < cols - 1 else cols - 1
+    wy0: int = cy - 1 if cy > 0 else 0
+    wy1: int = cy + 1 if cy < rows - 1 else rows - 1
+    found: list[int] = []
+    for wy in range(wy0, wy1 + 1):
+        wrow: int = wy * cols
+        for wx in range(wx0, wx1 + 1):
+            wc: int = wrow + wx
+            if whead[wc] != -1:
+                found.append(wc)
+    return found
+
+
+def _pair_chain_mobile(
+    i: int,
+    xi: float,
+    yi: float,
+    j: int,
+    xs: list[float],
+    ys: list[float],
+    pnext: list[int],
+    dens: list[float],
+    h2: float,
+    inv_h: float,
+    pi_app: Callable[[int], None],
+    pj_app: Callable[[int], None],
+    pnx_app: Callable[[float], None],
+    pny_app: Callable[[float], None],
+    pq_app: Callable[[float], None],
+    sqrt_fn: Callable[[float], float],
+    cos_fn: Callable[[float], float],
+    sin_fn: Callable[[float], float],
+) -> float:
+    """Pairs particle `i` against a mobile cell linked list, returning density delta."""
+    di_add: float = 0.0
+    while j != -1:
+        dx: float = xs[j] - xi
+        dy: float = ys[j] - yi
+        d2: float = dx * dx + dy * dy
+        if d2 < h2:
+            if d2 < 1e-6:
+                ang: float = float((i * 73 + j * 37) & 63) * 0.09817477
+                nx: float = cos_fn(ang)
+                ny: float = sin_fn(ang)
+                q: float = 1.0
+            else:
+                d: float = sqrt_fn(d2)
+                inv_d: float = 1.0 / d
+                nx = dx * inv_d
+                ny = dy * inv_d
+                q = 1.0 - d * inv_h
+            w: float = q * q
+            di_add += w
+            dens[j] += w
+            pi_app(i)
+            pj_app(j)
+            pnx_app(nx)
+            pny_app(ny)
+            pq_app(q)
+        j = pnext[j]
+    return di_add
+
+
+def _pair_chain_wall(
+    i: int,
+    xi: float,
+    yi: float,
+    wj: int,
+    wxs: list[float],
+    wys: list[float],
+    wnext: list[int],
+    h2: float,
+    inv_h: float,
+    wi_app: Callable[[int], None],
+    wnx_app: Callable[[float], None],
+    wny_app: Callable[[float], None],
+    wq_app: Callable[[float], None],
+    sqrt_fn: Callable[[float], float],
+) -> float:
+    """Pairs particle `i` against a static wall linked list, returning density delta."""
+    di_add: float = 0.0
+    while wj != -1:
+        dx: float = wxs[wj] - xi
+        dy: float = wys[wj] - yi
+        d2: float = dx * dx + dy * dy
+        if d2 < h2:
+            if d2 < 1e-6:
+                nx: float = 0.0
+                ny: float = 1.0
+                q: float = 1.0
+            else:
+                d: float = sqrt_fn(d2)
+                inv_d: float = 1.0 / d
+                nx = dx * inv_d
+                ny = dy * inv_d
+                q = 1.0 - d * inv_h
+            di_add += q * q * 1.5
+            wi_app(i)
+            wnx_app(nx)
+            wny_app(ny)
+            wq_app(q)
+        wj = wnext[wj]
+    return di_add
 
 
 class SphPassMixin(FluidSolverBase):
@@ -42,146 +162,16 @@ class SphPassMixin(FluidSolverBase):
         self._wpair_ny.clear()
         self._wpair_q.clear()
 
-    def _record_mobile_pair(
-        self,
-        i: int,
-        j: int,
-        dx: float,
-        dy: float,
-        d2: float,
-        inv_h: float,
-    ) -> None:
-        if d2 < 1e-6:
-            ang_j: float = float((i * 73 + j * 37) & 63) * 0.09817477
-            nx: float = math.cos(ang_j)
-            ny: float = math.sin(ang_j)
-            q: float = 1.0
-        else:
-            d: float = math.sqrt(d2)
-            inv_d: float = 1.0 / d
-            nx = dx * inv_d
-            ny = dy * inv_d
-            q = 1.0 - d * inv_h
-        w: float = q * q
-        self.densities[i] += w
-        self.densities[j] += w
-        self._pair_i.append(i)
-        self._pair_j.append(j)
-        self._pair_nx.append(nx)
-        self._pair_ny.append(ny)
-        self._pair_q.append(q)
-
-    def _record_wall_pair(
-        self,
-        i: int,
-        dx: float,
-        dy: float,
-        d2: float,
-        inv_h: float,
-    ) -> None:
-        if d2 < 1e-6:
-            nx, ny, q = 0.0, 1.0, 1.0
-        else:
-            d: float = math.sqrt(d2)
-            inv_d: float = 1.0 / d
-            nx: float = dx * inv_d
-            ny: float = dy * inv_d
-            q: float = 1.0 - d * inv_h
-        self.densities[i] += q * q * 1.5
-        self._wpair_i.append(i)
-        self._wpair_nx.append(nx)
-        self._wpair_ny.append(ny)
-        self._wpair_q.append(q)
-
-    def _pair_same_cell(
-        self, i: int, xi: float, yi: float, h2: float, inv_h: float
-    ) -> None:
-        xs: list[float] = self.xs
-        ys: list[float] = self.ys
-        pnext: list[int] = self._particle_next
-        j: int = pnext[i]
-        while j != -1:
-            dx: float = xs[j] - xi
-            dy: float = ys[j] - yi
-            d2: float = dx * dx + dy * dy
-            if d2 < h2:
-                self._record_mobile_pair(i, j, dx, dy, d2, inv_h)
-            j = pnext[j]
-
-    def _pair_neighbor_cell(
-        self,
-        i: int,
-        xi: float,
-        yi: float,
-        cell_idx: int,
-        h2: float,
-        inv_h: float,
-    ) -> None:
-        xs: list[float] = self.xs
-        ys: list[float] = self.ys
-        pnext: list[int] = self._particle_next
-        j: int = self._cell_head[cell_idx]
-        while j != -1:
-            dx: float = xs[j] - xi
-            dy: float = ys[j] - yi
-            d2: float = dx * dx + dy * dy
-            if d2 < h2:
-                self._record_mobile_pair(i, j, dx, dy, d2, inv_h)
-            j = pnext[j]
-
-    def _pair_single_wall_cell(
-        self,
-        i: int,
-        xi: float,
-        yi: float,
-        cell_idx: int,
-        h2: float,
-        inv_h: float,
-    ) -> None:
-        wxs: list[float] = self._wall_xs
-        wys: list[float] = self._wall_ys
-        wnext: list[int] = self._wall_next
-        wj: int = self._wall_head[cell_idx]
-        while wj != -1:
-            dx: float = wxs[wj] - xi
-            dy: float = wys[wj] - yi
-            d2: float = dx * dx + dy * dy
-            if d2 < h2:
-                self._record_wall_pair(i, dx, dy, d2, inv_h)
-            wj = wnext[wj]
-
-    def _pair_wall_cells(
-        self,
-        i: int,
-        xi: float,
-        yi: float,
-        cx: int,
-        cy: int,
-        h2: float,
-        inv_h: float,
-    ) -> None:
-        cols: int = self._grid_cols
-        max_cx: int = cols - 1
-        max_cy: int = self._grid_rows - 1
-        wx0: int = cx - 1 if cx > 0 else 0
-        wx1: int = cx + 1 if cx < max_cx else max_cx
-        wy0: int = cy - 1 if cy > 0 else 0
-        wy1: int = cy + 1 if cy < max_cy else max_cy
-        for wy_cell in range(wy0, wy1 + 1):
-            wrow: int = wy_cell * cols
-            for wx_cell in range(wx0, wx1 + 1):
-                self._pair_single_wall_cell(i, xi, yi, wrow + wx_cell, h2, inv_h)
-
     def _build_pairs_and_densities(self, n: int, h2: float, inv_h: float) -> None:
         """
         Single-walk Pass 1 using 5-cell half-neighborhood traversal
-        (`center + E, SW, S, SE`) so every mobile pair is visited once.
+        (`center + E, SW, S, SE`) with empty-cell filtering and pre-bound loops.
         """
         if len(self.densities) < n:
             self.densities.extend([1.0] * (n - len(self.densities)))
         dens: list[float] = self.densities
-        for i in range(n):
-            dens[i] = 1.0
+        for idx in range(n):
+            dens[idx] = 1.0
 
         self._clear_pairs()
         xs: list[float] = self.xs
@@ -191,22 +181,56 @@ class SphPassMixin(FluidSolverBase):
         rows: int = self._grid_rows
         head: list[int] = self._cell_head
         pnext: list[int] = self._particle_next
+        wxs: list[float] = self._wall_xs
+        wys: list[float] = self._wall_ys
+        whead: list[int] = self._wall_head
+        wnext: list[int] = self._wall_next
+
+        pi_app = self._pair_i.append
+        pj_app = self._pair_j.append
+        pnx_app = self._pair_nx.append
+        pny_app = self._pair_ny.append
+        pq_app = self._pair_q.append
+        wi_app = self._wpair_i.append
+        wnx_app = self._wpair_nx.append
+        wny_app = self._wpair_ny.append
+        wq_app = self._wpair_q.append
+        sqrt_fn = math.sqrt
+        cos_fn = math.cos
+        sin_fn = math.sin
 
         for cell_idx in self._used_cells:
             cy: int = cell_idx // cols
             cx: int = cell_idx - cy * cols
-            fwd_cells: list[int] = _forward_neighbor_cells(
-                cell_idx, cx, cy, cols, rows
+            fwd_cells: list[int] = _nonempty_forward_cells(
+                cell_idx, cx, cy, cols, rows, head
+            )
+            wall_cells: list[int] = (
+                _nonempty_wall_cells(cx, cy, cols, rows, whead)
+                if has_walls
+                else []
             )
             i: int = head[cell_idx]
             while i != -1:
                 xi: float = xs[i]
                 yi: float = ys[i]
-                self._pair_same_cell(i, xi, yi, h2, inv_h)
+                d_add: float = _pair_chain_mobile(
+                    i, xi, yi, pnext[i], xs, ys, pnext, dens, h2, inv_h,
+                    pi_app, pj_app, pnx_app, pny_app, pq_app,
+                    sqrt_fn, cos_fn, sin_fn,
+                )
                 for fc in fwd_cells:
-                    self._pair_neighbor_cell(i, xi, yi, fc, h2, inv_h)
-                if has_walls:
-                    self._pair_wall_cells(i, xi, yi, cx, cy, h2, inv_h)
+                    d_add += _pair_chain_mobile(
+                        i, xi, yi, head[fc], xs, ys, pnext, dens, h2, inv_h,
+                        pi_app, pj_app, pnx_app, pny_app, pq_app,
+                        sqrt_fn, cos_fn, sin_fn,
+                    )
+                for wc in wall_cells:
+                    d_add += _pair_chain_wall(
+                        i, xi, yi, whead[wc], wxs, wys, wnext, h2, inv_h,
+                        wi_app, wnx_app, wny_app, wq_app, sqrt_fn,
+                    )
+                dens[i] += d_add
                 i = pnext[i]
 
     def _apply_mobile_forces(
@@ -219,19 +243,11 @@ class SphPassMixin(FluidSolverBase):
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
         dens: list[float] = self.densities
-        pi_arr: list[int] = self._pair_i
-        pj_arr: list[int] = self._pair_j
-        pnx_arr: list[float] = self._pair_nx
-        pny_arr: list[float] = self._pair_ny
-        pq_arr: list[float] = self._pair_q
+        use_visc: bool = visc_k > 0.0
 
-        for k in range(len(pi_arr)):
-            i: int = pi_arr[k]
-            j: int = pj_arr[k]
-            nx: float = pnx_arr[k]
-            ny: float = pny_arr[k]
-            q: float = pq_arr[k]
-
+        for i, j, nx, ny, q in zip(
+            self._pair_i, self._pair_j, self._pair_nx, self._pair_ny, self._pair_q
+        ):
             d_sum: float = dens[i] + dens[j]
             norm_p: float = (d_sum - two_rest) / d_sum
             force: float = (
@@ -244,8 +260,10 @@ class SphPassMixin(FluidSolverBase):
             vxj: float = vxs[j]
             vyj: float = vys[j]
 
-            if visc_k > 0.0:
-                vblend: float = min(0.40, visc_k * q)
+            if use_visc:
+                vblend: float = visc_k * q
+                if vblend > 0.40:
+                    vblend = 0.40
                 dvx: float = (vxj - vxi) * vblend
                 dvy: float = (vyj - vyi) * vblend
                 vxs[i] = vxi - fx + dvx
@@ -267,21 +285,19 @@ class SphPassMixin(FluidSolverBase):
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
         dens: list[float] = self.densities
-        wi_arr: list[int] = self._wpair_i
-        wnx_arr: list[float] = self._wpair_nx
-        wny_arr: list[float] = self._wpair_ny
-        wq_arr: list[float] = self._wpair_q
 
-        for k in range(len(wi_arr)):
-            i: int = wi_arr[k]
-            q: float = wq_arr[k]
+        for i, wnx, wny, q in zip(
+            self._wpair_i, self._wpair_nx, self._wpair_ny, self._wpair_q
+        ):
             w_sum: float = dens[i] + WALL_BASE_DENSITY
             norm_w: float = (w_sum - two_rest) / w_sum
             if norm_w > 0.0:
                 wf: float = wall_pressure_k * norm_w * q
-                vxs[i] -= wnx_arr[k] * wf
-                vys[i] -= wny_arr[k] * wf
-            drag_w: float = min(0.25, wall_visc_k * q)
+                vxs[i] -= wnx * wf
+                vys[i] -= wny * wf
+            drag_w: float = wall_visc_k * q
+            if drag_w > 0.25:
+                drag_w = 0.25
             keep: float = 1.0 - drag_w
             vxs[i] *= keep
             vys[i] *= keep

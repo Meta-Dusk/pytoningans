@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmapCache, QGuiApplication
 from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker, WindowTrackWorker
 from .settings import SettingsManager
+from .fluid import release_shared_fluid_gpu_backend
 from .hardware_accel import HardwareAccelStatus, evaluate_accel_status
 from .audio import AudioManager, ModSoundEvent
 from .discord_rpc import DiscordRPCManager
@@ -653,6 +654,7 @@ class EntityManager:
             world.fluid.cleanup()
             world.close()
         self.active_worlds.clear()
+        release_shared_fluid_gpu_backend()
         QThreadPool.globalInstance().waitForDone(2000)
         self._vision_worker = None
         self._vision_in_progress = False

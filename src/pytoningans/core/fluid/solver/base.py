@@ -38,6 +38,8 @@ class FluidSolverBase:
     _cell_size: float
     _grid_count: int
     _wall_grid_dirty: bool
+    _wall_version: int
+    _last_backend: str
 
     # Cached active pairs from Pass 1 (reused across ticks)
     _pair_i: list[int]
@@ -52,3 +54,6 @@ class FluidSolverBase:
     _wpair_q: list[float]
 
     _last_active_bounds: Optional[QRectF]
+
+    def _rebuild_mobile_grid(self) -> None:
+        raise NotImplementedError

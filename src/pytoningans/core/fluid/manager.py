@@ -79,6 +79,10 @@ class FluidSimulation:
         return self.solver.max_particles
 
     @property
+    def active_backend(self) -> str:
+        return self.solver.last_backend
+
+    @property
     def render_mode(self) -> FluidRenderMode:
         return self._render_mode
 
@@ -572,6 +576,7 @@ class FluidSimulation:
         entities: Sequence[BaseEntity] = (),
         items: Sequence[BaseEntity] = (),
         cursor_local: Optional[tuple[float, float]] = None,
+        use_gpu: bool = False,
     ) -> int:
         if cursor_local is not None and self.is_tool_active:
             self._cursor_pos = cursor_local
@@ -625,6 +630,7 @@ class FluidSimulation:
             bounds_h,
             obstacle_rects=obstacles,
             taskbar_rects=taskbar_obs,
+            use_gpu=use_gpu,
         )
         if surviving > 0 and self._entity_coupling:
             self.solver.couple_entities(dt, entities, items)

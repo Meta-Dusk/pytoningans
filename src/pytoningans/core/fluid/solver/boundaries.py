@@ -138,6 +138,9 @@ class BoundaryCollisionMixin(FluidSolverBase):
         max_x: float = max(r, bounds_w - r)
         min_y: float = r
         max_y: float = max(r, bounds_h - r)
+        sqrt_fn = math.sqrt
+        has_taskbars: bool = bool(taskbar_rects)
+        has_obstacles: bool = bool(obstacle_rects)
 
         bb_l: float = float("inf")
         bb_t: float = float("inf")
@@ -150,24 +153,41 @@ class BoundaryCollisionMixin(FluidSolverBase):
 
             spd2: float = vx * vx + vy * vy
             if spd2 > MAX_SPEED_SQ:
-                scale: float = MAX_SPEED / math.sqrt(spd2)
+                scale: float = MAX_SPEED / sqrt_fn(spd2)
                 vx *= scale
                 vy *= scale
 
             px: float = xs[i] + vx * dt
             py: float = ys[i] + vy * dt
 
-            for rect in taskbar_rects:
-                px, py, vx, vy = _resolve_single_taskbar(
-                    px, py, vx, vy, r, bounds_w, bounds_h, restitution, rect
-                )
-            for rect in obstacle_rects:
-                px, py, vx, vy = _resolve_single_obstacle(
-                    px, py, vx, vy, r, restitution, rect
-                )
-            px, py, vx, vy = _resolve_screen_bounds(
-                px, py, vx, vy, min_x, max_x, min_y, max_y, restitution
-            )
+            if has_taskbars:
+                for rect in taskbar_rects:
+                    px, py, vx, vy = _resolve_single_taskbar(
+                        px, py, vx, vy, r, bounds_w, bounds_h, restitution, rect
+                    )
+            if has_obstacles:
+                for rect in obstacle_rects:
+                    px, py, vx, vy = _resolve_single_obstacle(
+                        px, py, vx, vy, r, restitution, rect
+                    )
+            if px < min_x:
+                px = min_x
+                if vx < 0.0:
+                    vx = -vx * restitution
+            elif px > max_x:
+                px = max_x
+                if vx > 0.0:
+                    vx = -vx * restitution
+
+            if py < min_y:
+                py = min_y
+                if vy < 0.0:
+                    vy = -vy * restitution
+            elif py > max_y:
+                py = max_y
+                if vy > 0.0:
+                    vy = -vy * restitution
+                vx *= 0.97
 
             xs[i] = px
             ys[i] = py

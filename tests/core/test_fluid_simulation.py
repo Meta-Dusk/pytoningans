@@ -514,3 +514,148 @@ def test_fluid_v2_calm_pile_no_popcorn_and_voxel_scale(
     finally:
         em.shutdown()
         qapp.processEvents()
+
+
+def test_fluid_gpu_shader_sources_and_param_packing() -> None:
+    from pytoningans.core.fluid.solver.gpu_shaders import (
+        PARAMS_BYTE_SIZE,
+        SHADER_BUILD_GRID,
+        SHADER_CLEAR_GRID,
+        SHADER_DENSITY,
+        SHADER_FORCES_INTEGRATE,
+        pack_rects,
+        pack_sim_params,
+    )
+
+    assert PARAMS_BYTE_SIZE == 96
+    for src in (
+        SHADER_CLEAR_GRID,
+        SHADER_BUILD_GRID,
+        SHADER_DENSITY,
+        SHADER_FORCES_INTEGRATE,
+    ):
+        assert "#version 430 core" in src
+        assert "binding = 5" in src
+        assert "std430" in src
+
+    assert "binding = 9" in SHADER_FORCES_INTEGRATE
+    assert "min(0.55, viscW)" in SHADER_FORCES_INTEGRATE
+
+    packed: bytes = pack_sim_params(
+        count=10,
+        cols=20,
+        rows=15,
+        total_cells=300,
+        inv_cs=0.05,
+        h2=400.0,
+        inv_h=0.05,
+        dt=0.016,
+        grav_dy=15.0,
+        damp=0.993,
+        pressure_k=7.0,
+        cohesion_k=0.5,
+        visc_k=0.03,
+        wall_pressure_k=6.0,
+        wall_visc_k=0.04,
+        rest_density2=6.0,
+        wall_base_dens=9.0,
+        radius=7.0,
+        restitution=0.2,
+        bounds_w=1920.0,
+        bounds_h=1080.0,
+        wall_count=0,
+        taskbar_count=0,
+        obstacle_count=0,
+    )
+    assert len(packed) == 96
+
+    empty_rects = pack_rects([], [])
+    assert len(empty_rects) == 4
+    pop_rects = pack_rects(
+        [(0.0, 1040.0, 1920.0, 1080.0)],
+        [(100.0, 200.0, 300.0, 400.0)],
+    )
+    assert len(pop_rects) == 8
+    assert list(pop_rects) == [
+        0.0, 1040.0, 1920.0, 1080.0, 100.0, 200.0, 300.0, 400.0
+    ]
+
+
+def test_fluid_gpu_fallback_and_lazy_entity_coupling() -> None:
+    solver = FluidSolver(
+        material=FLUID_PRESETS[FluidPresetId.WATER], max_particles=200
+    )
+    for gx in range(102, 142, 8):
+        for gy in range(102, 142, 8):
+            solver.spawn_particle(float(gx), float(gy), 0.0, 0.0)
+
+    # Under offscreen CI, use_gpu=True cleanly falls back to CPU with valid bounds
+    surviving: int = solver.step(0.016, 400.0, 300.0, use_gpu=True)
+    assert surviving == solver.count
+    assert solver.active_bounds is not None
+    assert solver.last_backend in ("CPU", "GPU (GL 4.3)")
+
+    # Simulate post-GPU stale CPU spatial grid (_grid_count = 0) before entity coupling
+    solver._grid_count = 0
+    ent = _DummyEntity(100.0, 100.0, vx=4.0, vy=5.0)
+    orig_vxs = list(solver.vxs)
+    orig_vys = list(solver.vys)
+    solver.couple_entities(0.016, [cast(Any, ent)], [])
+    assert solver._grid_count == solver.count
+    assert ent.velocity_y < 5.0
+    assert ent.velocity_x < 4.0
+    moved: int = sum(
+        1
+        for i in range(solver.count)
+        if abs(solver.vxs[i] - orig_vxs[i]) > 1.0
+        or abs(solver.vys[i] - orig_vys[i]) > 1.0
+    )
+    assert moved > 0
+
+
+def test_fluid_smart_accel_mode_and_stats_overlay(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    from pytoningans.core.entity.indicators.stats_overlay import StatsOverlayWindow
+    from pytoningans.core.settings import HardwareAccelerationMode
+
+    isolated_settings.update_settings(
+        hardware_acceleration_mode=HardwareAccelerationMode.AUTO,
+        hardware_accel_threshold=100,
+        show_fps_verbose=True,
+    )
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        world.fluid.spawn_burst(150.0, 150.0, count=120, radius=30.0)
+        world.update_systems(16)
+        assert world.get_acceleration_status().engaged is True
+
+        overlay = StatsOverlayWindow(em)
+        try:
+            overlay.refresh_now()
+            snap = overlay._snapshot
+            assert snap.fluid_count == 120
+            assert snap.fluid_backend in ("CPU", "GPU")
+            assert snap.accel_engaged is True
+            overlay.grab()
+        finally:
+            overlay.cleanup()
+            overlay.close()
+            overlay.deleteLater()
+
+        isolated_settings.update_settings(
+            hardware_acceleration_mode=HardwareAccelerationMode.OFF
+        )
+        world.update_systems(16)
+        assert world.get_acceleration_status().engaged is False
+        assert world.fluid.active_backend == "CPU"
+
+        isolated_settings.update_settings(
+            hardware_acceleration_mode=HardwareAccelerationMode.ALWAYS
+        )
+        world.update_systems(16)
+        assert world.get_acceleration_status().engaged is True
+    finally:
+        em.shutdown()
+        qapp.processEvents()

@@ -148,13 +148,22 @@ class FluidGridMixin(FluidSolverBase):
         xs: list[float] = self.xs
         ys: list[float] = self.ys
 
+        used_app = used.append
         for i in range(n_fluid):
-            cx: int = _clamp_cell(xs[i], inv_cs, max_cx)
-            cy: int = _clamp_cell(ys[i], inv_cs, max_cy)
+            cx: int = int(xs[i] * inv_cs)
+            if cx < 0:
+                cx = 0
+            elif cx > max_cx:
+                cx = max_cx
+            cy: int = int(ys[i] * inv_cs)
+            if cy < 0:
+                cy = 0
+            elif cy > max_cy:
+                cy = max_cy
             cell_idx: int = cy * cols + cx
             prev: int = head[cell_idx]
             if prev == -1:
-                used.append(cell_idx)
+                used_app(cell_idx)
             pnext[i] = prev
             head[cell_idx] = i
 
@@ -164,6 +173,7 @@ class FluidGridMixin(FluidSolverBase):
         if not self._wall_grid_dirty:
             return
         self._wall_grid_dirty = False
+        self._wall_version += 1
         self._clear_wall_grid()
         n_wall: int = len(self._wall_xs)
         if n_wall == 0:

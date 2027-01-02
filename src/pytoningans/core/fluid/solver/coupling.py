@@ -187,17 +187,41 @@ class EntityCouplingMixin(FluidSolverBase):
         if n_fluid == 0 or (not entities and not items) or self._grid_cols <= 0:
             return
 
-        dt: float = min(0.025, max(0.001, float(dt_sec)))
-        time_scale: float = dt * FRAME_TO_SEC
         mat: FluidMaterialDTO = self.material
         r: float = max(3.0, float(mat.particle_radius))
-        buoyancy: float = float(mat.buoyancy)
-        drag_base: float = max(0.1, min(1.0, float(mat.drag)))
-
+        active_bb = self._last_active_bounds
+        overlapping: list[BaseEntity] = []
         for group in (entities, items):
             for obj in group:
                 if not self._is_couplable_body(obj):
                     continue
-                self._couple_single_body(
-                    obj, dt, time_scale, n_fluid, r, buoyancy, drag_base
-                )
+                if active_bb is not None:
+                    hb = get_compound_body_bounds(obj)
+                    if hb.width() <= 0 or hb.height() <= 0:
+                        continue
+                    el: float = obj.x() + hb.x() - r
+                    et: float = obj.y() + hb.y() - r
+                    er: float = el + hb.width() + r * 2.0
+                    eb: float = et + hb.height() + r * 2.0
+                    if (
+                        er < active_bb.left() or
+                        el > active_bb.right() or
+                        eb < active_bb.top() or
+                        et > active_bb.bottom()
+                    ):
+                        continue
+                overlapping.append(obj)
+
+        if not overlapping:
+            return
+        if self._grid_count != n_fluid:
+            self._rebuild_mobile_grid()
+
+        dt: float = min(0.025, max(0.001, float(dt_sec)))
+        time_scale: float = dt * FRAME_TO_SEC
+        buoyancy: float = float(mat.buoyancy)
+        drag_base: float = max(0.1, min(1.0, float(mat.drag)))
+        for obj in overlapping:
+            self._couple_single_body(
+                obj, dt, time_scale, n_fluid, r, buoyancy, drag_base
+            )

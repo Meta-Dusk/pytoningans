@@ -117,6 +117,33 @@ def _build_droplet_pixmap(material: FluidMaterialDTO, particle_radius: float) ->
     return pix
 
 
+def _build_ascii_glyphs(
+    material: FluidMaterialDTO, particle_radius: float
+) -> tuple[int, list[QPixmap]]:
+    """Pre-bakes crisp transparent glyph pixmaps for each ASCII density ramp step."""
+    cell: int = max(10, int(round(particle_radius * 1.8)))
+    font = QFont("Pixel Code")
+    font.setPixelSize(max(9, cell - 2))
+    font.setBold(True)
+    col_hi = QColor(material.highlight_color)
+    col_base = QColor(material.color)
+    col_core = QColor(material.core_color)
+    rect = QRectF(0.0, 0.0, float(cell), float(cell))
+
+    glyphs: list[QPixmap] = []
+    for idx, ch in enumerate(_ASCII_RAMP):
+        pix = QPixmap(cell, cell)
+        pix.fill(Qt.GlobalColor.transparent)
+        if ch != " ":
+            gp = QPainter(pix)
+            gp.setFont(font)
+            gp.setPen(col_hi if idx <= 1 else (col_base if idx <= 3 else col_core))
+            gp.drawText(rect, Qt.AlignmentFlag.AlignCenter, ch)
+            gp.end()
+        glyphs.append(pix)
+    return cell, glyphs
+
+
 class FluidFieldItem(QGraphicsItem):
     """
     Single click-through QGraphicsItem rendering all fluid, emitters, and tool reticle.
@@ -141,6 +168,8 @@ class FluidFieldItem(QGraphicsItem):
         self._pixel_stamp: Optional[QImage] = None
         self._droplet_pixmap: Optional[QPixmap] = None
         self._field_buf: Optional[QImage] = None
+        self._ascii_cell: int = 12
+        self._ascii_glyphs: list[QPixmap] = []
 
     def set_bounds(self, width: float, height: float) -> None:
         self.prepareGeometryChange()
@@ -169,6 +198,7 @@ class FluidFieldItem(QGraphicsItem):
         self._metaball_stamp = _build_field_stamp(float(r_key), _METABALL_SCALE)
         self._pixel_stamp = _build_field_stamp(float(r_key), 1.0 / float(px_scale))
         self._droplet_pixmap = _build_droplet_pixmap(mat, float(r_key))
+        self._ascii_cell, self._ascii_glyphs = _build_ascii_glyphs(mat, float(r_key))
 
     def _compute_overlay_dirty_rect(self) -> Optional[QRectF]:
         rect: Optional[QRectF] = self.simulation.solver.active_bounds
@@ -239,12 +269,15 @@ class FluidFieldItem(QGraphicsItem):
         p = QPainter(buf)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
         half: int = stamp.width() // 2
-        xs = self.simulation.solver.xs
-        ys = self.simulation.solver.ys
-        for i in range(len(xs)):
-            sx: int = int((xs[i] - roi_x) * field_scale) - half
-            sy: int = int((ys[i] - roi_y) * field_scale) - half
-            p.drawImage(sx, sy, stamp)
+        xs: list[float] = self.simulation.solver.xs
+        ys: list[float] = self.simulation.solver.ys
+        draw_img = p.drawImage
+        for px, py in zip(xs, ys):
+            draw_img(
+                int((px - roi_x) * field_scale) - half,
+                int((py - roi_y) * field_scale) - half,
+                stamp,
+            )
         p.end()
 
         idx_img = QImage(
@@ -275,23 +308,23 @@ class FluidFieldItem(QGraphicsItem):
         ct: float = exposed.top() - half if has_clip else 0.0
         cr: float = exposed.right() + half if has_clip else 0.0
         cb: float = exposed.bottom() + half if has_clip else 0.0
-        xs = self.simulation.solver.xs
-        ys = self.simulation.solver.ys
-        for i in range(len(xs)):
-            px: float = xs[i]
-            py: float = ys[i]
+        xs: list[float] = self.simulation.solver.xs
+        ys: list[float] = self.simulation.solver.ys
+        draw_pix = painter.drawPixmap
+        for px, py in zip(xs, ys):
             if has_clip and (px < cl or px > cr or py < ct or py > cb):
                 continue
-            painter.drawPixmap(QPointF(px - half, py - half), pix)
+            draw_pix(int(px - half), int(py - half), pix)
 
     def _paint_ascii(
         self, painter: QPainter, active: QRectF, mat: FluidMaterialDTO
     ) -> None:
-        xs = self.simulation.solver.xs
-        ys = self.simulation.solver.ys
-        if not xs:
+        xs: list[float] = self.simulation.solver.xs
+        ys: list[float] = self.simulation.solver.ys
+        glyphs: list[QPixmap] = self._ascii_glyphs
+        if not xs or not glyphs:
             return
-        cell: int = max(10, int(round(mat.particle_radius * 1.8)))
+        cell: int = self._ascii_cell
         inv_cell: float = 1.0 / float(cell)
         min_x: float = active.left() - cell
         min_y: float = active.top() - cell
@@ -299,43 +332,23 @@ class FluidFieldItem(QGraphicsItem):
         max_y: float = active.bottom() + cell
 
         counts: dict[tuple[int, int], int] = {}
-        for i in range(len(xs)):
-            px: float = xs[i]
-            py: float = ys[i]
+        get_cnt = counts.get
+        for px, py in zip(xs, ys):
             if px < min_x or px > max_x or py < min_y or py > max_y:
                 continue
-            key = (int(px * inv_cell), int(py * inv_cell))
-            counts[key] = counts.get(key, 0) + 1
+            key: tuple[int, int] = (int(px * inv_cell), int(py * inv_cell))
+            counts[key] = get_cnt(key, 0) + 1
 
         if not counts:
             return
 
-        font = QFont("Pixel Code")
-        font.setPixelSize(max(9, cell - 2))
-        font.setBold(True)
-        painter.setFont(font)
-
-        col_hi = QColor(mat.highlight_color)
-        col_base = QColor(mat.color)
-        col_core = QColor(mat.core_color)
-        ramp_max: int = len(_ASCII_RAMP) - 1
-
+        ramp_max: int = len(glyphs) - 1
+        draw_pix = painter.drawPixmap
         for (gx, gy), cnt in counts.items():
-            idx: int = min(ramp_max, cnt)
-            ch: str = _ASCII_RAMP[idx]
-            if ch == " ":
+            if cnt <= 0:
                 continue
-            if cnt <= 1:
-                painter.setPen(col_hi)
-            elif cnt <= 3:
-                painter.setPen(col_base)
-            else:
-                painter.setPen(col_core)
-            painter.drawText(
-                QRectF(float(gx * cell), float(gy * cell), float(cell), float(cell)),
-                Qt.AlignmentFlag.AlignCenter,
-                ch,
-            )
+            idx: int = cnt if cnt < ramp_max else ramp_max
+            draw_pix(gx * cell, gy * cell, glyphs[idx])
 
     def _paint_emitters(self, painter: QPainter, mat: FluidMaterialDTO) -> None:
         emitters: list[FluidEmitterInfo] = self.simulation.list_emitters()

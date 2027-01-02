@@ -806,6 +806,15 @@ class WorldOverlay(QMainWindow):
 
         # Step per-world 2D fluid simulation & 2-way entity coupling
         if self.fluid.has_activity:
+            pre_load: int = (
+                len(self.active_entities)
+                + len(self.active_structures)
+                + len(self.active_items)
+                + len(self.particle_manager.active_particles)
+                + self.batched_field.count
+                + self.fluid.count
+            )
+            self._accel_status = evaluate_accel_status(pre_load)
             scene_rect_fl: QRectF = self.scene.sceneRect()
             cursor_local: Optional[tuple[float, float]] = None
             if self.isVisible():
@@ -825,6 +834,7 @@ class WorldOverlay(QMainWindow):
                 entities=cast(list["BaseEntity"], self.active_entities),
                 items=cast(list["BaseEntity"], self.active_items),
                 cursor_local=cursor_local,
+                use_gpu=self._accel_status.engaged,
             )
 
         # Keep OS-level click-through aligned with entities vs. fluid/desktop

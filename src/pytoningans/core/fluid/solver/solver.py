@@ -14,6 +14,7 @@ from ...api.fluid import (
 )
 from .boundaries import BoundaryCollisionMixin
 from .coupling import EntityCouplingMixin
+from .gpu_backend import get_shared_fluid_gpu_backend
 from .grid import FluidGridMixin
 from .sph_pass import SphPassMixin
 
@@ -66,6 +67,8 @@ class FluidSolver(
         self._cell_size = 20.0
         self._grid_count = 0
         self._wall_grid_dirty = True
+        self._wall_version = 0
+        self._last_backend = "CPU"
 
         self._pair_i = []
         self._pair_j = []
@@ -91,6 +94,10 @@ class FluidSolver(
     @property
     def active_bounds(self) -> Optional[QRectF]:
         return self._last_active_bounds
+
+    @property
+    def last_backend(self) -> str:
+        return self._last_backend
 
     def clear(self) -> None:
         self.xs.clear()
@@ -344,6 +351,7 @@ class FluidSolver(
         *,
         obstacle_rects: Sequence[RectBounds] = (),
         taskbar_rects: Sequence[RectBounds] = (),
+        use_gpu: bool = False,
     ) -> int:
         n: int = len(self.xs)
         if n == 0:
@@ -352,7 +360,7 @@ class FluidSolver(
 
         dt: float = min(0.025, max(0.001, float(dt_sec)))
         r: float = max(3.0, float(self.material.particle_radius))
-        h: float = max(16.0, r * 2.8)
+        h: float = max(14.0, r * 2.4)
         h2: float = h * h
         inv_h: float = 1.0 / h
 
@@ -368,7 +376,49 @@ class FluidSolver(
         self._sync_wall_particles(all_walls, max(10.0, h * 0.65))
         self._rebuild_wall_grid_if_dirty()
 
-        substeps: int = 2 if dt > 0.012 else 1
+        if use_gpu:
+            gpu = get_shared_fluid_gpu_backend()
+            if gpu is not None:
+                gpu_substeps: int = 2 if dt > 0.012 else 1
+                ok: bool = gpu.step_particles(
+                    self.xs,
+                    self.ys,
+                    self.vxs,
+                    self.vys,
+                    bounds_w=bounds_w,
+                    bounds_h=bounds_h,
+                    dt=dt,
+                    substeps=gpu_substeps,
+                    material=self.material,
+                    h=h,
+                    cols=self._grid_cols,
+                    rows=self._grid_rows,
+                    wall_xs=self._wall_xs,
+                    wall_ys=self._wall_ys,
+                    wall_head=self._wall_head,
+                    wall_next=self._wall_next,
+                    wall_version=self._wall_version,
+                    obstacle_rects=obstacle_rects,
+                    taskbar_rects=taskbar_rects,
+                )
+                if ok:
+                    self._grid_count = 0
+                    self._last_backend = "GPU (GL 4.3)"
+                    bb_l: float = min(self.xs)
+                    bb_r: float = max(self.xs)
+                    bb_t: float = min(self.ys)
+                    bb_b: float = max(self.ys)
+                    pad_gpu: float = h + 12.0
+                    self._last_active_bounds = QRectF(
+                        bb_l - pad_gpu,
+                        bb_t - pad_gpu,
+                        (bb_r - bb_l) + pad_gpu * 2.0,
+                        (bb_b - bb_t) + pad_gpu * 2.0,
+                    )
+                    return n
+
+        self._last_backend = "CPU"
+        substeps: int = 2 if dt > 0.020 else 1
         sub_dt: float = dt / float(substeps)
         bb_l = bb_t = bb_r = bb_b = 0.0
         for _ in range(substeps):

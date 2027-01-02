@@ -8,6 +8,7 @@ from pytoningans.core.benchmark import (
     recommend_from_stages,
     run_benchmark_stage,
     run_entity_accel_comparison,
+    run_fluid_accel_comparison,
     run_particle_accel_comparison,
     run_system_benchmark,
 )
@@ -114,6 +115,12 @@ def test_accel_comparisons_and_dialog_table(qapp: QApplication) -> None:
     assert part_cmp.accelerated_avg_ms >= 0.0
     assert part_cmp.speedup_factor > 0.0
 
+    fluid_cmp = run_fluid_accel_comparison(particle_count=150, ticks=4)
+    assert fluid_cmp.object_count == 150
+    assert fluid_cmp.standard_avg_ms >= 0.0
+    assert fluid_cmp.accelerated_avg_ms >= 0.0
+    assert fluid_cmp.speedup_factor > 0.0
+
     report = run_system_benchmark(
         counts=(5, 20),
         ticks_per_stage=3,
@@ -121,12 +128,12 @@ def test_accel_comparisons_and_dialog_table(qapp: QApplication) -> None:
     )
     from dataclasses import replace
 
-    full_report = replace(report, comparisons=(ent_cmp, part_cmp))
+    full_report = replace(report, comparisons=(ent_cmp, part_cmp, fluid_cmp))
     dlg = SystemBenchmarkDialog()
     try:
         dlg.set_report(full_report)
         assert dlg.results_table.rowCount() == 2
-        assert dlg.accel_table.rowCount() == 2
+        assert dlg.accel_table.rowCount() == 3
     finally:
         dlg.close()
         dlg.deleteLater()
