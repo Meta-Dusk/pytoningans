@@ -4,7 +4,9 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING
 
-from PySide6.QtWidgets import QMenu
+from PySide6.QtCore import QRect
+from PySide6.QtGui import QImage, QPainter, QPalette
+from PySide6.QtWidgets import QMenu, QStyleOptionViewItem
 
 from pytoningans.core.api import BaseModPack, ModPackConfig, ModPackType, PackMenuAction
 from pytoningans.core.api.modpack import (
@@ -29,13 +31,23 @@ from pytoningans.core.mod_manager import (
 from pytoningans.ui.main_menu import MainMenu
 from pytoningans.ui.mod_browser.client.catalog_ops import _matches_category
 from pytoningans.ui.mod_browser.client.local_scanner import LocalModScannerMixin
+from pytoningans.ui.mod_browser.components.mod_card.helpers import (
+    fallback_icon_for_type,
+)
 from pytoningans.ui.mod_browser.components.publish_dialog.manifest_helper import (
     inspect_local_mod_for_publish,
 )
-from pytoningans.ui.mod_catalog import ModCatalogTableWidget, ModPickerPopup
-from pytoningans.ui.mod_catalog.models import ROLE_FOLDER, ROLE_KIND
+from pytoningans.ui.mod_catalog import (
+    CatalogFolderInfo,
+    ModCatalogDelegate,
+    ModCatalogTableWidget,
+    ModPickerPopup,
+)
+from pytoningans.ui.mod_catalog.models import ROLE_FOLDER, ROLE_KIND, ROLE_MOD_ID
 from pytoningans.ui.mod_creation_dialog import ModCreationDialog
+from pytoningans.ui.mod_manager_hub.preview_card import ModPreviewCard
 from pytoningans.ui.mod_settings_dialog import ModSettingsDialog
+from pytoningans.ui.theme import UiIcon, pack_type_icon, render_glyph_pixmap
 
 if TYPE_CHECKING:
     from pathlib import Path
@@ -374,3 +386,204 @@ def test_zero_submod_pack_upgrade_collections_publish_and_browser_filters(
         assert _matches_category(item, "extension") is False
     finally:
         ModPackRegistry.clear()
+
+
+def _write_minimal_mod(parent_dir: Path, mod_id: str, name: str) -> Path:
+    mod_dir: Path = parent_dir / mod_id
+    mod_dir.mkdir(parents=True, exist_ok=True)
+    (mod_dir / "config.json").write_text(
+        json.dumps(
+            {
+                "name": name,
+                "entity_type": "entity",
+                "app_version": "0.17.0",
+                "config_version": 2,
+                "columns": 1,
+                "rows": 1,
+            },
+            indent=2,
+        ),
+        encoding="utf-8",
+    )
+    return mod_dir
+
+
+def _catalog_row_labels(catalog: ModCatalogTableWidget) -> list[str]:
+    labels: list[str] = []
+    for row in range(catalog.mod_list.count()):
+        item = catalog.mod_list.item(row)
+        if item.data(ROLE_KIND) == "folder":
+            folder = item.data(ROLE_FOLDER)
+            labels.append(f"folder:{folder.folder_key}")
+        else:
+            labels.append(f"mod:{item.data(ROLE_MOD_ID)}")
+    return labels
+
+
+def test_catalog_pack_type_sorting_flat_and_folders(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    mods_dir: Path = tmp_path / "mods"
+    content_dir = _write_pack(
+        mods_dir, "z_content", name="Zeta Content", pack_type="content"
+    )
+    _write_minimal_mod(content_dir / "entities", "alpha_pet", "Alpha Pet")
+    _write_pack(mods_dir, "m_ext", name="Mid Extension", pack_type="extension")
+    _write_pack(mods_dir, "b_lib", name="Beta Library", pack_type="library")
+    _write_pack(mods_dir, "a_ui", name="Alpha UI", pack_type="ui")
+    _write_minimal_mod(mods_dir, "solo_pet", "Solo Pet")
+
+    ModPackRegistry.clear()
+    try:
+        mm = ModManager(mods_dir.as_posix())
+        packs = mm.get_available_packs(include_disabled=True)
+        entries = get_detailed_mod_list(mods_dir, include_disabled=True)
+
+        catalog = ModCatalogTableWidget(show_empty_packs=True)
+        assert catalog.sort_combo.findData("pack_type") >= 0
+        catalog.populate(entries, packs=packs)
+
+        # Folder view sorted by pack_type ascending:
+        # Content -> Extension -> Library -> UI -> Standalone
+        catalog.set_view_mode("folders")
+        catalog.set_sort_by("pack_type")
+        if not catalog._sort_ascending:
+            catalog._on_sort_order_toggled()
+        assert _catalog_row_labels(catalog) == [
+            "folder:z_content",
+            "folder:m_ext",
+            "folder:b_lib",
+            "folder:a_ui",
+            "folder:__standalone__",
+        ]
+
+        # Reversing sort order (Z-A) flips cleanly
+        catalog._on_sort_order_toggled()
+        assert _catalog_row_labels(catalog) == [
+            "folder:__standalone__",
+            "folder:a_ui",
+            "folder:b_lib",
+            "folder:m_ext",
+            "folder:z_content",
+        ]
+
+        # Folder view sorted by name ascending keeps packs alphabetical
+        # ahead of standalone
+        catalog._on_sort_order_toggled()
+        catalog.set_sort_by("name")
+        assert _catalog_row_labels(catalog) == [
+            "folder:a_ui",
+            "folder:b_lib",
+            "folder:m_ext",
+            "folder:z_content",
+            "folder:__standalone__",
+        ]
+
+        # Flat view sorted by pack_type groups items cleanly
+        # (no empty packs dumped at bottom)
+        catalog.set_view_mode("flat")
+        catalog.set_sort_by("pack_type")
+        flat_pack_type = _catalog_row_labels(catalog)
+        assert flat_pack_type == [
+            "mod:z_content:entities/alpha_pet",
+            "folder:m_ext",
+            "folder:b_lib",
+            "folder:a_ui",
+            "mod:solo_pet",
+        ]
+
+        # Flat view sorted by name interleaves entries and
+        # non-content packs alphabetically
+        catalog.set_sort_by("name")
+        assert _catalog_row_labels(catalog) == [
+            "mod:z_content:entities/alpha_pet",
+            "folder:a_ui",
+            "folder:b_lib",
+            "folder:m_ext",
+            "mod:solo_pet",
+        ]
+        catalog.deleteLater()
+    finally:
+        ModPackRegistry.clear()
+
+
+def test_non_content_pack_visual_differences(
+    qapp: QApplication, isolated_settings: SettingsManager
+) -> None:
+    assert pack_type_icon("ui") == UiIcon.PACK_UI
+    assert pack_type_icon("ui_pack") == UiIcon.PACK_UI
+    assert pack_type_icon("library") == UiIcon.PACK_LIBRARY
+    assert pack_type_icon("extension") == UiIcon.PACK_EXTENSION
+    assert pack_type_icon("content") == UiIcon.PACK
+
+    for icon in (UiIcon.PACK_UI, UiIcon.PACK_LIBRARY, UiIcon.PACK_EXTENSION):
+        pix = render_glyph_pixmap(icon, size=24, color="#34d399")
+        assert not pix.isNull()
+        img = pix.toImage()
+        has_ink = any(
+            img.pixelColor(x, y).alpha() > 0
+            for y in range(img.height())
+            for x in range(img.width())
+        )
+        assert has_ink is True
+
+    assert fallback_icon_for_type("extension", is_pack=True) == UiIcon.PACK_EXTENSION
+    assert fallback_icon_for_type("ui_pack", is_pack=True) == UiIcon.PACK_UI
+    assert fallback_icon_for_type("library", is_pack=True) == UiIcon.PACK_LIBRARY
+
+    # Delegate paints emerald left accent bar on Extension card vs Content card
+    content_folder = CatalogFolderInfo(
+        folder_key="c_pack",
+        name="Content Pack",
+        is_standalone=False,
+        pack_id="c_pack",
+        pack_type=ModPackType.CONTENT,
+    )
+    ext_folder = CatalogFolderInfo(
+        folder_key="e_pack",
+        name="Ext Pack",
+        is_standalone=False,
+        pack_id="e_pack",
+        pack_type=ModPackType.EXTENSION,
+    )
+    delegate = ModCatalogDelegate()
+
+    def _paint_folder(folder: CatalogFolderInfo) -> QImage:
+        img = QImage(420, 58, QImage.Format.Format_ARGB32_Premultiplied)
+        img.fill(0)
+        painter = QPainter(img)
+        opt = QStyleOptionViewItem()
+        opt.rect = QRect(0, 0, 420, 58)
+        pal = QPalette()
+        pal.setColor(QPalette.ColorRole.Base, "#1e1e2e")
+        pal.setColor(QPalette.ColorRole.Text, "#cdd6f4")
+        opt.palette = pal
+        delegate._paint_folder(painter, opt, folder)
+        painter.end()
+        return img
+
+    c_img = _paint_folder(content_folder)
+    e_img = _paint_folder(ext_folder)
+    c_edge = c_img.pixelColor(5, 29)
+    e_edge = e_img.pixelColor(5, 29)
+    assert e_edge.green() > e_edge.red() + 40
+    assert (e_edge.red(), e_edge.green(), e_edge.blue()) != (
+        c_edge.red(),
+        c_edge.green(),
+        c_edge.blue(),
+    )
+
+    # Preview card shows "No Entities" pill, role hint, and accent border for empty Extension
+    card = ModPreviewCard()
+    try:
+        card.show_folder(ext_folder)
+        pill_texts = [p.text() for p in card.meta_pills._pills]
+        assert "No Entities" in pill_texts
+        assert "System Extension" in card.detail_lbl.text()
+        assert "border-left" in card.styleSheet()
+
+        card.show_empty()
+        assert card.styleSheet() == ""
+    finally:
+        card.close()
+        card.deleteLater()

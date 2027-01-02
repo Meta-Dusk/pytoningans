@@ -33,7 +33,14 @@ PACK_TYPE_COLORS: dict[ModPackType, QColor] = {
     ModPackType.LIBRARY: QColor("#7c3aed"),
     ModPackType.EXTENSION: QColor("#059669"),
 }
+PACK_TYPE_SORT_ORDER: dict[ModPackType, int] = {
+    ModPackType.CONTENT: 0,
+    ModPackType.EXTENSION: 1,
+    ModPackType.LIBRARY: 2,
+    ModPackType.UI: 3,
+}
 PACK_BADGE_COLOR = QColor("#0891b2")
+NON_ENTITY_BADGE_COLOR = QColor("#334155")
 COUNT_BADGE_COLOR = QColor("#475569")
 VERSION_BADGE_COLOR = QColor("#059669")
 OUTDATED_BADGE_COLOR = QColor("#d97706")

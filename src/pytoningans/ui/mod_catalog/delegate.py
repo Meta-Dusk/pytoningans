@@ -8,11 +8,12 @@ from PySide6.QtGui import QBrush, QColor, QFont, QFontMetrics, QPainter, QPen, Q
 from PySide6.QtWidgets import QStyle, QStyleOptionViewItem, QStyledItemDelegate
 
 from ...core.api.modpack import ModPackType, get_pack_type_display
-from ..theme import UiIcon, paint_themed_icon
+from ..theme import UiIcon, pack_type_icon, paint_themed_icon
 from .models import (
     COUNT_BADGE_COLOR,
     DISABLED_BADGE_COLOR,
     MISSING_DEP_BADGE_COLOR,
+    NON_ENTITY_BADGE_COLOR,
     OUTDATED_BADGE_COLOR,
     PACK_BADGE_COLOR,
     PACK_TYPE_COLORS,
@@ -65,8 +66,20 @@ class ModCatalogDelegate(QStyledItemDelegate):
             return
         self._paint_mod(painter, option, entry)
 
+    def _blend_tint(self, base: QColor, tint: QColor, weight: float) -> QColor:
+        inv: float = 1.0 - weight
+        return QColor(
+            int(round(base.red() * inv + tint.red() * weight)),
+            int(round(base.green() * inv + tint.green() * weight)),
+            int(round(base.blue() * inv + tint.blue() * weight)),
+        )
+
     def _draw_row_card(
-        self, painter: QPainter, option: QStyleOptionViewItem
+        self,
+        painter: QPainter,
+        option: QStyleOptionViewItem,
+        *,
+        accent_color: Optional[QColor] = None,
     ) -> tuple[QRect, bool, QColor, QColor]:
         rect: QRect = option.rect.adjusted(3, 2, -3, -2)
         is_selected: bool = bool(option.state & QStyle.StateFlag.State_Selected)
@@ -86,15 +99,39 @@ class ModCatalogDelegate(QStyledItemDelegate):
             border_color = QColor("#4a90e2") if is_dark else QColor("#90c2ee")
             title_color = palette.text().color()
             sub_color = QColor("#a6adc8") if is_dark else QColor("#666666")
+            if accent_color is not None:
+                bg_color = self._blend_tint(
+                    bg_color, accent_color, 0.15 if is_dark else 0.12
+                )
+                border_color = QColor(accent_color)
+                border_color.setAlpha(185)
         else:
             bg_color = QColor("#232533") if is_dark else QColor("#ffffff")
             border_color = QColor("#34374a") if is_dark else QColor("#dcdcdc")
             title_color = palette.text().color()
             sub_color = QColor("#9ca3af") if is_dark else QColor("#666666")
+            if accent_color is not None:
+                bg_color = self._blend_tint(
+                    bg_color, accent_color, 0.09 if is_dark else 0.06
+                )
+                border_color = QColor(accent_color)
+                border_color.setAlpha(120)
 
         painter.setPen(QPen(border_color, 1))
         painter.setBrush(QBrush(bg_color))
         painter.drawRoundedRect(rect, 6, 6)
+
+        if accent_color is not None:
+            strip_color = QColor(title_color if is_selected else accent_color)
+            if is_selected:
+                strip_color.setAlpha(210)
+            strip_rect = QRect(
+                rect.left() + 1, rect.top() + 5, 3, max(4, rect.height() - 10)
+            )
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QBrush(strip_color))
+            painter.drawRoundedRect(strip_rect, 2, 2)
+
         return rect, is_dark, title_color, sub_color
 
     def _paint_mod(
@@ -265,30 +302,54 @@ class ModCatalogDelegate(QStyledItemDelegate):
         painter.save()
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
 
-        rect, is_dark, title_color, sub_color = self._draw_row_card(painter, option)
+        is_non_content: bool = (
+            not folder.is_standalone and folder.pack_type != ModPackType.CONTENT
+        )
+        accent: Optional[QColor] = (
+            PACK_TYPE_COLORS.get(folder.pack_type, PACK_BADGE_COLOR)
+            if is_non_content
+            else None
+        )
+        is_selected: bool = bool(option.state & QStyle.StateFlag.State_Selected)
+        rect, is_dark, title_color, sub_color = self._draw_row_card(
+            painter, option, accent_color=accent
+        )
 
-        thumb_x: int = rect.left() + 8
+        thumb_x: int = rect.left() + (11 if is_non_content else 8)
         thumb_y: int = rect.top() + (rect.height() - self._THUMB_BOX) // 2
         thumb_rect = QRect(thumb_x, thumb_y, self._THUMB_BOX, self._THUMB_BOX)
 
-        thumb_bg = QColor("#182232") if is_dark else QColor("#e8f4f8")
-        thumb_border = PACK_BADGE_COLOR if not folder.is_standalone else (
-            QColor("#45475a") if is_dark else QColor("#cbd5e1")
-        )
+        if is_non_content and accent is not None:
+            thumb_bg = self._blend_tint(
+                QColor("#181825") if is_dark else QColor("#ffffff"),
+                accent,
+                0.14 if is_dark else 0.10,
+            )
+            thumb_border = QColor(accent)
+        else:
+            thumb_bg = QColor("#182232") if is_dark else QColor("#e8f4f8")
+            thumb_border = PACK_BADGE_COLOR if not folder.is_standalone else (
+                QColor("#45475a") if is_dark else QColor("#cbd5e1")
+            )
         painter.setPen(QPen(thumb_border, 1.5))
         painter.setBrush(QBrush(thumb_bg))
         painter.drawRoundedRect(thumb_rect, 6, 6)
 
-        folder_icon = UiIcon.FOLDER if folder.is_standalone else UiIcon.PACK
+        folder_icon: UiIcon = (
+            UiIcon.FOLDER if folder.is_standalone else pack_type_icon(folder.pack_type)
+        )
+        icon_tint: str = (
+            (accent.lighter(135).name() if is_dark else accent.name())
+            if is_non_content and accent is not None
+            else title_color.name()
+        )
         pix: QPixmap = load_folder_preview_pixmap(folder, size=34)
         if not pix.isNull():
             px: int = thumb_rect.left() + (thumb_rect.width() - pix.width()) // 2
             py: int = thumb_rect.top() + (thumb_rect.height() - pix.height()) // 2
             painter.drawPixmap(px, py, pix)
         else:
-            paint_themed_icon(
-                painter, thumb_rect, folder_icon, size=22, color=title_color.name()
-            )
+            paint_themed_icon(painter, thumb_rect, folder_icon, size=22, color=icon_tint)
 
         text_left: int = thumb_rect.right() + 10
         text_right: int = rect.right() - 10
@@ -310,12 +371,17 @@ class ModCatalogDelegate(QStyledItemDelegate):
             or folder.pack_type == ModPackType.CONTENT
             or len(folder.entries) > 0
         )
+        show_no_entities: bool = is_non_content and len(folder.entries) == 0
         count_label: str = (
             f"{len(folder.entries)} {'mod' if len(folder.entries) == 1 else 'mods'}"
+            if show_count
+            else "No Entities"
         )
         count_w: int = (
             badge_fm.horizontalAdvance(count_label) + 12
-        ) if show_count else 0
+            if (show_count or show_no_entities)
+            else 0
+        )
 
         pack_type_label: str = (
             get_pack_type_display(folder.pack_type)
@@ -357,7 +423,7 @@ class ModCatalogDelegate(QStyledItemDelegate):
         dis_w: int = (badge_fm.horizontalAdvance(dis_label) + 12) if dis_label else 0
 
         pills_total_w: int = (
-            (count_w + 6 if show_count else 0)
+            (count_w + 6 if (show_count or show_no_entities) else 0)
             + (pack_type_w + 6 if pack_type_label else 0)
             + (app_ver_w + 6 if app_ver_label else 0)
             + (ver_w + 6 if ver_label else 0)
@@ -374,12 +440,15 @@ class ModCatalogDelegate(QStyledItemDelegate):
         top_h: int = 20
         if folder.is_disabled:
             painter.setOpacity(0.6)
+        title_icon_tint: str = (
+            icon_tint if (is_non_content and not is_selected) else title_color.name()
+        )
         paint_themed_icon(
             painter,
             QRect(text_left, top_y, 14, top_h),
             folder_icon,
             size=14,
-            color=title_color.name(),
+            color=title_icon_tint,
         )
         painter.setPen(title_color)
         painter.drawText(
@@ -405,13 +474,19 @@ class ModCatalogDelegate(QStyledItemDelegate):
             painter.drawText(dis_rect, Qt.AlignmentFlag.AlignCenter, dis_label)
             pill_x -= 6
 
-        if show_count:
+        if show_count or show_no_entities:
             pill_x -= count_w
             count_rect = QRect(pill_x, pill_y, count_w, pill_h)
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QBrush(COUNT_BADGE_COLOR))
+            if show_no_entities and accent is not None:
+                border_acc = QColor(accent)
+                border_acc.setAlpha(170)
+                painter.setPen(QPen(border_acc, 1))
+                painter.setBrush(QBrush(NON_ENTITY_BADGE_COLOR))
+            else:
+                painter.setPen(Qt.PenStyle.NoPen)
+                painter.setBrush(QBrush(COUNT_BADGE_COLOR))
             painter.drawRoundedRect(count_rect, 4, 4)
-            painter.setPen(QColor("#ffffff"))
+            painter.setPen(QColor("#e2e8f0" if show_no_entities else "#ffffff"))
             painter.drawText(count_rect, Qt.AlignmentFlag.AlignCenter, count_label)
             pill_x -= 6
 

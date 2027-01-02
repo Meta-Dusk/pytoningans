@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...core.api.modpack import ModPackType
+from ...core.api.modpack import ModPackType, get_pack_type_display
 from ...core.constants import EntityType
 from ...core.mod_manager.dependencies import resolve_dependency_states
 from ...core.mod_manager.modpack import ModPackRegistry
@@ -27,6 +27,7 @@ from ...core.settings import SettingsManager
 from ..theme import UiIcon, apply_button_icon
 from .delegate import ModCatalogDelegate
 from .models import (
+    PACK_TYPE_SORT_ORDER,
     ROLE_ENTRY,
     ROLE_FOLDER,
     ROLE_KIND,
@@ -156,6 +157,7 @@ class ModCatalogTableWidget(QWidget):
             ("Sort: Name", "name"),
             ("Sort: Type", "type"),
             ("Sort: Pack", "pack"),
+            ("Sort: Pack Type", "pack_type"),
             ("Sort: Folder / ID", "id"),
         ):
             self.sort_combo.addItem(label, key)
@@ -308,6 +310,12 @@ class ModCatalogTableWidget(QWidget):
         if idx >= 0:
             self.type_filter.setCurrentIndex(idx)
 
+    def set_sort_by(self, sort_key: str) -> None:
+        """Selects the matching sort option if present."""
+        idx: int = self.sort_combo.findData(sort_key)
+        if idx >= 0:
+            self.sort_combo.setCurrentIndex(idx)
+
     def get_selected_mod_id(self) -> Optional[str]:
         """Returns the mod_id associated with the currently selected mod row, or None."""
         item: Optional[QListWidgetItem] = self.mod_list.currentItem()
@@ -365,14 +373,74 @@ class ModCatalogTableWidget(QWidget):
                 break
         self.selection_changed.emit()
 
-    def _sort_key(self, entry: ModEntryInfo) -> tuple[str, str]:
-        if self._sort_by == "type":
-            return (entry.entity_type.lower(), entry.display_name.lower())
-        if self._sort_by == "pack":
-            return ((entry.pack_name or "").lower(), entry.display_name.lower())
+    def _entry_pack_type_rank(self, entry: ModEntryInfo) -> int:
+        if not entry.pack_id:
+            return 4
+        pack_obj: Optional[ModPack] = self._packs_by_id.get(entry.pack_id)
+        pack_type: ModPackType = (
+            pack_obj.pack_type if pack_obj is not None else ModPackType.CONTENT
+        )
+        return PACK_TYPE_SORT_ORDER.get(pack_type, 0)
+
+    def _folder_sort_key(self, folder: CatalogFolderInfo) -> tuple[int, str, str]:
+        if self._sort_by in ("pack_type", "type"):
+            rank: int = (
+                4
+                if folder.is_standalone
+                else PACK_TYPE_SORT_ORDER.get(folder.pack_type, 0)
+            )
+            return (rank, folder.name.lower(), folder.folder_key.lower())
         if self._sort_by == "id":
-            return (entry.mod_id.lower(), entry.display_name.lower())
-        return (entry.display_name.lower(), entry.mod_id.lower())
+            return (
+                1 if folder.is_standalone else 0,
+                (folder.pack_id or folder.folder_key).lower(),
+                folder.name.lower(),
+            )
+        return (
+            1 if folder.is_standalone else 0,
+            folder.name.lower(),
+            folder.folder_key.lower(),
+        )
+
+    def _sort_key(self, entry: ModEntryInfo) -> tuple[int, str, str]:
+        if self._sort_by == "pack_type":
+            return (
+                self._entry_pack_type_rank(entry),
+                (entry.pack_name or "").lower(),
+                entry.display_name.lower(),
+            )
+        if self._sort_by == "type":
+            return (0, entry.entity_type.lower(), entry.display_name.lower())
+        if self._sort_by == "pack":
+            return (0, (entry.pack_name or "").lower(), entry.display_name.lower())
+        if self._sort_by == "id":
+            return (0, entry.mod_id.lower(), entry.display_name.lower())
+        return (0, entry.display_name.lower(), entry.mod_id.lower())
+
+    def _flat_row_sort_key(
+        self, payload: ModEntryInfo | CatalogFolderInfo
+    ) -> tuple[int, str, str]:
+        if isinstance(payload, CatalogFolderInfo):
+            if self._sort_by == "pack_type":
+                return (
+                    PACK_TYPE_SORT_ORDER.get(payload.pack_type, 0),
+                    payload.name.lower(),
+                    payload.folder_key.lower(),
+                )
+            if self._sort_by == "type":
+                return (
+                    1,
+                    get_pack_type_display(payload.pack_type).lower(),
+                    payload.name.lower(),
+                )
+            if self._sort_by == "id":
+                return (
+                    0,
+                    (payload.pack_id or payload.folder_key).lower(),
+                    payload.name.lower(),
+                )
+            return (0, payload.name.lower(), payload.folder_key.lower())
+        return self._sort_key(payload)
 
     def populate(
         self,
@@ -590,7 +658,7 @@ class ModCatalogTableWidget(QWidget):
         self.folder_bar.hide()
         sorted_folders: list[CatalogFolderInfo] = sorted(
             self._build_folder_infos(),
-            key=lambda f: (0 if not f.is_standalone else 1, f.name.lower()),
+            key=self._folder_sort_key,
             reverse=not self._sort_ascending,
         )
         shown_folders: int = 0
@@ -630,6 +698,8 @@ class ModCatalogTableWidget(QWidget):
                 if cur_info.version
                 else cur_info.name
             )
+            if not cur_info.is_standalone and cur_info.pack_type != ModPackType.CONTENT:
+                title_text = f"{title_text} [{get_pack_type_display(cur_info.pack_type)}]"
             self.folder_title_lbl.setText(title_text)
             if cur_info.description.strip():
                 self.folder_desc_lbl.setText(cur_info.description.strip())
@@ -642,66 +712,63 @@ class ModCatalogTableWidget(QWidget):
             self.folder_bar.hide()
             pool = self._entries
 
-        sorted_entries = sorted(
-            pool, key=self._sort_key, reverse=not self._sort_ascending
-        )
-        shown_count: int = 0
-        for entry in sorted_entries:
-            if not self._entry_matches_filters(entry, query, selected_type):
-                continue
-            item = QListWidgetItem(entry.display_name)
-            item.setData(ROLE_KIND, "mod")
-            item.setData(ROLE_ENTRY, entry)
-            item.setData(ROLE_MOD_ID, entry.mod_id)
-            mod_tip: str = f"{entry.display_name} ({entry.mod_id})"
-            if entry.is_outdated and entry.outdated_reason:
-                mod_tip = f"{mod_tip}\nWarning: {entry.outdated_reason}"
-            if entry.disabled_by_dependency and entry.dependency_error:
-                mod_tip = f"{mod_tip}\nMissing Dependency: {entry.dependency_error}"
-            item.setToolTip(mod_tip)
-            self.mod_list.addItem(item)
-            shown_count += 1
+        rows: list[ModEntryInfo | CatalogFolderInfo] = [
+            entry
+            for entry in pool
+            if self._entry_matches_filters(entry, query, selected_type)
+        ]
 
         empty_packs_shown: int = 0
         if (
-            self._show_empty_packs
-            and self._view_mode == "flat"
-            and self._current_folder is None
+            self._show_empty_packs and
+            self._view_mode == "flat" and
+            self._current_folder is None
         ):
-            empty_packs: list[CatalogFolderInfo] = sorted(
-                (
-                    f
-                    for f in self._build_folder_infos()
-                    if not f.is_standalone and not f.entries
-                ),
-                key=lambda f: f.name.lower(),
-                reverse=not self._sort_ascending,
-            )
-            for folder in empty_packs:
+            for folder in self._build_folder_infos():
+                if folder.is_standalone or folder.entries:
+                    continue
                 display_folder = self._folder_matches_filters(
                     folder, query, selected_type
                 )
                 if display_folder is None:
                     continue
-                item = QListWidgetItem(display_folder.name)
-                item.setData(ROLE_KIND, "folder")
-                item.setData(ROLE_FOLDER, display_folder)
-                tip: str = display_folder.description or display_folder.name
-                if display_folder.is_outdated and display_folder.outdated_reason:
-                    tip = f"{tip}\nWarning: {display_folder.outdated_reason}"
-                if (
-                    display_folder.disabled_by_dependency and
-                    display_folder.dependency_error
-                ):
-                    tip = (
-                        f"{tip}\nMissing Dependency: "
-                        f"{display_folder.dependency_error}"
-                    )
-                item.setToolTip(tip)
-                self.mod_list.addItem(item)
-                shown_count += 1
+                rows.append(display_folder)
                 empty_packs_shown += 1
 
+        rows.sort(key=self._flat_row_sort_key, reverse=not self._sort_ascending)
+
+        for payload in rows:
+            if not isinstance(payload, CatalogFolderInfo):
+                item = QListWidgetItem(payload.display_name)
+                item.setData(ROLE_KIND, "mod")
+                item.setData(ROLE_ENTRY, payload)
+                item.setData(ROLE_MOD_ID, payload.mod_id)
+                mod_tip: str = f"{payload.display_name} ({payload.mod_id})"
+                if payload.is_outdated and payload.outdated_reason:
+                    mod_tip = f"{mod_tip}\nWarning: {payload.outdated_reason}"
+                if payload.disabled_by_dependency and payload.dependency_error:
+                    mod_tip = (
+                        f"{mod_tip}\nMissing Dependency: {payload.dependency_error}"
+                    )
+                item.setToolTip(mod_tip)
+                self.mod_list.addItem(item)
+                continue
+
+            item = QListWidgetItem(payload.name)
+            item.setData(ROLE_KIND, "folder")
+            item.setData(ROLE_FOLDER, payload)
+            tip: str = payload.description or payload.name
+            if payload.is_outdated and payload.outdated_reason:
+                tip = f"{tip}\nWarning: {payload.outdated_reason}"
+            if payload.disabled_by_dependency and payload.dependency_error:
+                tip = (
+                    f"{tip}\nMissing Dependency: "
+                    f"{payload.dependency_error}"
+                )
+            item.setToolTip(tip)
+            self.mod_list.addItem(item)
+
+        shown_count: int = len(rows)
         total_items: int = len(pool) + empty_packs_shown
         if query or selected_type != "all":
             self.status_label.setText(f"Showing {shown_count} of {total_items} items")
