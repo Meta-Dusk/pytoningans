@@ -32,9 +32,7 @@ def _resolve_local_author_meta(
     current_user: Optional[UserProfile] = AuthManager.get().current_user
     if current_user is None or current_user.username != author:
         return None, [], None, None
-    avatar_source: Optional[str] = (
-        current_user.custom_avatar_path or current_user.avatar_url
-    )
+    avatar_source: Optional[str] = current_user.effective_avatar_source
     return (
         current_user.id,
         list(current_user.badges),

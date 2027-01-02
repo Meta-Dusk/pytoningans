@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-from importlib import import_module
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
@@ -20,22 +19,6 @@ if TYPE_CHECKING:
     from .sound_panel import SoundPanel as SoundPanel
     from .tags_panel import TagsPanel as TagsPanel
 
-_PANEL_EXPORTS: dict[str, tuple[str, str]] = {
-    "BasePanel": (".base_panel", "BasePanel"),
-    "AnimationSubsystem": (".animation_panel", "AnimationSubsystem"),
-    "BehaviorStatsPanel": (".behavior_panel", "BehaviorStatsPanel"),
-    "BehaviorScriptPanel": (".behavior_panel", "BehaviorScriptPanel"),
-    "StructureBehaviorPanel": (".behavior_panel", "StructureBehaviorPanel"),
-    "ItemBehaviorPanel": (".behavior_panel", "ItemBehaviorPanel"),
-    "DialoguePanel": (".dialogue_panel", "DialoguePanel"),
-    "SoundPanel": (".sound_panel", "SoundPanel"),
-    "PhysicsPanel": (".physics_panel", "PhysicsPanel"),
-    "InstanceNamesPanel": (".instance_names_panel", "InstanceNamesPanel"),
-    "TagsPanel": (".tags_panel", "TagsPanel"),
-    "DependenciesPanel": (".dependencies_panel", "DependenciesPanel"),
-    "ModPackControllerPanel": (".modpack_panel", "ModPackControllerPanel"),
-}
-
 __all__ = [
     "BasePanel",
     "AnimationSubsystem",
@@ -54,11 +37,34 @@ __all__ = [
 
 
 def __getattr__(name: str) -> Any:
-    target = _PANEL_EXPORTS.get(name)
-    if target is None:
-        raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
-    mod_name, attr_name = target
-    mod = import_module(mod_name, __name__)
-    val = getattr(mod, attr_name)
+    match name:
+        case "BasePanel":
+            from .base_panel import BasePanel as val
+        case "AnimationSubsystem":
+            from .animation_panel import AnimationSubsystem as val
+        case "BehaviorStatsPanel":
+            from .behavior_panel import BehaviorStatsPanel as val
+        case "BehaviorScriptPanel":
+            from .behavior_panel import BehaviorScriptPanel as val
+        case "StructureBehaviorPanel":
+            from .behavior_panel import StructureBehaviorPanel as val
+        case "ItemBehaviorPanel":
+            from .behavior_panel import ItemBehaviorPanel as val
+        case "DialoguePanel":
+            from .dialogue_panel import DialoguePanel as val
+        case "SoundPanel":
+            from .sound_panel import SoundPanel as val
+        case "PhysicsPanel":
+            from .physics_panel import PhysicsPanel as val
+        case "InstanceNamesPanel":
+            from .instance_names_panel import InstanceNamesPanel as val
+        case "TagsPanel":
+            from .tags_panel import TagsPanel as val
+        case "DependenciesPanel":
+            from .dependencies_panel import DependenciesPanel as val
+        case "ModPackControllerPanel":
+            from .modpack_panel import ModPackControllerPanel as val
+        case _:
+            raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
     globals()[name] = val
     return val

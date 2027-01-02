@@ -146,14 +146,7 @@ class ModBrowserHeaderMixin(ModBrowserDialogBase):
         """Updates the top bar account badge according to the current session."""
         creator: str = self.auth.get_creator_name()
         if user is not None and not user.id.startswith("local_"):
-            avatar_source: Optional[str] = (
-                user.custom_avatar_path or
-                user.avatar_url or
-                (
-                    f"https://github.com/{user.github_username}.png?size=64"
-                    if user.github_username else None
-                )
-            )
+            avatar_source: Optional[str] = user.effective_avatar_source
             self.auth_btn.setText(user.username)
             if user.is_developer:
                 self.auth_btn.setObjectName("AuthBtnDev")

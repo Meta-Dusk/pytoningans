@@ -37,7 +37,7 @@ from .tabs.profile_tab import ProfileTab
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect, QSize
-    from PySide6.QtGui import QCloseEvent, QResizeEvent, QScreen
+    from PySide6.QtGui import QCloseEvent, QHideEvent, QResizeEvent, QScreen, QShowEvent
     from ...core.settings import AppSettings
     from .tabs.audio_tab import AudioTab
     from .tabs.combat_tab import CombatTab
@@ -311,6 +311,13 @@ class SettingsDialog(QDialog):
                 cast("AudioTab", tab).refresh_audio_cache_label()
             elif tid == SettingsTab.DeveloperAndDebugging:
                 cast("DeveloperTab", tab).refresh_storage_labels()
+        if self.isVisible():
+            DiscordRPCManager.get().push_context(
+                "settings_dialog",
+                details="Application Settings",
+                state=f"Configuring {self.tabs.tabText(index)}",
+                widget=self,
+            )
 
     def _apply_initial_size(self) -> None:
         """
@@ -350,6 +357,25 @@ class SettingsDialog(QDialog):
         """Reloads settings state before re-showing the cached dialog."""
         self._load_current_values()
         self.refresh_materialized_tabs()
+        DiscordRPCManager.get().push_context(
+            "settings_dialog",
+            details="Application Settings",
+            state=f"Configuring {self.tabs.tabText(self.tabs.currentIndex())}",
+            widget=self,
+        )
+
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        DiscordRPCManager.get().push_context(
+            "settings_dialog",
+            details="Application Settings",
+            state=f"Configuring {self.tabs.tabText(self.tabs.currentIndex())}",
+            widget=self,
+        )
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        DiscordRPCManager.get().pop_context("settings_dialog")
+        super().hideEvent(event)
 
     def _cleanup_tabs(self) -> None:
         if self._cleaned_up: return
@@ -365,6 +391,7 @@ class SettingsDialog(QDialog):
 
     def closeEvent(self, event: QCloseEvent) -> None:
         """Hides when cached; disconnects external signals on permanent close."""
+        DiscordRPCManager.get().pop_context("settings_dialog")
         if not self._force_close:
             self.hide()
             event.ignore()

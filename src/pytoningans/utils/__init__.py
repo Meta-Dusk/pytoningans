@@ -66,6 +66,12 @@ from .script_launcher import (
     open_script_in_editor,
     resolve_vscode_executable,
 )
+from .seasonal import (
+    SeasonalEvent,
+    get_active_seasonal_event,
+    is_festive_season,
+    resolve_seasonal_asset_path,
+)
 
 __all__ = [
     # Assets
@@ -127,4 +133,10 @@ __all__ = [
     "handle_post_exit_restart",
     "request_application_quit",
     "restart_application",
+
+    # Seasonal Events
+    "SeasonalEvent",
+    "get_active_seasonal_event",
+    "is_festive_season",
+    "resolve_seasonal_asset_path",
 ]

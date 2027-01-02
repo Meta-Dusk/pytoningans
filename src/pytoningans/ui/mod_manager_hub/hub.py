@@ -58,8 +58,8 @@ class ModManagerHub(QWidget):
             QTimer.singleShot(0, self._refresh_list)
         DiscordRPCManager.get().push_context(
             "mod_manager_hub",
-            details="Managing Mods",
-            state="Viewing Mod List",
+            details="Managing Mods & Packs",
+            state="Organizing Mod Library",
             widget=self,
         )
 
@@ -647,8 +647,8 @@ class ModManagerHub(QWidget):
         """Restores RPC context and refreshes only if invalidated."""
         DiscordRPCManager.get().push_context(
             "mod_manager_hub",
-            details="Managing Mods",
-            state="Viewing Mod List",
+            details="Managing Mods & Packs",
+            state="Organizing Mod Library",
             widget=self,
         )
         if refresh_if_dirty and self._is_dirty:

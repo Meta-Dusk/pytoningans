@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 from shiboken6 import isValid
 
+from ...core.discord_rpc import DiscordRPCManager
 from ...core.docs_manager import (
     DOCS_SITE_URL,
     DocsDownloadResult,
@@ -48,7 +49,7 @@ from .markdown_render import render_markdown_to_html
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRect
-    from PySide6.QtGui import QCloseEvent, QResizeEvent, QScreen, QFont
+    from PySide6.QtGui import QCloseEvent, QHideEvent, QResizeEvent, QScreen, QShowEvent, QFont
     from pathlib import Path
     from .builtin_guides import HelpTopic
     from ..theme import ThemePalette
@@ -587,7 +588,21 @@ class HelpDialog(QDialog):
             self._download_worker.cancel()
         self.close()
 
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        DiscordRPCManager.get().push_context(
+            "help_docs",
+            details="Reading Help & Docs",
+            state="Offline Documentation",
+            widget=self,
+        )
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        DiscordRPCManager.get().pop_context("help_docs")
+        super().hideEvent(event)
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        DiscordRPCManager.get().pop_context("help_docs")
         if not self._force_close:
             self.hide()
             event.ignore()

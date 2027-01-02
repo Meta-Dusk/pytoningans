@@ -80,6 +80,7 @@ class EntityManager:
         self._last_stats_pos: Optional[QPoint] = None
         self._sim_ticks_this_frame: int = 0
         self._last_rpc_count: int = -1
+        self._last_rpc_state: str = ""
         self.last_spawn_block_reason: str = ""
         
         self.clock = QElapsedTimer()
@@ -294,12 +295,32 @@ class EntityManager:
         total_active: int = (
             len(self.active_entities) + len(self.active_structures) + len(self.active_items)
         )
-        if total_active != self._last_rpc_count:
-            self._last_rpc_count = total_active
-            state_text: str = (
-                "Idle on Desktop" if total_active == 0 else
+        sandbox_total: int = sum(w.sandbox.count for w in self.active_worlds)
+        bucket: int = (
+            (sandbox_total // 50) * 50
+            if sandbox_total >= 50
+            else (sandbox_total if sandbox_total > 0 else 0)
+        )
+        if total_active == 0 and bucket == 0:
+            state_text: str = "Idle on Desktop"
+        elif total_active == 0:
+            state_text = (
+                f"2D Sandbox ({bucket}+ particles)"
+                if bucket >= 50
+                else "Playing in 2D Sandbox"
+            )
+        elif bucket == 0:
+            state_text = (
                 f"{total_active} active {'entity' if total_active == 1 else 'entities'}"
             )
+        else:
+            state_text = (
+                f"{total_active} {'entity' if total_active == 1 else 'entities'}"
+                " · 2D Sandbox"
+            )
+        if state_text != self._last_rpc_state:
+            self._last_rpc_count = total_active
+            self._last_rpc_state = state_text
             DiscordRPCManager.get().set_base_presence(state=state_text)
 
     def _show_stats_overlay(self, dt: int) -> None:

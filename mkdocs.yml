@@ -4,7 +4,7 @@ site_author: MetaDusk
 site_url: https://meta-dusk.github.io/pytoningans/docs/
 repo_name: Meta-Dusk/pytoningans
 repo_url: https://github.com/Meta-Dusk/pytoningans
-copyright: "Copyright &copy; 2026 MetaDusk - Open Source under MIT License"
+copyright: "Copyright &copy; 2026 MetaDusk - Open Source under AGPL-3.0 License"
 
 theme:
   name: material
@@ -127,6 +127,7 @@ nav:
       - Modpack Controller: api/modpack.md
       - Core: api/engine.md
       - Custom UI: api/ui.md
+      - 2D Sandbox Simulation: api/sandbox.md
       - Entities:
           - Entity Protocols: api/entity/entities.md
           - Custom Behaviors: api/entity/behaviors.md

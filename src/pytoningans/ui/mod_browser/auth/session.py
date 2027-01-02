@@ -488,16 +488,19 @@ class AuthSessionStore:
 
     @staticmethod
     def _resolve_custom_avatar(user_data: dict[str, Any]) -> Optional[str]:
-        """Returns a valid custom avatar path from session data or SettingsManager fallback."""
-        user_avatar: Optional[str] = user_data.get("custom_avatar_path")
-        if user_avatar is None:
-            try:
-                settings_avatar: str = SettingsManager.get().settings.creator_avatar_path
-                if settings_avatar and Path(settings_avatar).is_file():
-                    user_avatar = settings_avatar
-            except Exception:
-                pass
-        return user_avatar or None
+        """Returns a valid existing custom avatar path from session data or settings fallback."""
+        user_avatar: str = str(user_data.get("custom_avatar_path") or "").strip()
+        if user_avatar and Path(user_avatar).is_file():
+            return user_avatar
+        try:
+            settings_avatar: str = (
+                SettingsManager.get().settings.creator_avatar_path.strip()
+            )
+            if settings_avatar and Path(settings_avatar).is_file():
+                return settings_avatar
+        except Exception:
+            pass
+        return None
 
     @staticmethod
     def _resolve_developer_and_badges(

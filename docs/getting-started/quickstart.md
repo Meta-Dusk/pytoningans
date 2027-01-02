@@ -9,7 +9,7 @@ It's a lot more efficient if you just hover over items that you're unfamiliar wi
 When PyToNingans launches, the compact tabbed **Control Panel** appears so you can keep it open on your desktop without taking up too much space:
 
 * **Title Bar**:
-  * **Menu** dropdown: Quick access to **Mod Browser**, **Manage Mods**, **Mod Settings**, **Settings**, **Interactive Tutorials**, **Check for Updates**, **Help and Docs** (`F1`), **Developer Console**, the Light/Dark theme toggle, and **Shutdown**.
+  * **Menu** dropdown: Quick access to **Mod Browser**, **Manage Mods**, **Mod Settings**, **Mod Tools** (shown when active packs register tool actions), **Settings**, **Interactive Tutorials**, **Check for Updates**, **Help and Docs** (`F1`), **Developer Console**, the Light/Dark theme toggle, and **Shutdown**.
   * **Interactive Tour Compass**: Click the compass icon on any window title bar to start that window's spotlight-guided tour (right-click to jump to any of the 7 window tours).
   * **Notification Bell**: Displays live warning and error counts and opens the interactive Notification Viewer.
   * **Window Screenshot Button** _(optional)_: Enable in **Settings → Developer** to show a camera button on window title bars (right-click for delayed capture, _Save As_, or _Copy_).

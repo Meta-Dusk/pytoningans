@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
 from ..core.api import BaseModPack, IUIContainer, ModPackType
 from ..core.api.modpack import get_pack_type_display
 from ..core.custom_ui import CustomUIContainer
+from ..core.discord_rpc import DiscordRPCManager
 from ..core.mod_manager.discovery import get_available_packs
 from ..core.mod_manager.modpack import ModPackRegistry
 from .hints import set_window_help_topic
@@ -28,7 +29,7 @@ from .theme import PillBadge, PillTone, get_main_icon, pack_type_pill_tone
 from .tutorial import TourId, create_titlebar_tour_button
 
 if TYPE_CHECKING:
-    from PySide6.QtGui import QCloseEvent, QResizeEvent
+    from PySide6.QtGui import QCloseEvent, QHideEvent, QResizeEvent, QShowEvent
     from ..core.api import IEntityManager
     from ..core.entity_manager import EntityManager
 
@@ -206,6 +207,13 @@ class ModSettingsDialog(QWidget):
                 self.panel_type_badge.show()
             else:
                 self.panel_type_badge.hide()
+            if self.isVisible():
+                DiscordRPCManager.get().push_context(
+                    "mod_settings",
+                    details="Mod Settings & Tools",
+                    state=f"Configuring {title}",
+                    widget=self,
+                )
             try:
                 builder(self.content_container)
             except Exception as e:
@@ -222,7 +230,27 @@ class ModSettingsDialog(QWidget):
         self._force_close = True
         self.close()
 
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        cur_title: str = self.panel_title_lbl.text().strip()
+        state: str = (
+            f"Configuring {cur_title}"
+            if cur_title and cur_title != "No Mod Settings Available"
+            else "Configuring Mod Panels"
+        )
+        DiscordRPCManager.get().push_context(
+            "mod_settings",
+            details="Mod Settings & Tools",
+            state=state,
+            widget=self,
+        )
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        DiscordRPCManager.get().pop_context("mod_settings")
+        super().hideEvent(event)
+
     def closeEvent(self, event: QCloseEvent) -> None:
+        DiscordRPCManager.get().pop_context("mod_settings")
         if not self._force_close:
             self.hide()
             event.ignore()

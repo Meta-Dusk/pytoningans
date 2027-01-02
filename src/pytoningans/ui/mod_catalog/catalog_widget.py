@@ -67,7 +67,7 @@ class ModCatalogTableWidget(QWidget):
         self._view_mode: str = (
             settings.mod_catalog_view_mode
             if settings.mod_catalog_view_mode in ("flat", "folders")
-            else "flat"
+            else "folders"
         )
         self._current_folder: Optional[str] = None
         self._entries: list[ModEntryInfo] = []

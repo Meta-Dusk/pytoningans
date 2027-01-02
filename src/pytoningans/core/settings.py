@@ -62,7 +62,7 @@ class AppSettings:
     screenshot_save_mode: str = ScreenshotSaveMode.SAVE_FILE
     mod_catalog_sort_by: str = "name"
     mod_catalog_sort_ascending: bool = True
-    mod_catalog_view_mode: str = "flat"
+    mod_catalog_view_mode: str = "folders"
     creator_name: str = "Modder"
     creator_bio: str = ""
     creator_avatar_path: str = ""
@@ -143,7 +143,7 @@ class SettingsManager(QObject):
                 ),
                 mod_catalog_sort_by=data.get("mod_catalog_sort_by", "name"),
                 mod_catalog_sort_ascending=data.get("mod_catalog_sort_ascending", True),
-                mod_catalog_view_mode=data.get("mod_catalog_view_mode", "flat"),
+                mod_catalog_view_mode=data.get("mod_catalog_view_mode", "folders"),
                 creator_name=data.get("creator_name", "Modder"),
                 creator_bio=data.get("creator_bio", ""),
                 creator_avatar_path=data.get("creator_avatar_path", ""),

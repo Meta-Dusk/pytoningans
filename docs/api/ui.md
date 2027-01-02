@@ -30,6 +30,9 @@ def create_overlay(world, owner) -> None:
 > Passing `owner=entity` ensures any windows, HUDs, or registered Mod Settings panels owned by that
 > entity are automatically closed and cleaned up when the entity is destroyed.
 
+Visual studio-style controls are also available on any `IUIContainer` via `add_grid()`,
+`add_swatch_button()`, `add_collapsible_section()`, and toggleable `IUIButton.set_selected()`.
+
 ---
 
 ::: pytoningans.core.api.IUIManager
@@ -57,3 +60,9 @@ def create_overlay(world, owner) -> None:
 ::: pytoningans.core.api.IUINumberInput
 
 ::: pytoningans.core.api.IUIDropdown
+
+::: pytoningans.core.api.SwatchStyle
+
+::: pytoningans.core.api.IUISwatchButton
+
+::: pytoningans.core.api.IUICollapsibleSection

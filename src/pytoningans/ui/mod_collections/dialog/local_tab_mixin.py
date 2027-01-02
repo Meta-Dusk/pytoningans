@@ -290,7 +290,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
             current_user is not None and current_user.username == col.author
         )
         local_avatar: Optional[str] = (
-            (current_user.custom_avatar_path or current_user.avatar_url)
+            current_user.effective_avatar_source
             if is_self and current_user is not None
             else None
         )
@@ -394,7 +394,7 @@ class LocalCollectionsTabMixin(ModCollectionsDialogBase):
         if col.author:
             current_user: Optional[UserProfile] = AuthManager.get().current_user
             local_avatar: Optional[str] = (
-                (current_user.custom_avatar_path or current_user.avatar_url)
+                current_user.effective_avatar_source
                 if current_user is not None and current_user.username == col.author
                 else None
             )
