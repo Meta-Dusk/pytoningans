@@ -61,6 +61,7 @@ class CatalogFolderInfo:
     version: str = ""
     app_version: str = ""
     author: str = ""
+    author_id: str = ""
     description: str = ""
     tags: list[str] = field(default_factory=list)
     entries: list[ModEntryInfo] = field(default_factory=list)

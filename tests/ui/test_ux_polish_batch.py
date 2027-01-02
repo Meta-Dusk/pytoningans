@@ -113,11 +113,14 @@ def test_stats_overlay_compact_verbose_and_cleanup(
     dead.is_dead = True
 
     world = MagicMock()
+    world.is_particle_system_active = True
+    world.is_sandbox_active = False
     world.particle_manager.active_particles = [1, 2, 3]
     world.particle_manager.active_emitters = [1]
     world.batched_field = BatchedParticleField(max_particles=50)
     world.batched_field.add_particle(10.0, 10.0, 0.0, 0.0, radius=2.0, lifetime=5.0)
     world.batched_field.add_particle(20.0, 20.0, 0.0, 0.0, radius=2.0, lifetime=5.0)
+    world.batched_particle_count = world.batched_field.count
 
     fake_em = MagicMock()
     fake_em.active_entities = [living, dead]

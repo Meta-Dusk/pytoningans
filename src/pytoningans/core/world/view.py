@@ -40,19 +40,20 @@ class WorldView(QGraphicsView):
     def _dispatch_mouse_event(self, event: QEvent) -> bool:
         spawning_sys: SpawningSystem = self.overlay.entity_manager.spawning_system
         mouse_ev: QMouseEvent = cast("QMouseEvent", event)
+        sb = self.overlay._sandbox
         match event.type():
             case QEvent.Type.MouseMove:
                 return spawning_sys.handle_mouse_move(
                     self.overlay, mouse_ev
-                ) or self.overlay.sandbox.handle_mouse_move(mouse_ev)
+                ) or (sb is not None and sb.handle_mouse_move(mouse_ev))
             case QEvent.Type.MouseButtonPress:
                 return spawning_sys.handle_mouse_press(
                     self.overlay, mouse_ev
-                ) or self.overlay.sandbox.handle_mouse_press(mouse_ev)
+                ) or (sb is not None and sb.handle_mouse_press(mouse_ev))
             case QEvent.Type.MouseButtonRelease:
                 return spawning_sys.handle_mouse_release(
                     self.overlay, mouse_ev
-                ) or self.overlay.sandbox.handle_mouse_release(mouse_ev)
+                ) or (sb is not None and sb.handle_mouse_release(mouse_ev))
         return False
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -66,8 +67,8 @@ class WorldView(QGraphicsView):
                 entity.release_cursor()
         cancelled_sandbox: bool = False
         for world in self.overlay.entity_manager.active_worlds:
-            if world.sandbox.is_tool_active:
-                world.sandbox.set_active_tool(SandboxToolMode.NONE)
+            if world._sandbox is not None and world._sandbox.is_tool_active:
+                world._sandbox.set_active_tool(SandboxToolMode.NONE)
                 cancelled_sandbox = True
         return cancelled_sandbox
 

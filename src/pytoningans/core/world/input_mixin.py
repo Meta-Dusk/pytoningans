@@ -31,7 +31,7 @@ class WorldInputMixin(WorldOverlayBase):
 
     def sync_input_capture(self) -> None:
         """Updates input-capture backing visibility from spawning and sandbox tools."""
-        active: bool = self._spawning_input_capture or self.sandbox.is_tool_active
+        active: bool = self._spawning_input_capture or self.is_sandbox_tool_active
         self.capture_item.setVisible(active)
         self._sync_os_click_through()
         self.view.viewport().update()
@@ -71,11 +71,11 @@ class WorldInputMixin(WorldOverlayBase):
         """Returns True when the pointer should hit this overlay instead of passing through."""
         if (
             self.entity_manager.spawning_system.is_active or
-            self.sandbox.is_tool_active
+            self.is_sandbox_tool_active
         ):
             return not self._is_cursor_over_app_window(cursor_global)
 
-        if self.sandbox._brush_down:
+        if self._sandbox is not None and self._sandbox._brush_down:
             return True
         for obj in (*self.active_entities, *self.active_items, *self.active_structures):
             if obj.is_dragged:
@@ -104,7 +104,7 @@ class WorldInputMixin(WorldOverlayBase):
         cursor_global = QPoint(x, y)
         if (
             self.entity_manager.spawning_system.is_active or
-            self.sandbox.is_tool_active
+            self.is_sandbox_tool_active
         ):
             hit = (
                 HTTRANSPARENT

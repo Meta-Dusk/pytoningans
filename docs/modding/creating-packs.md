@@ -61,7 +61,7 @@ Below is an example:
   "id": "vocaloid_crew_pack",
   "name": "Vocaloid Desktop Companions",
   "version": "1.2.0",
-  "app_version": "0.18.0",
+  "app_version": "0.18.1",
   "pack_type": "content",
   "author": "MikuFan99",
   "description": "A delightful bundle containing Hatsune Miku, Rin, and Len!",

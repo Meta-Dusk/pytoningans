@@ -21,6 +21,8 @@ if TYPE_CHECKING:
     )
     from PySide6.QtWidgets import QStyleOptionGraphicsItem
     from ...entity_manager import EntityManager
+    from ...world import WorldOverlay
+    from ...particle import ParticleManager
 
 
 _COMPACT_WIDTH: float = 184.0
@@ -62,6 +64,8 @@ class SystemStatsSnapshot:
     batched_particle_count: int = 0
     sandbox_count: int = 0
     sandbox_backend: str = ""
+    particles_active: bool = True
+    sandbox_active: bool = True
     emitter_count: int = 0
     world_count: int = 0
     time_scale: float = 1.0
@@ -273,20 +277,22 @@ class StatsOverlayWindow(QWidget):
         sandbox_count: int = 0
         sandbox_using_gpu: bool = False
         emitter_count: int = 0
-        worlds = em.active_worlds
+        any_particles_active: bool = False
+        any_sandbox_active: bool = False
+        worlds: list[WorldOverlay] = em.active_worlds
         for world in worlds:
-            pm = world.particle_manager
-            particle_count += len(pm.active_particles)
-            emitter_count += len(pm.active_emitters)
-            batched_count += world.batched_field.count
-            sb = getattr(world, "sandbox", None)
-            if sb is not None:
-                s_count_raw = getattr(sb, "count", 0)
-                if isinstance(s_count_raw, int) and s_count_raw > 0:
-                    sandbox_count += s_count_raw
-                    backend_raw = getattr(sb, "active_backend", "")
-                    if isinstance(backend_raw, str) and "GPU" in backend_raw:
-                        sandbox_using_gpu = True
+            if world.is_particle_system_active:
+                any_particles_active = True
+                pm: ParticleManager = world.particle_manager
+                particle_count += len(pm.active_particles)
+                emitter_count += len(pm.active_emitters)
+                batched_count += world.batched_particle_count
+            if world.is_sandbox_active:
+                sb = world.sandbox
+                any_sandbox_active = True
+                sandbox_count += sb.count
+                if sb.count > 0 and "GPU" in sb.active_backend:
+                    sandbox_using_gpu = True
 
         sandbox_backend: str = (
             ("GPU" if sandbox_using_gpu else "CPU") if sandbox_count > 0 else ""
@@ -324,6 +330,8 @@ class StatsOverlayWindow(QWidget):
             batched_particle_count=batched_count,
             sandbox_count=sandbox_count,
             sandbox_backend=sandbox_backend,
+            particles_active=any_particles_active,
+            sandbox_active=any_sandbox_active,
             emitter_count=emitter_count,
             world_count=len(worlds),
             time_scale=float(em.time_scale),
@@ -417,23 +425,30 @@ class StatsOverlayWindow(QWidget):
                 f"{'Paused' if s.is_paused else f'{s.time_scale:.1f}x'} · "
                 f"{s.world_count} mon"
             )
+            particles_txt: str = (
+                str(s.particle_count) if s.particles_active else "Dormant"
+            )
             sandbox_txt: str = (
                 f"{s.sandbox_count} ({s.sandbox_backend})"
                 if s.sandbox_count > 0
-                else "0"
+                else ("0" if s.sandbox_active else "Dormant")
             )
             rows: tuple[tuple[str, str, QColor], ...] = (
                 ("Living:", living_txt, _TEXT_COLOR),
                 ("Structures:", str(s.structure_count), _TEXT_COLOR),
                 ("Items:", str(s.item_count), _TEXT_COLOR),
-                ("Particles:", str(s.particle_count), _TEXT_COLOR),
+                (
+                    "Particles:",
+                    particles_txt,
+                    _TEXT_COLOR if s.particles_active else _MUTED_COLOR,
+                ),
                 ("Batched Fx:", str(s.batched_particle_count), _TEXT_COLOR),
                 (
                     "Sandbox:",
                     sandbox_txt,
                     _FPS_COLOR
                     if (s.sandbox_count > 0 and s.sandbox_backend == "GPU")
-                    else _TEXT_COLOR,
+                    else (_TEXT_COLOR if s.sandbox_active else _MUTED_COLOR),
                 ),
                 ("Emitters:", str(s.emitter_count), _TEXT_COLOR),
                 (

@@ -74,6 +74,20 @@ class ModPack:
         return self.manifest.author
 
     @property
+    def author_id(self) -> str:
+        return self.manifest.author_id
+
+    @property
+    def requires_sandbox(self) -> bool:
+        return bool(
+            self.manifest.requires_sandbox
+            or (
+                self.controller is not None
+                and bool(getattr(self.controller, "requires_sandbox", False))
+            )
+        )
+
+    @property
     def description(self) -> str:
         return self.manifest.description
 
@@ -197,8 +211,10 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
         version: str = str(data.get("version", "1.0.0"))
         app_version: str = str(data.get("app_version") or "").strip()
         author: str = data.get("author", "")
+        author_id: str = str(data.get("author_id") or "").strip()
         description: str = data.get("description", "")
         shared_script: str = data.get("shared_script", "pack.py")
+        requires_sandbox: bool = bool(data.get("requires_sandbox", False))
         tags: list[str] = [
             t.lower().strip() for t in data.get("tags", [])
             if isinstance(t, str) and t.strip()
@@ -219,8 +235,10 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
             version=version,
             app_version=app_version,
             author=author,
+            author_id=author_id,
             description=description,
             shared_script=shared_script,
+            requires_sandbox=requires_sandbox,
             tags=tags,
             sub_mods=sub_mods,
             dependencies=dependencies,
@@ -714,6 +732,11 @@ class ModPackRegistry:
         return dict(cls._active_packs)
 
     @classmethod
+    def any_pack_requires_sandbox(cls) -> bool:
+        """Returns True if any loaded modpack declares `requires_sandbox`."""
+        return any(pack.requires_sandbox for pack in cls._active_packs.values())
+
+    @classmethod
     def unload_pack(cls, pack_id: str) -> None:
         """Unloads a single cached ModPack instance and its registered modules."""
         pack: Optional[ModPack] = cls._active_packs.pop(pack_id, None)
@@ -723,6 +746,8 @@ class ModPackRegistry:
         for mod_name in pack._registered_module_names:
             sys.modules.pop(mod_name, None)
         pack._local_modules.clear()
+        if cls._entity_manager is not None and not cls.any_pack_requires_sandbox():
+            cls._entity_manager.deactivate_idle_sandboxes()
 
     @classmethod
     def clear(cls) -> None:
@@ -734,4 +759,6 @@ class ModPackRegistry:
             for mod_name in pack._registered_module_names:
                 sys.modules.pop(mod_name, None)
             pack._local_modules.clear()
+        if cls._entity_manager is not None and not cls.any_pack_requires_sandbox():
+            cls._entity_manager.deactivate_idle_sandboxes()
 

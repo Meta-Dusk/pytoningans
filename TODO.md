@@ -43,9 +43,6 @@ None for now.
 
 - [P2] Add more believable chemical/material reactions in the PyxSimulator modpack (such as steam condensing into water when it gets concentrated in a closed space).
 - [P2] Make the explosion interactions in the PyxSimulator modpack to also affect entities (also gets pushed away, and damaged).
-- [P2] Add a feature wherein the sandbox particle simulator engine only turns on if there is a mod that requires it (for performance).
-- [P2] Add a feature wherein the particles system (the visual effects particles) also allow being only active if it's actually used (for performance).
-- [P2] Add a feature to allow attaching a verified account to a locally-authored mod/pack (just in case if a mod/pack that was created offline, and the associated account is still not redirecting to the online one).
 
 ## Mod Editor Improvements
 

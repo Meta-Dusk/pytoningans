@@ -144,7 +144,9 @@ class WorldSimulationMixin(WorldOverlayBase):
             if is_solid:
                 _register_solid_hitboxes(obj, ox, oy, frame_solids, spatial_solids)
 
-        sandbox_solids: list[QRect] = self.sandbox.get_solid_hitboxes()
+        sandbox_solids: list[QRect] = (
+            self._sandbox.get_solid_hitboxes() if self._sandbox is not None else []
+        )
         if spatial_solids is not None and sandbox_solids:
             for srect in sandbox_solids:
                 spatial_solids.insert_rect(
@@ -169,9 +171,9 @@ class WorldSimulationMixin(WorldOverlayBase):
             len(self.active_entities)
             + len(self.active_structures)
             + len(self.active_items)
-            + len(self.particle_manager.active_particles)
-            + self.batched_field.count
-            + self.sandbox.count
+            + self.particle_count
+            + self.batched_particle_count
+            + self.sandbox_count
         )
 
     def _step_world_particles(
@@ -179,43 +181,60 @@ class WorldSimulationMixin(WorldOverlayBase):
         dt: int,
         frame_aabbs_ref: Optional[dict[BaseEntity, tuple[float, float, float, float]]],
     ) -> None:
-        self.particle_manager.set_world_accel_engaged(self._accel_status.engaged)
-        if (
-            self.particle_manager.active_particles or
-            self.particle_manager.active_emitters
-        ):
-            scene_rect: QRectF = self.scene.sceneRect()
-            self.particle_manager.update(
-                dt_sec=dt / 1000.0,
-                bounds_w=scene_rect.width(),
-                bounds_h=scene_rect.height(),
-                window_tracker=self.entity_manager.window_tracker,
-                active_entities=cast(list["BaseEntity"], self.active_entities),
-                entity_aabbs=frame_aabbs_ref,
-            )
-
-        if self.batched_field.count > 0:
-            scene_rect_bf: QRectF = self.scene.sceneRect()
-            surviving: int = self.batched_field.step(
-                dt / 1000.0,
-                scene_rect_bf.width(),
-                scene_rect_bf.height(),
-                obstacle_rects=self.active_window_rects,
-            )
-            if surviving > 0 and not self._batched_field_item.isVisible():
-                self._batched_field_item.setVisible(True)
-            self._batched_field_item.update_dirty_region()
-            if surviving == 0:
+        if self._particle_manager is None and self._batched_field is None:
+            return
+        if not self.has_particle_activity:
+            if (
+                self._batched_field_item is not None
+                and self._batched_field_item.isVisible()
+            ):
                 self._batched_field_item.setVisible(False)
-        elif self._batched_field_item.isVisible():
-            self._batched_field_item.setVisible(False)
+            self._particles_idle_ms += dt
+            if self._particles_idle_ms >= 5000:
+                self._particles_idle_ms = 0
+                self.deactivate_particle_system(force=False)
+            return
+
+        self._particles_idle_ms = 0
+        if self._particle_manager is not None:
+            self._particle_manager.set_world_accel_engaged(self._accel_status.engaged)
+            if (
+                self._particle_manager.active_particles
+                or self._particle_manager.active_emitters
+            ):
+                scene_rect: QRectF = self.scene.sceneRect()
+                self._particle_manager.update(
+                    dt_sec=dt / 1000.0,
+                    bounds_w=scene_rect.width(),
+                    bounds_h=scene_rect.height(),
+                    window_tracker=self.entity_manager.window_tracker,
+                    active_entities=cast(list["BaseEntity"], self.active_entities),
+                    entity_aabbs=frame_aabbs_ref,
+                )
+
+        if self._batched_field is not None and self._batched_field_item is not None:
+            if self._batched_field.count > 0:
+                scene_rect_bf: QRectF = self.scene.sceneRect()
+                surviving: int = self._batched_field.step(
+                    dt / 1000.0,
+                    scene_rect_bf.width(),
+                    scene_rect_bf.height(),
+                    obstacle_rects=self.active_window_rects,
+                )
+                if surviving > 0 and not self._batched_field_item.isVisible():
+                    self._batched_field_item.setVisible(True)
+                self._batched_field_item.update_dirty_region()
+                if surviving == 0:
+                    self._batched_field_item.setVisible(False)
+            elif self._batched_field_item.isVisible():
+                self._batched_field_item.setVisible(False)
 
     def _step_world_sandbox(
         self,
         dt: int,
         frame_solids_ref: Optional[list[tuple[BaseEntity, QRect]]],
     ) -> None:
-        if not self.sandbox.has_activity:
+        if self._sandbox is None or not self._sandbox.has_activity:
             return
         self._accel_status = evaluate_accel_status(self._compute_total_load())
         scene_rect_sb: QRectF = self.scene.sceneRect()
@@ -227,7 +246,7 @@ class WorldSimulationMixin(WorldOverlayBase):
             ly: float = float(g_pos.y() - geom.y())
             if 0.0 <= lx <= geom.width() and 0.0 <= ly <= geom.height():
                 cursor_local = (lx, ly)
-        self.sandbox.update(
+        self._sandbox.update(
             dt / 1000.0,
             scene_rect_sb.width(),
             scene_rect_sb.height(),
@@ -289,5 +308,6 @@ class WorldSimulationMixin(WorldOverlayBase):
             self._overlay()._sync_os_click_through()
 
         self._accel_status = evaluate_accel_status(self._compute_total_load())
-        self.particle_manager.set_world_accel_engaged(self._accel_status.engaged)
+        if self._particle_manager is not None:
+            self._particle_manager.set_world_accel_engaged(self._accel_status.engaged)
         self._step_floating_texts(dt)

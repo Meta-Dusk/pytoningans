@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import random, weakref
-from typing import TYPE_CHECKING, Optional
+from typing import TYPE_CHECKING, Callable, Optional
 from dataclasses import replace
 
 from PySide6.QtCore import QObject
@@ -315,9 +315,14 @@ class ParticleManager:
         self,
         scene: QGraphicsScene,
         batched_field: Optional[BatchedParticleField] = None,
+        *,
+        batched_field_provider: Optional[Callable[[], BatchedParticleField]] = None,
     ) -> None:
         self.scene = scene
         self.batched_field: Optional[BatchedParticleField] = batched_field
+        self._batched_field_provider: Optional[Callable[[], BatchedParticleField]] = (
+            batched_field_provider
+        )
         self.active_particles: list[Particle] = []
         self.active_emitters: list[ParticleEmitter] = []
         self._particle_pool: list[Particle] = []
@@ -327,16 +332,30 @@ class ParticleManager:
         ParticleManager._INSTANCES.add(self)
         ParticleManager._ensure_shared_settings_conn()
 
+    def _get_or_create_batched_field(self) -> Optional[BatchedParticleField]:
+        if self.batched_field is not None:
+            return self.batched_field
+        if self._batched_field_provider is not None:
+            self.batched_field = self._batched_field_provider()
+        return self.batched_field
+
+    def trim_pool(self) -> None:
+        """Releases pooled inactive `Particle` items without clearing active ones."""
+        self._particle_pool.clear()
+
     def set_world_accel_engaged(self, engaged: bool) -> None:
         """Syncs combined world entity+particle acceleration state into this manager."""
         self._world_accel_engaged = bool(engaged)
 
     def _is_batching_engaged(self) -> bool:
-        if self.batched_field is None:
+        if self.batched_field is None and self._batched_field_provider is None:
             return False
         if self._world_accel_engaged:
             return True
-        total_particles: int = len(self.active_particles) + self.batched_field.count
+        batched_count: int = (
+            self.batched_field.count if self.batched_field is not None else 0
+        )
+        total_particles: int = len(self.active_particles) + batched_count
         return evaluate_accel_status(total_particles).engaged
 
     def cleanup(self) -> None:
@@ -355,7 +374,7 @@ class ParticleManager:
         True when Smart Auto acceleration is engaged and `cfg` fits the batched path.
         """
         if (
-            self.batched_field is None or
+            (self.batched_field is None and self._batched_field_provider is None) or
             cfg.local_space or
             cfg.on_particle_spawn_emitter is not None or
             cfg.on_particle_expire_emitter is not None or
@@ -381,7 +400,7 @@ class ParticleManager:
     ) -> bool:
         """True when a direct `spawn()` call can be routed to `batched_field`."""
         if (
-            self.batched_field is None
+            (self.batched_field is None and self._batched_field_provider is None)
             or parent is not None
             or _extract_batched_shape(pixmap) is None
         ):
@@ -410,7 +429,8 @@ class ParticleManager:
         lifetime: float,
     ) -> bool:
         """Appends a procedural emitter particle into `self.batched_field`."""
-        if self.batched_field is None:
+        field: Optional[BatchedParticleField] = self._get_or_create_batched_field()
+        if field is None:
             return False
         shape_info = _extract_batched_shape(cfg.pixmap)
         if shape_info is None:
@@ -420,7 +440,7 @@ class ParticleManager:
         cy: float = pos.y if cfg.center_on_spawn else (pos.y + base_radius)
         gravity: float = random.uniform(*cfg.gravity_range)
         scale_target: float = random.uniform(*cfg.scale_over_time_range)
-        return self.batched_field.add_particle(
+        return field.add_particle(
             cx,
             cy,
             velocity.x,
@@ -502,16 +522,17 @@ class ParticleManager:
         allow_batch: bool = True,
     ) -> SpawnedParticle:
         if (
-            allow_batch and self.batched_field is not None and
+            allow_batch and
             self.can_use_batched_spawn(pixmap, config, parent)
         ):
+            field: Optional[BatchedParticleField] = self._get_or_create_batched_field()
             shape_info = _extract_batched_shape(pixmap)
-            if shape_info is not None:
+            if field is not None and shape_info is not None:
                 cfg: ParticleConfig = config or ParticleConfig()
                 shape_kind, base_radius, color_argb, outer_argb = shape_info
                 cx: float = pos.x if cfg.center_on_spawn else (pos.x + base_radius)
                 cy: float = pos.y if cfg.center_on_spawn else (pos.y + base_radius)
-                slot_id: int = self.batched_field.add_particle_tracked(
+                slot_id: int = field.add_particle_tracked(
                     cx,
                     cy,
                     velocity.x,
@@ -530,7 +551,7 @@ class ParticleManager:
                     fade_out=cfg.fade_out,
                 )
                 return BatchedParticleHandle(
-                    self.batched_field,
+                    field,
                     slot_id,
                     x=cx,
                     y=cy,

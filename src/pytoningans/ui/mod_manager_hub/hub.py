@@ -573,6 +573,12 @@ class ModManagerHub(QWidget):
     def _on_force_upgrade_all_clicked(self) -> None:
         actions.force_upgrade_all_outdated_mods(self)
 
+    def _on_attach_account_clicked(self) -> None:
+        actions.attach_verified_account_to_selected(self)
+
+    def _on_attach_account_pack_folder(self, folder: CatalogFolderInfo) -> None:
+        actions.attach_verified_account_to_pack_folder(self, folder)
+
     def _on_collections_clicked(self) -> None:
         actions.open_collections_dialog(self)
 

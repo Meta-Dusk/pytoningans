@@ -193,17 +193,27 @@ class EntityManager:
         for pack in ModPackRegistry.get_all_packs().values():
             pack.on_update(sim_dt)
 
+    def has_sandbox_requiring_pack(self) -> bool:
+        """Returns True if any loaded modpack declares `requires_sandbox`."""
+        return ModPackRegistry.any_pack_requires_sandbox()
+
+    def deactivate_idle_sandboxes(self) -> int:
+        """
+        Deactivates sandbox simulations that have no active particles, emitters, or tool.
+        """
+        count: int = 0
+        for world in self.active_worlds:
+            if world.is_sandbox_active and not world.has_sandbox_activity:
+                if world.deactivate_sandbox():
+                    count += 1
+        return count
+
     def _has_active_world_objects(self) -> bool:
         """Returns True if any entity, item, structure, or particle is active."""
         if self.active_entities or self.active_structures or self.active_items:
             return True
         return any(
-            bool(
-                w.particle_manager.active_particles or
-                w.particle_manager.active_emitters or
-                w.batched_field.count > 0 or
-                w.sandbox.has_activity
-            )
+            bool(w.has_particle_activity or w.has_sandbox_activity)
             for w in self.active_worlds
         )
 
@@ -217,6 +227,7 @@ class EntityManager:
         if not has_active:
             if self._had_active_world_objects:
                 self._had_active_world_objects = False
+                keep_sandbox: bool = self.has_sandbox_requiring_pack()
                 for world in self.active_worlds:
                     if world.active_window_rects:
                         world.active_window_rects.clear()
@@ -224,6 +235,9 @@ class EntityManager:
                         world.active_windows.clear()
                     if world.active_taskbar_rects or world._prev_taskbar_top is not None:
                         world.update_taskbar_rects([], dt)
+                    world.deactivate_particle_system()
+                    if not keep_sandbox:
+                        world.deactivate_sandbox()
                 self.window_track_accumulator = 150
                 self.taskbar_track_accumulator = 100
             self.vision_accumulator = 0
@@ -295,7 +309,7 @@ class EntityManager:
         total_active: int = (
             len(self.active_entities) + len(self.active_structures) + len(self.active_items)
         )
-        sandbox_total: int = sum(w.sandbox.count for w in self.active_worlds)
+        sandbox_total: int = sum(w.sandbox_count for w in self.active_worlds)
         bucket: int = (
             (sandbox_total // 50) * 50
             if sandbox_total >= 50
@@ -639,6 +653,8 @@ class EntityManager:
 
         # Full memory cleanup if NO entities exist at all
         if not self.active_entities and not self.active_structures and not self.active_items:
+            for world in self.active_worlds:
+                world.deactivate_particle_system()
             AnimationSystem.clear_shared_cache()
             ModManager.clear_shared_cache()
             QPixmapCache.clear()
@@ -651,9 +667,9 @@ class EntityManager:
             + len(self.active_structures)
             + len(self.active_items)
             + sum(
-                len(w.particle_manager.active_particles)
-                + w.batched_field.count
-                + w.sandbox.count
+                w.particle_count
+                + w.batched_particle_count
+                + w.sandbox_count
                 for w in self.active_worlds
             )
         )
@@ -672,7 +688,8 @@ class EntityManager:
         ModPackRegistry.set_entity_manager(None)
         self.ui_manager.close_all()
         for world in list(self.active_worlds):
-            world.sandbox.cleanup()
+            world.deactivate_particle_system(force=True)
+            world.deactivate_sandbox()
             world.close()
         self.active_worlds.clear()
         release_shared_sandbox_gpu_backend()

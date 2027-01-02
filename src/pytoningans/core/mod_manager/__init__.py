@@ -60,6 +60,14 @@ from .archive import (
     extract_mod_or_pack_from_zip,
 )
 
+from .authorship import (
+    AccountLinkResult,
+    LocalAuthorInfo,
+    attach_verified_account,
+    is_valid_account_uuid,
+    read_local_author_info,
+)
+
 from .security import (
     SecurityRiskLevel,
     SecurityIssue,
@@ -210,6 +218,13 @@ __all__ = [
     "ArchiveResult",
     "export_mod_or_pack_to_zip",
     "extract_mod_or_pack_from_zip",
+
+    # Verified Authorship Linking
+    "AccountLinkResult",
+    "LocalAuthorInfo",
+    "attach_verified_account",
+    "is_valid_account_uuid",
+    "read_local_author_info",
 
     # Pack Types & Ordering
     "ModPackType",

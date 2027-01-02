@@ -227,7 +227,12 @@ class ModPreviewCard(QFrame):
                 else ("Legacy", PillTone.WARNING)
             )
         if folder.author:
-            meta_pills.append((f"by {folder.author}", PillTone.NEUTRAL))
+            meta_pills.append(
+                (
+                    f"by {folder.author}",
+                    PillTone.SUCCESS if folder.author_id else PillTone.NEUTRAL,
+                )
+            )
         self.meta_pills.set_pills(meta_pills)
 
         self._set_warning(folder.outdated_reason if folder.is_outdated else "")
@@ -258,6 +263,8 @@ class ModPreviewCard(QFrame):
                 if has_pack_script(folder.folder_path)
                 else "Controller: None"
             )
+        if folder.author_id:
+            details.append("Account: Linked to verified creator account")
         if folder.description.strip():
             details.append(folder.description.strip())
         self._set_details(details)

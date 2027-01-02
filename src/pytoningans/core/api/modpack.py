@@ -93,8 +93,10 @@ class ModPackConfig:
     version: str = "1.0.0"
     app_version: str = ""
     author: str = ""
+    author_id: str = ""
     description: str = ""
     shared_script: str = "pack.py"
+    requires_sandbox: bool = False
     tags: list[str] = field(default_factory=list)
     sub_mods: list[str] = field(default_factory=list)
     dependencies: list[str] = field(default_factory=list)
@@ -103,6 +105,10 @@ class ModPackConfig:
     def to_dict(self) -> dict[str, Any]:
         data: dict[str, Any] = asdict(self)
         data["pack_type"] = str(self.pack_type)
+        if not self.author_id:
+            data.pop("author_id", None)
+        if not self.requires_sandbox:
+            data.pop("requires_sandbox", None)
         return data
 
 
@@ -111,6 +117,8 @@ class BaseModPack:
     Base class for shared modpack logic in `pack.py`.
     Provides shared state, lifecycle hooks, and context menu actions for all child entities.
     """
+
+    requires_sandbox: bool = False
 
     def __init__(self, pack_info: Optional[ModPackConfig] = None) -> None:
         self.pack_info: Optional[ModPackConfig] = pack_info

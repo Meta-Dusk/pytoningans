@@ -56,14 +56,57 @@ class WorldOverlayBase:
     _spawning_input_capture: bool
     _os_click_through: Optional[bool]
 
-    sandbox: SandboxSimulation
-    batched_field: BatchedParticleField
-    particle_manager: ParticleManager
-    _batched_field_item: BatchedFieldItem
+    _sandbox: Optional[SandboxSimulation]
+    _batched_field: Optional[BatchedParticleField]
+    _particle_manager: Optional[ParticleManager]
+    _batched_field_item: Optional[BatchedFieldItem]
+    _particles_idle_ms: int
     _accel_status: HardwareAccelStatus
     _accel_settings_conn: Optional[QMetaObject.Connection]
     ui: CustomUIManager
     view: WorldView
+
+    @property
+    def is_sandbox_active(self) -> bool:
+        raise NotImplementedError
+
+    @property
+    def sandbox_count(self) -> int:
+        raise NotImplementedError
+
+    @property
+    def has_sandbox_activity(self) -> bool:
+        raise NotImplementedError
+
+    @property
+    def is_sandbox_tool_active(self) -> bool:
+        raise NotImplementedError
+
+    @property
+    def is_particle_system_active(self) -> bool:
+        raise NotImplementedError
+
+    @property
+    def has_particle_activity(self) -> bool:
+        raise NotImplementedError
+
+    @property
+    def particle_count(self) -> int:
+        raise NotImplementedError
+
+    @property
+    def batched_particle_count(self) -> int:
+        raise NotImplementedError
+
+    @property
+    def emitter_count(self) -> int:
+        raise NotImplementedError
+
+    def deactivate_sandbox(self) -> bool:
+        raise NotImplementedError
+
+    def deactivate_particle_system(self, *, force: bool = False) -> bool:
+        raise NotImplementedError
 
     def _overlay(self) -> WorldOverlay:
         """Returns `self` typed as the concrete `WorldOverlay` QMainWindow."""
