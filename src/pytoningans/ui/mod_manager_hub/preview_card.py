@@ -6,8 +6,10 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QPixmap
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QVBoxLayout, QWidget
 
+from ...core.api.modpack import ModPackType, get_pack_type_display
 from ...core.mod_manager import get_pack_script_path, has_pack_script
 from ..mod_catalog import load_folder_preview_pixmap, load_mod_preview_pixmap
+from ..mod_catalog.models import PACK_TYPE_COLORS
 from ..theme import (
     IconLabel,
     PillGroupWidget,
@@ -16,12 +18,30 @@ from ..theme import (
     entity_type_pill_tone,
     get_active_palette,
     get_themed_pixmap,
+    pack_type_icon,
+    pack_type_pill_tone,
 )
 
 if TYPE_CHECKING:
+    from PySide6.QtGui import QColor
     from ...core.mod_manager import ModEntryInfo
     from ..mod_catalog import CatalogFolderInfo
     from ..theme.tokens import ThemePalette
+
+_NON_CONTENT_ROLE_HINTS: dict[ModPackType, str] = {
+    ModPackType.UI: (
+        "Role: UI / Tool Pack (adds custom windows, HUDs, or Mod Tools; "
+        "no spawnable entities)"
+    ),
+    ModPackType.LIBRARY: (
+        "Role: Shared Library (exposes reusable Python APIs for other packs; "
+        "no spawnable entities)"
+    ),
+    ModPackType.EXTENSION: (
+        "Role: System Extension (hooks into world/entity systems; "
+        "no spawnable entities)"
+    ),
+}
 
 
 class ModPreviewCard(QFrame):
@@ -137,8 +157,20 @@ class ModPreviewCard(QFrame):
         self.detail_lbl.show()
         self.updateGeometry()
 
+    def _apply_card_accent(self, accent: Optional[QColor]) -> None:
+        if accent is not None:
+            hex_col: str = accent.name()
+            self.setStyleSheet(f"QFrame#ActionRow {{ border-left: 3px solid {hex_col}; }}")
+            self.thumb_lbl.setStyleSheet(
+                f"QLabel#ThumbPreviewBox {{ border: 1.5px solid {hex_col}; }}"
+            )
+            return
+        self.setStyleSheet("")
+        self.thumb_lbl.setStyleSheet("")
+
     def show_empty(self) -> None:
         """Resets the preview card to its empty state."""
+        self._apply_card_accent(None)
         self._set_thumbnail(QPixmap(), "—")
         self.name_lbl.setText("No selection")
         self.meta_pills.clear()
@@ -149,18 +181,43 @@ class ModPreviewCard(QFrame):
 
     def show_folder(self, folder: CatalogFolderInfo) -> None:
         """Displays metadata and preview thumbnail for a modpack or standalone folder."""
+        is_non_content: bool = (
+            not folder.is_standalone and folder.pack_type != ModPackType.CONTENT
+        )
+        accent: Optional[QColor] = (
+            PACK_TYPE_COLORS.get(folder.pack_type) if is_non_content else None
+        )
+        self._apply_card_accent(accent)
+
         pix: QPixmap = load_folder_preview_pixmap(folder, size=42)
         if pix.isNull():
-            pix = get_themed_pixmap(
-                UiIcon.FOLDER if folder.is_standalone else UiIcon.PACK, size=26
+            icon: UiIcon = (
+                UiIcon.FOLDER
+                if folder.is_standalone
+                else pack_type_icon(folder.pack_type)
             )
+            color: Optional[str] = (
+                accent.lighter(130).name() if accent is not None else None
+            )
+            pix = get_themed_pixmap(icon, size=26, color=color)
         self._set_thumbnail(pix, "")
 
         self.name_lbl.setText(folder.name)
         count: int = len(folder.entries)
-        meta_pills: list[tuple[str, PillTone]] = [
-            (f"{count} {'mod' if count == 1 else 'mods'}", PillTone.INFO),
-        ]
+        meta_pills: list[tuple[str, PillTone]] = []
+        if not folder.is_standalone:
+            meta_pills.append(
+                (
+                    get_pack_type_display(folder.pack_type),
+                    pack_type_pill_tone(folder.pack_type),
+                )
+            )
+        if folder.is_standalone or folder.pack_type == ModPackType.CONTENT or count > 0:
+            meta_pills.append(
+                (f"{count} {'mod' if count == 1 else 'mods'}", PillTone.INFO)
+            )
+        elif is_non_content:
+            meta_pills.append(("No Entities", PillTone.MUTED))
         if folder.version:
             meta_pills.append((f"v{folder.version}", PillTone.MUTED))
         if not folder.is_standalone:
@@ -180,6 +237,10 @@ class ModPreviewCard(QFrame):
             else ""
         )
         details: list[str] = []
+        if is_non_content and count == 0:
+            role_hint: str = _NON_CONTENT_ROLE_HINTS.get(folder.pack_type, "")
+            if role_hint:
+                details.append(role_hint)
         if folder.disabled_by_dependency:
             details.append(
                 "Status: Auto-disabled until required dependencies are enabled"
@@ -212,6 +273,7 @@ class ModPreviewCard(QFrame):
 
     def show_entry(self, entry: ModEntryInfo) -> None:
         """Displays metadata and preview thumbnail for a selected mod entry."""
+        self._apply_card_accent(None)
         pix: QPixmap = load_mod_preview_pixmap(entry, size=42)
         self._set_thumbnail(pix, "?")
 

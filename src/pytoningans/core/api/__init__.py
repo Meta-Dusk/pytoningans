@@ -15,7 +15,7 @@ Modular Package Structure:
 """
 from __future__ import annotations
 
-__version__: str = "0.17.0"
+__version__: str = "0.18.0"
 
 from .protocol.core import (
     IAudioManager,
@@ -96,16 +96,34 @@ from .behaviors import (
 
 from .modpack import (
     BaseModPack,
+    ModPackConfig,
+    ModPackType,
     PackMenuAction,
+)
+
+from .sandbox import (
+    SANDBOX_PRESETS,
+    ISandboxSimulation,
+    SandboxContactDTO,
+    SandboxEmitterInfo,
+    SandboxMaterialDTO,
+    SandboxMaterialPhase,
+    SandboxPresetId,
+    SandboxRenderMode,
+    SandboxSampleDTO,
+    SandboxToolMode,
+    get_sandbox_preset,
 )
 
 from .tags import TagContext
 
 from .ui import (
     HUDAnchor,
+    SwatchStyle,
     IUIWidget,
     IUILabel,
     IUIButton,
+    IUISwatchButton,
     IUICheckbox,
     IUISlider,
     IUIProgressBar,
@@ -113,6 +131,7 @@ from .ui import (
     IUINumberInput,
     IUIDropdown,
     IUIContainer,
+    IUICollapsibleSection,
     ICustomWindow,
     ICustomHUD,
     IUIManager,
@@ -201,14 +220,31 @@ __all__ = [
 
     # Modpacks & Tags
     "BaseModPack",
+    "ModPackConfig",
+    "ModPackType",
     "PackMenuAction",
     "TagContext",
 
+    # Sandbox Simulation
+    "SANDBOX_PRESETS",
+    "ISandboxSimulation",
+    "SandboxContactDTO",
+    "SandboxEmitterInfo",
+    "SandboxMaterialDTO",
+    "SandboxMaterialPhase",
+    "SandboxPresetId",
+    "SandboxRenderMode",
+    "SandboxSampleDTO",
+    "SandboxToolMode",
+    "get_sandbox_preset",
+
     # Custom UI
     "HUDAnchor",
+    "SwatchStyle",
     "IUIWidget",
     "IUILabel",
     "IUIButton",
+    "IUISwatchButton",
     "IUICheckbox",
     "IUISlider",
     "IUIProgressBar",
@@ -216,6 +252,7 @@ __all__ = [
     "IUINumberInput",
     "IUIDropdown",
     "IUIContainer",
+    "IUICollapsibleSection",
     "ICustomWindow",
     "ICustomHUD",
     "IUIManager",

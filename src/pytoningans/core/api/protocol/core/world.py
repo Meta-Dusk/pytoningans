@@ -6,6 +6,7 @@ if TYPE_CHECKING:
     from .entity_manager import IEntityManager
     from ..particle import IParticleManager
     from ..entity import IEntity, IItem, IStructure
+    from ...sandbox import ISandboxSimulation
     from ...types import ColorType, IRect, Pos2D, Rect2D
     from ...ui import IUIManager
 
@@ -15,6 +16,7 @@ class IWorld(Protocol):
     """Represents a fullscreen monitor overlay containing active entities."""
     entity_manager: IEntityManager
     particle_manager: IParticleManager
+    sandbox: ISandboxSimulation
     ui: IUIManager
     active_entities: list[IEntity]
     active_structures: list[IStructure]

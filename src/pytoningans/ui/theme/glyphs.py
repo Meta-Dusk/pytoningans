@@ -15,6 +15,9 @@ class UiIcon(StrEnum):
 
     FOLDER = "folder"
     PACK = "pack"
+    PACK_UI = "pack_ui"
+    PACK_LIBRARY = "pack_library"
+    PACK_EXTENSION = "pack_extension"
     WARNING = "warning"
     CHECK = "check"
     CROSS = "cross"
@@ -115,6 +118,52 @@ def _draw_pack(p: QPainter, c: QColor) -> None:
     p.drawLine(QPointF(2.2, 10.8), QPointF(8.0, 13.8))
     p.drawLine(QPointF(13.8, 10.8), QPointF(8.0, 13.8))
     p.drawLine(QPointF(8.0, 8.2), QPointF(8.0, 13.8))
+
+
+def _draw_pack_ui(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    p.drawRoundedRect(QRectF(2.0, 2.6, 12.0, 10.8), 1.6, 1.6)
+    p.drawLine(QPointF(2.0, 5.6), QPointF(14.0, 5.6))
+    p.drawLine(QPointF(6.2, 5.6), QPointF(6.2, 13.4))
+    p.setPen(Qt.PenStyle.NoPen)
+    p.setBrush(c)
+    p.drawEllipse(QPointF(4.0, 4.1), 0.7, 0.7)
+    p.drawEllipse(QPointF(6.0, 4.1), 0.7, 0.7)
+
+
+def _draw_pack_library(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.45))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    left_br = QPainterPath()
+    left_br.moveTo(5.2, 4.6)
+    left_br.lineTo(2.1, 8.0)
+    left_br.lineTo(5.2, 11.4)
+    p.drawPath(left_br)
+
+    right_br = QPainterPath()
+    right_br.moveTo(10.8, 4.6)
+    right_br.lineTo(13.9, 8.0)
+    right_br.lineTo(10.8, 11.4)
+    p.drawPath(right_br)
+
+    p.drawLine(QPointF(9.1, 3.6), QPointF(6.9, 12.4))
+
+
+def _draw_pack_extension(p: QPainter, c: QColor) -> None:
+    p.setPen(_make_pen(c, 1.35))
+    p.setBrush(Qt.BrushStyle.NoBrush)
+    body = QPainterPath()
+    body.moveTo(3.0, 5.2)
+    body.lineTo(6.3, 5.2)
+    body.arcTo(QRectF(6.3, 2.2, 3.4, 3.4), 180.0, -180.0)
+    body.lineTo(10.8, 5.2)
+    body.lineTo(10.8, 6.4)
+    body.arcTo(QRectF(10.8, 6.4, 3.2, 3.2), 90.0, -180.0)
+    body.lineTo(10.8, 13.0)
+    body.lineTo(3.0, 13.0)
+    body.closeSubpath()
+    p.drawPath(body)
 
 
 def _draw_warning(p: QPainter, c: QColor) -> None:
@@ -619,6 +668,9 @@ def _draw_loop(p: QPainter, c: QColor) -> None:
 _GLYPH_DRAWERS: dict[str, _GlyphDrawer] = {
     UiIcon.FOLDER: _draw_folder,
     UiIcon.PACK: _draw_pack,
+    UiIcon.PACK_UI: _draw_pack_ui,
+    UiIcon.PACK_LIBRARY: _draw_pack_library,
+    UiIcon.PACK_EXTENSION: _draw_pack_extension,
     UiIcon.WARNING: _draw_warning,
     UiIcon.CHECK: _draw_check,
     UiIcon.CROSS: _draw_cross,

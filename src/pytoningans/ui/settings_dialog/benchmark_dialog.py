@@ -23,6 +23,7 @@ from shiboken6 import isValid
 
 from ...core.benchmark import (
     DEFAULT_ACCEL_ENTITY_COUNT,
+    DEFAULT_ACCEL_SANDBOX_COUNT,
     DEFAULT_ACCEL_PARTICLE_COUNT,
     DEFAULT_BENCHMARK_COUNTS,
     DEFAULT_TICKS_PER_STAGE,
@@ -33,6 +34,7 @@ from ...core.benchmark import (
     recommend_from_stages,
     run_benchmark_stage,
     run_entity_accel_comparison,
+    run_sandbox_accel_comparison,
     run_particle_accel_comparison,
 )
 from ...core.settings import SettingsManager
@@ -70,7 +72,7 @@ class SystemBenchmarkDialog(QDialog):
         self._comparisons: list[AccelComparisonResult] = []
         self._started_at: float = 0.0
         self._report: Optional[BenchmarkReport] = None
-        self._total_steps: int = len(DEFAULT_BENCHMARK_COUNTS) + 2
+        self._total_steps: int = len(DEFAULT_BENCHMARK_COUNTS) + 3
         self._setup_ui()
 
     def _setup_ui(self) -> None:
@@ -96,7 +98,8 @@ class SystemBenchmarkDialog(QDialog):
             f"Stress-tests {DEFAULT_BENCHMARK_COUNTS[0]}-{DEFAULT_BENCHMARK_COUNTS[-1]} "
             f"synthetic entities off-screen and compares standard vs accelerated "
             f"pipelines ({DEFAULT_ACCEL_ENTITY_COUNT} entities, "
-            f"{DEFAULT_ACCEL_PARTICLE_COUNT} particles). "
+            f"{DEFAULT_ACCEL_PARTICLE_COUNT} particles, "
+            f"{DEFAULT_ACCEL_SANDBOX_COUNT} sandbox particles). "
             f"Active desktop entities are not affected. "
             f"(Detected CPU threads: {os.cpu_count() or 1})"
         )
@@ -146,8 +149,8 @@ class SystemBenchmarkDialog(QDialog):
             a_vheader.setVisible(False)
         self.accel_table.setEditTriggers(QTableWidget.EditTrigger.NoEditTriggers)
         self.accel_table.setSelectionMode(QTableWidget.SelectionMode.NoSelection)
-        self.accel_table.setMinimumHeight(96)
-        self.accel_table.setMaximumHeight(130)
+        self.accel_table.setMinimumHeight(118)
+        self.accel_table.setMaximumHeight(160)
         layout.addWidget(self.accel_table, stretch=1)
 
         pal = get_active_palette()
@@ -298,6 +301,15 @@ class SystemBenchmarkDialog(QDialog):
                 f"({self._stage_idx + 1}/{self._total_steps})..."
             )
             comp = run_particle_accel_comparison(DEFAULT_ACCEL_PARTICLE_COUNT)
+            self._comparisons.append(comp)
+            self._append_comparison_row(comp)
+        elif self._stage_idx == entity_stage_count + 2:
+            self.status_lbl.setText(
+                f"Comparing {DEFAULT_ACCEL_SANDBOX_COUNT} sandbox particles: "
+                "CPU vs GL 4.3 Compute "
+                f"({self._stage_idx + 1}/{self._total_steps})..."
+            )
+            comp = run_sandbox_accel_comparison(DEFAULT_ACCEL_SANDBOX_COUNT)
             self._comparisons.append(comp)
             self._append_comparison_row(comp)
         else:

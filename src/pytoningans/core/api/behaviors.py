@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
+    from .sandbox import SandboxContactDTO
     from .protocol import IBaseEntity, IItem, IEntity, IStructure
     from .types import InteractionType, Pos2D, SeekTarget
 
@@ -43,6 +44,13 @@ class BaseEntityBehavior:
         extra hitboxes) overlaps another entity, item, or structure's hitboxes.
         Return True to mark the collision as handled (suppressing default item
         collision handling).
+        """
+        return False
+
+    def on_sandbox_contact(self, entity: IEntity, contact: SandboxContactDTO) -> bool:
+        """
+        Called when the entity overlaps simulated sandbox materials.
+        Return True to suppress built-in reactions (e.g. Lava/Acid damage, Slime bounce).
         """
         return False
 
@@ -188,6 +196,15 @@ class BaseStructureBehavior:
         """
         return False
 
+    def on_sandbox_contact(
+        self, structure: IStructure, contact: SandboxContactDTO
+    ) -> bool:
+        """
+        Called when the structure overlaps simulated sandbox materials.
+        Return True to mark the sandbox contact as handled.
+        """
+        return False
+
     def on_hover_enter(self, structure: IStructure) -> None:
         """Called when the mouse cursor enters the structure's bounding area."""
         pass
@@ -274,6 +291,13 @@ class BaseItemBehavior:
         extra hitboxes) overlaps another entity, item, or structure's hitboxes
         while the item is interactable.
         Return True to override default collision handling (e.g. consumable pickup/use).
+        """
+        return False
+
+    def on_sandbox_contact(self, item: IItem, contact: SandboxContactDTO) -> bool:
+        """
+        Called when the item overlaps simulated sandbox materials.
+        Return True to suppress built-in sandbox reactions.
         """
         return False
 

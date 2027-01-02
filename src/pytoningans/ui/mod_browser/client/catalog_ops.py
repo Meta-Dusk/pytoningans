@@ -204,6 +204,8 @@ def _matches_category(item: CommunityModItem, category: str) -> bool:
         return item.is_local_only
     if category == "pack":
         return item.is_pack
+    if category in ("ui_pack", "library", "extension"):
+        return item.is_pack and item.entity_type == category
     if category in (EntityType.ENTITY, EntityType.ITEM, EntityType.STRUCTURE):
         return item.entity_type == category
     return True

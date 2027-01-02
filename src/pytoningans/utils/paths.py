@@ -115,6 +115,30 @@ def get_mod_meta_cache_path() -> Path:
     return cache_dir / "mod_meta_cache.json"
 
 
+def get_theme_qss_cache_path() -> Path:
+    """Safely resolves Documents/PyToNingans/cache/theme_qss_cache.json."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
+    )
+    cache_dir: Path = docs_path / APP_CONFIG.name / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / "theme_qss_cache.json"
+
+
+def get_startup_catalog_cache_path() -> Path:
+    """Safely resolves Documents/PyToNingans/cache/startup_catalog_cache.json."""
+    docs_path = Path(
+        QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.DocumentsLocation
+        )
+    )
+    cache_dir: Path = docs_path / APP_CONFIG.name / "cache"
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    return cache_dir / "startup_catalog_cache.json"
+
+
 def get_screenshots_directory() -> Path:
     """Safely resolves and creates Documents/PyToNingans/screenshots."""
     docs_path = Path(
@@ -141,7 +165,7 @@ def get_offline_docs_directory(*, create: bool = False) -> Path:
         offline_docs_dir.mkdir(parents=True, exist_ok=True)
     return offline_docs_dir
 
-_DEFAULT_APP_VERSION: str = "0.17.0"
+_DEFAULT_APP_VERSION: str = "0.18.0"
 _CACHED_APP_VERSION: Optional[str] = None
 
 def get_app_version() -> str:

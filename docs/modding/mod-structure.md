@@ -57,7 +57,7 @@ Below is a simplified example matching the current schema (`v14`):
   "dependencies": ["basketball_stuff>=1.0.0"],
   "optional_dependencies": ["festivities~=1.0"],
   "version": 14,
-  "app_version": "0.17.0",
+  "app_version": "0.18.0",
   "columns": 4,
   "rows": 4,
   "scale": 1.0,
@@ -117,7 +117,7 @@ Below is a simplified example matching the current schema (`v14`):
 ## Config & App Versioning
 
 PyToNingans tracks compatibility with both the numeric config schema (`version`, defined by
-`CURRENT_CONFIG_VERSION = 14`) and the target app version (`app_version`, e.g. `"0.17.0"`).
+`CURRENT_CONFIG_VERSION = 14`) and the target app version (`app_version`, e.g. `"0.18.0"`).
 
 * If a mod or modpack targets an older schema or lacks `app_version`, the app flags it with an
   outdated/legacy warning badge.

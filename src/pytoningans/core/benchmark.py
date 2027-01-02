@@ -10,7 +10,8 @@ from PySide6.QtCore import QRectF, Qt
 from PySide6.QtGui import QColor, QImage, QPainter, QPixmap
 from PySide6.QtWidgets import QGraphicsPixmapItem, QGraphicsScene, QStyleOptionGraphicsItem
 
-from .api import DotShape, Pos2D
+from .api import DotShape, SANDBOX_PRESETS, SandboxPresetId, Pos2D
+from .sandbox import SandboxSolver
 from .hardware_accel import BatchedFieldItem, BatchedParticleField, SpatialHashGrid
 from .particle.particle_manager import ParticleManager
 
@@ -18,6 +19,7 @@ DEFAULT_BENCHMARK_COUNTS: tuple[int, ...] = (5, 20, 50, 200, 500, 1000)
 DEFAULT_TICKS_PER_STAGE: int = 24
 DEFAULT_ACCEL_ENTITY_COUNT: int = 500
 DEFAULT_ACCEL_PARTICLE_COUNT: int = 1000
+DEFAULT_ACCEL_SANDBOX_COUNT: int = 700
 
 type BenchmarkProgressCallback = Callable[[int, int, str], None]
 
@@ -319,6 +321,63 @@ def run_particle_accel_comparison(
     )
 
 
+def run_sandbox_accel_comparison(
+    particle_count: int = DEFAULT_ACCEL_SANDBOX_COUNT,
+    *,
+    ticks: int = 16,
+) -> AccelComparisonResult:
+    """Compares CPU `SandboxSolver` vs OpenGL 4.3 Compute GPU path (with fallback)."""
+    count: int = max(20, int(particle_count))
+    tick_total: int = max(1, int(ticks))
+    material = SANDBOX_PRESETS[SandboxPresetId.WATER]
+    taskbars = [(0.0, 1040.0, 1920.0, 1080.0)]
+
+    def _populate(solver: SandboxSolver) -> None:
+        for i in range(count):
+            solver.spawn_particle(
+                300.0 + (i % 50) * 14.0,
+                200.0 + (i // 50) * 14.0,
+            )
+
+    std_solver = SandboxSolver(material=material, max_particles=count)
+    _populate(std_solver)
+    std_solver.step(0.016, 1920.0, 1080.0, taskbar_rects=taskbars, use_gpu=False)
+    std_samples: list[float] = []
+    for _ in range(tick_total):
+        t0: float = time.perf_counter()
+        std_solver.step(0.016, 1920.0, 1080.0, taskbar_rects=taskbars, use_gpu=False)
+        std_samples.append((time.perf_counter() - t0) * 1000.0)
+
+    acc_solver = SandboxSolver(material=material, max_particles=count)
+    _populate(acc_solver)
+    acc_solver.step(0.016, 1920.0, 1080.0, taskbar_rects=taskbars, use_gpu=True)
+    acc_samples: list[float] = []
+    for _ in range(tick_total):
+        t0 = time.perf_counter()
+        acc_solver.step(0.016, 1920.0, 1080.0, taskbar_rects=taskbars, use_gpu=True)
+        acc_samples.append((time.perf_counter() - t0) * 1000.0)
+
+    std_avg: float = round(sum(std_samples) / max(1, len(std_samples)), 3)
+    acc_avg: float = round(sum(acc_samples) / max(1, len(acc_samples)), 3)
+    std_fps: float = round(min(60.0, 1000.0 / max(std_avg, 0.001)), 1)
+    acc_fps: float = round(min(60.0, 1000.0 / max(acc_avg, 0.001)), 1)
+    speedup: float = round(std_avg / max(acc_avg, 0.001), 2)
+    label: str = (
+        f"{count} Sandbox (GL 4.3 Compute)"
+        if acc_solver.last_backend.startswith("GPU")
+        else f"{count} Sandbox (CPU Fallback)"
+    )
+    return AccelComparisonResult(
+        label=label,
+        object_count=count,
+        standard_avg_ms=std_avg,
+        accelerated_avg_ms=acc_avg,
+        standard_fps=std_fps,
+        accelerated_fps=acc_fps,
+        speedup_factor=speedup,
+    )
+
+
 def recommend_from_stages(
     stages: Sequence[BenchmarkStageResult],
 ) -> BenchmarkRecommendation:
@@ -406,7 +465,7 @@ def run_system_benchmark(
     started: float = time.perf_counter()
     results: list[BenchmarkStageResult] = []
     comparisons: list[AccelComparisonResult] = []
-    total_steps: int = len(counts) + (2 if include_accel_comparisons else 0)
+    total_steps: int = len(counts) + (3 if include_accel_comparisons else 0)
     step: int = 0
     for count in counts:
         step += 1
@@ -432,6 +491,10 @@ def run_system_benchmark(
         if on_progress is not None:
             on_progress(step, total_steps, "Comparing batched particle acceleration...")
         comparisons.append(run_particle_accel_comparison())
+        step += 1
+        if on_progress is not None:
+            on_progress(step, total_steps, "Comparing sandbox GPU compute acceleration...")
+        comparisons.append(run_sandbox_accel_comparison())
 
     rec: BenchmarkRecommendation = recommend_from_stages(results)
     elapsed_s: float = round(time.perf_counter() - started, 3)

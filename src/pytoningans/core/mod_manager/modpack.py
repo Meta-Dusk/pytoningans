@@ -13,7 +13,11 @@ from pathlib import Path
 from types import ModuleType
 from typing import TYPE_CHECKING, Any, Optional, cast
 
-from ..api.modpack import ModPackConfig
+from ..api.modpack import (
+    ModPackConfig,
+    ModPackType,
+    normalize_pack_type,
+)
 from .behavior_loader import register_api_aliases
 from .dependencies import normalize_dependency_list
 from .script_imports import (
@@ -48,6 +52,10 @@ class ModPack:
     @property
     def id(self) -> str:
         return self.manifest.id
+
+    @property
+    def pack_type(self) -> ModPackType:
+        return self.manifest.pack_type
 
     @property
     def name(self) -> str:
@@ -94,6 +102,37 @@ class ModPack:
             self.controller.on_entity_spawned(cast("IBaseEntity", entity))
         except Exception as e:
             print(f"Error in {self.id} on_entity_spawned: {e}")
+
+    def on_pack_unloaded(self) -> None:
+        """Notifies the pack controller before unloading and stops pack-owned audio."""
+        if self.controller is None:
+            return
+        try:
+            self.controller.on_pack_unloaded()
+        except Exception as e:
+            print(f"Error in {self.id} on_pack_unloaded: {e}")
+        try:
+            self.controller.stop_sounds()
+        except Exception:
+            pass
+
+    def get_menu_actions(self) -> list[PackMenuAction]:
+        """Collects quick-launch actions for Control Panel -> Menu -> Mod Tools."""
+        if self.controller is None:
+            return []
+        if (
+            self.controller.entity_manager is None and
+            ModPackRegistry._entity_manager is not None
+        ):
+            self.controller.entity_manager = cast(
+                "IEntityManager", ModPackRegistry._entity_manager
+            )
+        try:
+            result = self.controller.get_menu_actions()
+            return list(result) if result else []
+        except Exception as e:
+            print(f"Error in {self.id} get_menu_actions: {e}")
+            return []
 
     def get_context_menu_actions(self, entity: BaseEntity) -> list[PackMenuAction]:
         """
@@ -154,6 +193,7 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
 
         pack_id: str = data.get("id", pack_dir.name).strip() or pack_dir.name
         pack_name: str = data.get("name", pack_id).strip() or pack_id
+        pack_type: ModPackType = normalize_pack_type(data.get("pack_type"))
         version: str = str(data.get("version", "1.0.0"))
         app_version: str = str(data.get("app_version") or "").strip()
         author: str = data.get("author", "")
@@ -175,6 +215,7 @@ def load_pack_manifest(pack_dir: Path) -> Optional[ModPackConfig]:
         return ModPackConfig(
             id=pack_id,
             name=pack_name,
+            pack_type=pack_type,
             version=version,
             app_version=app_version,
             author=author,
@@ -252,9 +293,89 @@ class PackScriptResult:
     script_path: Optional[Path] = None
 
 
-def build_pack_script_boilerplate(pack_name: str) -> str:
+def build_pack_script_boilerplate(
+    pack_name: str,
+    *,
+    pack_type: ModPackType | str = ModPackType.CONTENT,
+) -> str:
     """Returns typed starter boilerplate for a modpack controller (`pack.py`)."""
     safe_name: str = (pack_name or "Modpack").replace('"""', "'''")
+    kind: ModPackType = normalize_pack_type(pack_type)
+
+    if kind == ModPackType.UI:
+        return (
+            f'"""UI / Tool pack controller for \'{safe_name}\'."""\n'
+            "from typing import TYPE_CHECKING\n"
+            "from api import BaseModPack, PackMenuAction\n\n"
+            "if TYPE_CHECKING:\n"
+            "    from api import IUIContainer\n\n\n"
+            "class PackController(BaseModPack):\n"
+            "    def on_pack_loaded(self) -> None:\n"
+            "        self.shared_state['status'] = 'Active'\n\n"
+            "    def on_pack_unloaded(self) -> None:\n"
+            "        pass\n\n"
+            "    def get_menu_actions(self) -> list[PackMenuAction]:\n"
+            "        # Shown under Control Panel -> Menu -> Mod Tools\n"
+            "        return [\n"
+            "            PackMenuAction(\n"
+            f"                label='Open {safe_name}',\n"
+            "                callback=self._open_tool_window,\n"
+            "                tooltip='Open this UI / Tool pack window',\n"
+            "            )\n"
+            "        ]\n\n"
+            "    def _open_tool_window(self) -> None:\n"
+            "        if self.entity_manager is None:\n"
+            "            return\n"
+            f"        win = self.entity_manager.ui.create_window('{safe_name}')\n"
+            f"        win.add_label('Hello from {safe_name}!')\n"
+            "        win.show()\n\n"
+            "    def build_settings_ui(self, ui: IUIContainer) -> None:\n"
+            f"        ui.add_label('{safe_name} settings')\n"
+        )
+
+    if kind == ModPackType.LIBRARY:
+        return (
+            f'"""Shared library pack controller for \'{safe_name}\'."""\n'
+            "from typing import Any\n"
+            "from api import BaseModPack\n\n\n"
+            "class LibraryAPI:\n"
+            f'    """Public helper API exposed by \'{safe_name}\'."""\n\n'
+            "    def ping(self) -> str:\n"
+            f"        return '{safe_name} is ready'\n\n\n"
+            "class PackController(BaseModPack):\n"
+            "    def on_pack_loaded(self) -> None:\n"
+            "        self.api = LibraryAPI()\n\n"
+            "    def on_pack_unloaded(self) -> None:\n"
+            "        pass\n\n"
+            "    def get_public_api(self) -> Any:\n"
+            "        # Accessible from other mods via entity_manager.get_mod_api(pack_id)\n"
+            "        return self.api\n"
+        )
+
+    if kind == ModPackType.EXTENSION:
+        return (
+            f'"""Engine / world extension controller for \'{safe_name}\'."""\n'
+            "from typing import TYPE_CHECKING\n"
+            "from api import BaseModPack, PackMenuAction\n\n"
+            "if TYPE_CHECKING:\n"
+            "    from api import BaseBehavior, IBaseEntity, IUIContainer\n\n\n"
+            "class PackController(BaseModPack):\n"
+            "    def on_pack_loaded(self) -> None:\n"
+            "        self.shared_state['status'] = 'Active'\n\n"
+            "    def on_pack_unloaded(self) -> None:\n"
+            "        pass\n\n"
+            "    def on_update(self, dt: int) -> None:\n"
+            "        # Called on every global engine tick with elapsed milliseconds `dt`\n"
+            "        pass\n\n"
+            "    def get_entity_integrations(self, entity: IBaseEntity) -> list[BaseBehavior]:\n"
+            "        # Attach additional behaviors to spawning entities, items, or structures\n"
+            "        return []\n\n"
+            "    def get_menu_actions(self) -> list[PackMenuAction]:\n"
+            "        return []\n\n"
+            "    def build_settings_ui(self, ui: IUIContainer) -> None:\n"
+            f"        ui.add_label('{safe_name} extension controls')\n"
+        )
+
     return (
         f'"""Shared runtime controller for modpack \'{safe_name}\'."""\n'
         "from typing import TYPE_CHECKING\n"
@@ -265,6 +386,9 @@ def build_pack_script_boilerplate(pack_name: str) -> str:
         "    def on_pack_loaded(self) -> None:\n"
         "        # Initialize shared variables across all pack entities\n"
         "        self.shared_state['status'] = 'Active'\n\n"
+        "    def on_pack_unloaded(self) -> None:\n"
+        "        # Clean up timers, windows, or resources before unload\n"
+        "        pass\n\n"
         "    def on_update(self, dt: int) -> None:\n"
         "        # Called on every global engine tick with elapsed milliseconds `dt`\n"
         "        pass\n\n"
@@ -273,6 +397,9 @@ def build_pack_script_boilerplate(pack_name: str) -> str:
         "        pass\n\n"
         "    def get_context_menu_actions(self, entity: IBaseEntity) -> list[PackMenuAction]:\n"
         "        # Return custom desktop context menu actions for pack entities\n"
+        "        return []\n\n"
+        "    def get_menu_actions(self) -> list[PackMenuAction]:\n"
+        "        # Optional quick-launch actions under Control Panel -> Menu -> Mod Tools\n"
         "        return []\n\n"
         "    def build_settings_ui(self, ui: IUIContainer) -> None:\n"
         "        # Populate this pack's section inside Mod Settings if needed\n"
@@ -318,15 +445,23 @@ def create_pack_script(
 
     resolved_name: str = pack_name or ""
     manifest_path: Path = pack_dir / "pack.json"
-    if not resolved_name and manifest_path.is_file():
-        manifest: Optional[ModPackConfig] = load_pack_manifest(pack_dir)
-        resolved_name = manifest.name if manifest is not None else pack_dir.name
+    manifest: Optional[ModPackConfig] = (
+        load_pack_manifest(pack_dir) if manifest_path.is_file() else None
+    )
+    resolved_pack_type: ModPackType = (
+        manifest.pack_type if manifest is not None else ModPackType.CONTENT
+    )
+    if not resolved_name and manifest is not None:
+        resolved_name = manifest.name
     if not resolved_name:
         resolved_name = pack_dir.name
 
     try:
         script_path.write_text(
-            build_pack_script_boilerplate(resolved_name), encoding="utf-8"
+            build_pack_script_boilerplate(
+                resolved_name, pack_type=resolved_pack_type
+            ),
+            encoding="utf-8",
         )
         if manifest_path.is_file():
             data: dict[str, Any] = json.loads(manifest_path.read_text(encoding="utf-8"))
@@ -584,6 +719,7 @@ class ModPackRegistry:
         pack: Optional[ModPack] = cls._active_packs.pop(pack_id, None)
         if pack is None:
             return
+        pack.on_pack_unloaded()
         for mod_name in pack._registered_module_names:
             sys.modules.pop(mod_name, None)
         pack._local_modules.clear()
@@ -591,9 +727,11 @@ class ModPackRegistry:
     @classmethod
     def clear(cls) -> None:
         """Clears all cached active modpack runtime instances."""
-        for pack in cls._active_packs.values():
+        packs: list[ModPack] = list(cls._active_packs.values())
+        cls._active_packs.clear()
+        for pack in packs:
+            pack.on_pack_unloaded()
             for mod_name in pack._registered_module_names:
                 sys.modules.pop(mod_name, None)
             pack._local_modules.clear()
-        cls._active_packs.clear()
 

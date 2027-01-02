@@ -123,6 +123,12 @@ def _gather_cache_groups(
     meta_disk_cache: Path = root / "cache" / "mod_meta_cache.json"
     if meta_disk_cache.is_file():
         metadata_files.append(meta_disk_cache)
+    theme_qss_cache: Path = root / "cache" / "theme_qss_cache.json"
+    if theme_qss_cache.is_file():
+        metadata_files.append(theme_qss_cache)
+    startup_catalog_cache: Path = root / "cache" / "startup_catalog_cache.json"
+    if startup_catalog_cache.is_file():
+        metadata_files.append(startup_catalog_cache)
 
     return media_files, updates_files, metadata_files
 
@@ -206,6 +212,20 @@ def clear_app_caches(
             )
 
             clear_mod_preview_cache()
+        except Exception:
+            pass
+        try:
+            from pytoningans.ui.theme.loader import clear_theme_qss_cache
+
+            clear_theme_qss_cache()
+        except Exception:
+            pass
+        try:
+            from pytoningans.core.mod_manager.dependencies import (
+                clear_startup_catalog_cache,
+            )
+
+            clear_startup_catalog_cache()
         except Exception:
             pass
 

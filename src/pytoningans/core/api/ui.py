@@ -28,6 +28,16 @@ class HUDAnchor(StrEnum):
     BOTTOM_CENTER = "bottom_center"
 
 
+@unique
+class SwatchStyle(StrEnum):
+    """Procedural icon style rendered on `IUISwatchButton` tiles."""
+    LIQUID = "liquid"
+    POWDER = "powder"
+    SOLID = "solid"
+    GAS = "gas"
+    DOT = "dot"
+
+
 @runtime_checkable
 class IUIWidget(Protocol):
     """Base handle returned by every Custom UI builder method."""
@@ -63,6 +73,36 @@ class IUIButton(IUIWidget, Protocol):
         ...
 
     def set_text(self, text: str) -> None:
+        ...
+
+    def is_selected(self) -> bool:
+        ...
+
+    def set_selected(self, selected: bool) -> None:
+        ...
+
+
+@runtime_checkable
+class IUISwatchButton(IUIWidget, Protocol):
+    def get_text(self) -> str:
+        ...
+
+    def set_text(self, text: str) -> None:
+        ...
+
+    def is_selected(self) -> bool:
+        ...
+
+    def set_selected(self, selected: bool) -> None:
+        ...
+
+    def set_colors(
+        self,
+        color: str,
+        *,
+        highlight_color: Optional[str] = None,
+        core_color: Optional[str] = None,
+    ) -> None:
         ...
 
 
@@ -148,7 +188,23 @@ class IUIContainer(Protocol):
         *,
         variant: str = "default",
         tooltip: str = "",
+        selected: bool = False,
     ) -> IUIButton:
+        ...
+
+    def add_swatch_button(
+        self,
+        text: str,
+        color: str,
+        on_click: OptionalVoidCallback = None,
+        *,
+        highlight_color: Optional[str] = None,
+        core_color: Optional[str] = None,
+        style: SwatchStyle | str = SwatchStyle.LIQUID,
+        subtitle: str = "",
+        selected: bool = False,
+        tooltip: str = "",
+    ) -> IUISwatchButton:
         ...
 
     def add_checkbox(
@@ -218,7 +274,33 @@ class IUIContainer(Protocol):
     def add_column(self, *, spacing: int = 6) -> IUIContainer:
         ...
 
+    def add_grid(self, *, columns: int = 3, spacing: int = 6) -> IUIContainer:
+        ...
+
+    def add_collapsible_section(
+        self,
+        title: str,
+        *,
+        collapsed: bool = False,
+        spacing: int = 6,
+    ) -> IUICollapsibleSection:
+        ...
+
     def clear(self) -> None:
+        ...
+
+
+@runtime_checkable
+class IUICollapsibleSection(IUIContainer, Protocol):
+    """Expandable/collapsible section delegating builder calls to its body."""
+
+    def is_collapsed(self) -> bool:
+        ...
+
+    def set_collapsed(self, collapsed: bool) -> None:
+        ...
+
+    def set_title(self, title: str) -> None:
         ...
 
 

@@ -7,7 +7,7 @@ from PySide6.QtWidgets import QInputDialog, QMessageBox
 
 from ....core.discord_rpc import DiscordRPCManager
 from ....core.mod_manager import ModCollection, ModCollectionManager
-from ....core.settings import SettingsManager
+from ...mod_browser.auth import AuthManager
 from ...mod_collections import ModCollectionsDialog
 from .common import refresh_hub_after_change
 
@@ -99,7 +99,7 @@ def add_selected_to_collection(hub: ModManagerHub) -> None:
         new_col = ModCollection(
             id=col_mgr.make_unique_id(cleaned),
             name=cleaned,
-            author=SettingsManager.get().settings.creator_name,
+            author=AuthManager.get().get_creator_name(),
             packs=[item_id] if is_pack else [],
             mods=[] if is_pack else [item_id],
         )

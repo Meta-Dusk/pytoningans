@@ -196,8 +196,9 @@ class GraphicsTab(BaseSettingsTab):
 
         hw_note = QLabel(
             "Everyday desktop entities run lightest on CPU. Smart Auto keeps normal "
-            "loads on CPU and switches to the batched high-density pipeline only when active entities/particles reach the threshold "
-            "(e.g. fluid or particle modpacks)."
+            "loads on CPU and switches to the batched high-density pipeline and "
+            "OpenGL 4.3 GPU compute (for fluid simulations) only when active "
+            "entities/particles reach the threshold."
         )
         hw_note.setObjectName("HelperText")
         hw_note.setWordWrap(True)

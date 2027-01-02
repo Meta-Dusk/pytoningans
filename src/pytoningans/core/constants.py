@@ -8,6 +8,7 @@ class RenderLayer:
     ENTITY_BASE: float = 0.0
     ENTITY_STEP: float = 0.1
     ENTITY_MAX: float = 9_000.0
+    SANDBOX_LAYER: float = 9_500.0
     PARTICLE_BEHIND_UI: float = 10_000.0
     UI_SPEECH_BUBBLE: float = 20_000.0
     UI_HEALTH_BAR: float = 20_100.0

@@ -3,13 +3,14 @@ Tools menu, summary strip controls, theme toggle, and update check mixin for `Ma
 """
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Optional, cast
+from typing import TYPE_CHECKING, Any, Optional, cast
 
 from PySide6.QtWidgets import QMenu
 from shiboken6 import isValid
 
 from ...core.audio import AudioManager
 from ...core.logging import LogLevel, LogManager
+from ...core.mod_manager.modpack import ModPackRegistry
 from ...core.settings import SettingsManager
 from ...core.updater import UpdateCheckResult, UpdateCheckStatus
 from ...utils import track_worker
@@ -22,12 +23,12 @@ from ..theme import (
     get_themed_icon,
 )
 from ..tutorial import TutorialManager
-from ..updater import UpdateCheckWorker
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QFrame, QLabel, QPushButton, QTabWidget, QWidget
     from ...core.entity_manager import EntityManager
     from ..settings_dialog import SettingsTab
+    from ..updater import UpdateCheckWorker
     from .live_controls_panel import LiveControlsPanel
 
 
@@ -85,6 +86,8 @@ class _MainMenuControlsMixin:
         )
         mod_settings_act.triggered.connect(self.open_mod_settings)
 
+        self._populate_mod_tools_submenu(menu)
+
         settings_act = menu.addAction(
             get_themed_icon(UiIcon.SETTINGS, size=16), "Settings"
         )
@@ -134,6 +137,57 @@ class _MainMenuControlsMixin:
         )
         quit_act.triggered.connect(self.request_shutdown)
         return menu
+
+    def _populate_mod_tools_submenu(self, menu: QMenu) -> None:
+        ModPackRegistry.set_entity_manager(self.manager)
+        pack_actions: list[tuple[str, str, list[Any]]] = []
+        for pack_id, pack in ModPackRegistry.get_all_packs().items():
+            actions = pack.get_menu_actions()
+            if actions:
+                pack_actions.append((pack_id, pack.name, actions))
+        if not pack_actions:
+            return
+
+        def _invoke(pack_id: str, label: str, cb: Any) -> None:
+            try:
+                cb()
+            except Exception as exc:
+                LogManager.get().log(
+                    LogLevel.ERROR,
+                    f"[ModTools] Action '{label}' in '{pack_id}' failed: {exc}",
+                )
+
+        tools_menu = QMenu("Mod Tools", menu)
+        tools_menu.setIcon(get_themed_icon(UiIcon.COMPASS, size=16))
+        if len(pack_actions) == 1:
+            pack_id, _, actions = pack_actions[0]
+            for act in actions:
+                label_text: str = str(act.label).replace("&", "&&")
+                qact = tools_menu.addAction(label_text)
+                if act.tooltip:
+                    qact.setToolTip(act.tooltip)
+                qact.triggered.connect(
+                    lambda _checked=False, pid=pack_id, lbl=act.label, fn=act.callback: _invoke(
+                        pid, lbl, fn
+                    )
+                )
+        else:
+            for pack_id, pack_name, actions in sorted(
+                pack_actions, key=lambda item: item[1].lower()
+            ):
+                sub = QMenu(pack_name.replace("&", "&&"), tools_menu)
+                for act in actions:
+                    label_text = str(act.label).replace("&", "&&")
+                    qact = sub.addAction(label_text)
+                    if act.tooltip:
+                        qact.setToolTip(act.tooltip)
+                    qact.triggered.connect(
+                        lambda _checked=False, pid=pack_id, lbl=act.label, fn=act.callback: _invoke(
+                            pid, lbl, fn
+                        )
+                    )
+                tools_menu.addMenu(sub)
+        menu.addMenu(tools_menu)
 
     def _show_tools_menu(self) -> None:
         menu = self._build_tools_menu()
@@ -258,6 +312,8 @@ class _MainMenuControlsMixin:
         """Checks GitHub Releases on a detached worker and shows a banner if newer."""
         if self._update_check_worker is not None:
             return
+        from ..updater import UpdateCheckWorker
+
         worker = UpdateCheckWorker()
         self._update_check_worker = worker
         self_widget = cast("QWidget", self)

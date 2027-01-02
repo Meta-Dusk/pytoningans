@@ -99,7 +99,7 @@ class ModPickerPopup(QDialog):
         content_layout.setContentsMargins(14, 14, 14, 14)
         content_layout.setSpacing(14)
 
-        self.catalog_table = ModCatalogTableWidget(self)
+        self.catalog_table = ModCatalogTableWidget(self, show_empty_packs=False)
         self.catalog_table.selection_changed.connect(self._update_preview)
         self.catalog_table.mod_activated.connect(self._on_mod_activated)
         self.catalog_table.refresh_requested.connect(self._on_refresh_clicked)

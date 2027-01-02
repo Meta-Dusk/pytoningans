@@ -1,4 +1,8 @@
 """UI Theme styling system with typed tokens, JSON overrides, icon registry, and QSS builders."""
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any
+
 from .builder import build_theme
 from .glyphs import UiIcon, is_supported_glyph, render_glyph_pixmap, render_star_bar_pixmap
 from .icons import (
@@ -23,6 +27,7 @@ from .loader import (
     ResolvedTheme,
     apply_theme,
     apply_theme_with_loading,
+    clear_theme_qss_cache,
     get_active_palette,
     get_active_theme_name,
     get_themes_dir,
@@ -46,19 +51,25 @@ from .widgets import (
     PillSpec,
     PillTone,
     entity_type_pill_tone,
+    pack_type_icon,
+    pack_type_pill_tone,
 )
 
-LIGHT_THEME: str = build_theme(LIGHT_PALETTE)
-DARK_THEME: str = build_theme(DARK_PALETTE)
+if TYPE_CHECKING:
+    LIGHT_THEME: str
+    DARK_THEME: str
+
+
+def __getattr__(name: str) -> Any:
+    if name == "LIGHT_THEME":
+        return resolve_theme("light").qss
+    if name == "DARK_THEME":
+        return resolve_theme("dark").qss
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def get_theme(name: str = "dark") -> str:
     """Returns the rendered QSS stylesheet for the named theme ('dark', 'light', or custom JSON)."""
-    lower: str = name.lower()
-    if lower == "light":
-        return LIGHT_THEME
-    if lower == "dark":
-        return DARK_THEME
     return resolve_theme(name).qss
 
 
@@ -79,6 +90,7 @@ __all__ = [
     "resolve_theme",
     "apply_theme",
     "apply_theme_with_loading",
+    "clear_theme_qss_cache",
     "repolish",
     "UiIcon",
     "IconLabel",
@@ -88,6 +100,8 @@ __all__ = [
     "PillSpec",
     "PillTone",
     "entity_type_pill_tone",
+    "pack_type_icon",
+    "pack_type_pill_tone",
     "format_ui_rich_text",
     "render_rich_token_html",
     "resolve_shortcut_pills",

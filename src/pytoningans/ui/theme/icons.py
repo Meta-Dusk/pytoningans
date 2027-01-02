@@ -1,7 +1,7 @@
 """Centralized theme icon registry with optional external override directory."""
 from __future__ import annotations
 
-import platform
+import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 
@@ -16,7 +16,7 @@ if TYPE_CHECKING:
     from PySide6.QtGui import QPainter
     from PySide6.QtWidgets import QAbstractButton
 
-_IS_WINDOWS: bool = platform.system() == "Windows"
+_IS_WINDOWS: bool = sys.platform == "win32"
 
 _DEFAULT_ICON_PATHS: dict[str, str] = {
     "app": "assets/icon.ico" if _IS_WINDOWS else "assets/icon.png",

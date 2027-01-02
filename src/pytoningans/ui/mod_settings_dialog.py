@@ -16,14 +16,15 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ..core.api import BaseModPack, IUIContainer
+from ..core.api import BaseModPack, IUIContainer, ModPackType
+from ..core.api.modpack import get_pack_type_display
 from ..core.custom_ui import CustomUIContainer
 from ..core.mod_manager.discovery import get_available_packs
 from ..core.mod_manager.modpack import ModPackRegistry
 from .hints import set_window_help_topic
 from .mod_editor.components import CustomSizeGrip
 from .title_bar import CustomTitleBar
-from .theme import get_main_icon
+from .theme import PillBadge, PillTone, get_main_icon, pack_type_pill_tone
 from .tutorial import TourId, create_titlebar_tour_button
 
 if TYPE_CHECKING:
@@ -31,7 +32,7 @@ if TYPE_CHECKING:
     from ..core.api import IEntityManager
     from ..core.entity_manager import EntityManager
 
-type ModEntry = tuple[str, str, Callable[[IUIContainer], object]]
+type ModEntry = tuple[str, str, Callable[[IUIContainer], object], Optional[ModPackType]]
 
 
 class ModSettingsDialog(QWidget):
@@ -50,7 +51,7 @@ class ModSettingsDialog(QWidget):
             windowIcon=get_main_icon(),
         )
         self.entity_manager: EntityManager = entity_manager
-        self._entries: list[tuple[str, str, Callable[[IUIContainer], object]]] = []
+        self._entries: list[ModEntry] = []
         self._force_close: bool = False
         self._setup_ui()
         if not defer_initial_refresh:
@@ -104,10 +105,19 @@ class ModSettingsDialog(QWidget):
         right_vbox.setContentsMargins(10, 6, 10, 10)
         right_vbox.setAlignment(Qt.AlignmentFlag.AlignTop)
 
+        title_row = QHBoxLayout()
+        title_row.setContentsMargins(0, 0, 0, 0)
+        title_row.setSpacing(8)
         self.panel_title_lbl = QLabel("")
         self.panel_title_lbl.setObjectName("SectionHeader")
         self.panel_title_lbl.setWordWrap(True)
-        right_vbox.addWidget(self.panel_title_lbl)
+        title_row.addWidget(self.panel_title_lbl)
+
+        self.panel_type_badge = PillBadge("", PillTone.PACK, parent=right_wrapper)
+        self.panel_type_badge.hide()
+        title_row.addWidget(self.panel_type_badge)
+        title_row.addStretch()
+        right_vbox.addLayout(title_row)
 
         self.content_container = CustomUIContainer(right_wrapper, spacing=8)
         right_vbox.addWidget(self.content_container.widget)
@@ -128,13 +138,17 @@ class ModSettingsDialog(QWidget):
         entries: list[ModEntry] = []
         seen_ids: set[str] = set()
 
-        for panel in self.entity_manager.ui_manager.get_registered_panels():
-            entries.append((panel.mod_id, panel.title, panel.builder))
-            seen_ids.add(panel.mod_id)
-
         ModPackRegistry.set_entity_manager(self.entity_manager)
         if rescan or not ModPackRegistry.get_all_packs():
             get_available_packs(self.entity_manager.mod_manager.mods_dir)
+
+        for panel in self.entity_manager.ui_manager.get_registered_panels():
+            pack_obj = ModPackRegistry.get_pack(panel.mod_id)
+            p_type: Optional[ModPackType] = (
+                pack_obj.pack_type if pack_obj is not None else None
+            )
+            entries.append((panel.mod_id, panel.title, panel.builder, p_type))
+            seen_ids.add(panel.mod_id)
 
         for pack_id, pack in ModPackRegistry.get_all_packs().items():
             controller = pack.controller
@@ -145,7 +159,9 @@ class ModSettingsDialog(QWidget):
                 continue
             if pack_id in seen_ids:
                 continue
-            entries.append((pack_id, pack.name, controller.build_settings_ui))
+            entries.append(
+                (pack_id, pack.name, controller.build_settings_ui, pack.pack_type)
+            )
             seen_ids.add(pack_id)
 
         return entries
@@ -154,7 +170,7 @@ class ModSettingsDialog(QWidget):
         self._entries = self._collect_entries(rescan=rescan)
         self.panel_list.blockSignals(True)
         self.panel_list.clear()
-        for _, title, _ in self._entries:
+        for _, title, _, _ in self._entries:
             self.panel_list.addItem(title)
         self.panel_list.blockSignals(False)
 
@@ -170,6 +186,7 @@ class ModSettingsDialog(QWidget):
             self.content_container.clear()
             if not (0 <= row < len(self._entries)):
                 self.panel_title_lbl.setText("No Mod Settings Available")
+                self.panel_type_badge.hide()
                 self.content_container.add_label(
                     "No active mods or modpacks have registered custom settings "
                     "panels yet.\n\n"
@@ -179,8 +196,16 @@ class ModSettingsDialog(QWidget):
                 )
                 return
 
-            _, title, builder = self._entries[row]
+            _, title, builder, p_type = self._entries[row]
             self.panel_title_lbl.setText(title)
+            if p_type is not None:
+                self.panel_type_badge.configure(
+                    get_pack_type_display(p_type),
+                    pack_type_pill_tone(p_type),
+                )
+                self.panel_type_badge.show()
+            else:
+                self.panel_type_badge.hide()
             try:
                 builder(self.content_container)
             except Exception as e:

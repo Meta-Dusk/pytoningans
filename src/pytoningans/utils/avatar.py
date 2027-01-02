@@ -8,7 +8,6 @@ and automatic fallback initials badges when offline.
 from __future__ import annotations
 
 import hashlib
-import urllib.request
 from pathlib import Path
 from typing import TYPE_CHECKING, Callable, Optional
 
@@ -33,6 +32,8 @@ class _AvatarFetchWorker(QThread):
         self._cache_file: Path = cache_file
 
     def run(self) -> None:
+        import urllib.request
+
         try:
             req = urllib.request.Request(
                 self._url,

@@ -9,23 +9,22 @@ from shiboken6 import isValid
 from ...core.logging import LogLevel, LogManager
 from ...core.settings import SettingsManager
 from ...utils import request_application_quit
-from ..developer_console import DeveloperConsoleDialog
-from ..help_dialog import HelpDialog
 from ..hints import HintManager
 from ..loading_screen import StartupLoadingScreen, run_with_loading
-from ..mod_browser import ModBrowserDialog
-from ..mod_manager_hub import ModManagerHub
-from ..mod_settings_dialog import ModSettingsDialog
-from ..notifications import NotificationsDialog
-from ..settings_dialog import SettingsDialog, SettingsTab
-from ..tutorial import TourId, TutorialManager, TutorialWelcomeDialog
-from ..updater import AppUpdateDialog
+from ..tutorial import TourId, TutorialManager
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
     from ...core.entity_manager import EntityManager
     from ...core.updater import UpdateCheckResult
-    from ..notifications import NotificationIndicatorWidget
+    from ..developer_console import DeveloperConsoleDialog
+    from ..help_dialog import HelpDialog
+    from ..mod_browser import ModBrowserDialog
+    from ..mod_manager_hub import ModManagerHub
+    from ..mod_settings_dialog import ModSettingsDialog
+    from ..notifications import NotificationIndicatorWidget, NotificationsDialog
+    from ..settings_dialog import SettingsDialog, SettingsTab
+    from ..updater import AppUpdateDialog
     from .spawn_panel import SpawnPanel
     from .window import MainMenu
 
@@ -70,6 +69,8 @@ class _MainMenuDialogsMixin:
         def _preload_settings() -> None:
             if self.settings_dialog is not None:
                 return
+            from ..settings_dialog import SettingsDialog
+
             dlg = SettingsDialog(parent, defer_initial_load=True)
             dlg.open_console_requested.connect(self.open_console)
             dlg.check_updates_requested.connect(lambda: self.open_update_dialog())
@@ -79,6 +80,8 @@ class _MainMenuDialogsMixin:
         def _preload_mod_settings() -> None:
             if self.mod_settings_dialog is not None:
                 return
+            from ..mod_settings_dialog import ModSettingsDialog
+
             dlg = ModSettingsDialog(self.manager, parent, defer_initial_refresh=True)
             dlg.refresh_panels()
             self.mod_settings_dialog = dlg
@@ -86,6 +89,8 @@ class _MainMenuDialogsMixin:
         def _preload_hub() -> None:
             if self.hub_window is not None:
                 return
+            from ..mod_manager_hub import ModManagerHub
+
             hub = ModManagerHub(menu, defer_initial_refresh=True)
             hub.mods_updated.connect(
                 lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
@@ -100,6 +105,8 @@ class _MainMenuDialogsMixin:
         def _preload_browser() -> None:
             if self.browser_dialog is not None:
                 return
+            from ..mod_browser import ModBrowserDialog
+
             dlg = ModBrowserDialog(
                 self.manager.mod_manager, main_menu=menu, defer_initial_load=True
             )
@@ -190,6 +197,8 @@ class _MainMenuDialogsMixin:
         menu = cast("MainMenu", self)
         if self.hub_window is None:
             def _init_hub(loader: StartupLoadingScreen) -> None:
+                from ..mod_manager_hub import ModManagerHub
+
                 hub = ModManagerHub(menu, defer_initial_refresh=True)
                 hub.mods_updated.connect(
                     lambda: self.spawn_panel.refresh_spawn_list(force_refresh=False)
@@ -237,6 +246,8 @@ class _MainMenuDialogsMixin:
         parent = cast("QWidget", self)
         if self.mod_settings_dialog is None:
             def _init_mod_settings(loader: StartupLoadingScreen) -> None:
+                from ..mod_settings_dialog import ModSettingsDialog
+
                 dlg = ModSettingsDialog(self.manager, parent, defer_initial_refresh=True)
                 loader.set_progress(
                     65, "Opening Mod Settings...", "Building mod panels..."
@@ -267,6 +278,8 @@ class _MainMenuDialogsMixin:
         parent = cast("QWidget", self)
         if self.settings_dialog is None:
             def _init_settings(loader: StartupLoadingScreen) -> None:
+                from ..settings_dialog import SettingsDialog
+
                 dlg = SettingsDialog(parent, defer_initial_load=True)
                 dlg.open_console_requested.connect(self.open_console)
                 dlg.check_updates_requested.connect(lambda: self.open_update_dialog())
@@ -292,8 +305,6 @@ class _MainMenuDialogsMixin:
                 self.settings_dialog.activateWindow()
         elif not self.settings_dialog.isVisible():
             self.settings_dialog.prepare_for_show()
-            self.settings_dialog.audio_tab.refresh_audio_cache_label()
-            self.settings_dialog.developer_tab.refresh_storage_labels()
             if tab is not None:
                 self.settings_dialog.set_tab(tab)
             self.settings_dialog.show()
@@ -310,6 +321,8 @@ class _MainMenuDialogsMixin:
         menu = cast("MainMenu", self)
         if self.browser_dialog is None:
             def _init_browser(loader: StartupLoadingScreen) -> None:
+                from ..mod_browser import ModBrowserDialog
+
                 dlg = ModBrowserDialog(
                     self.manager.mod_manager, main_menu=menu, defer_initial_load=True
                 )
@@ -341,6 +354,8 @@ class _MainMenuDialogsMixin:
     def open_console(self) -> None:
         parent = cast("QWidget", self)
         if self.console_dialog is None:
+            from ..developer_console import DeveloperConsoleDialog
+
             self.console_dialog = DeveloperConsoleDialog(self.manager, parent)
             self.console_dialog.show()
         elif not self.console_dialog.isVisible():
@@ -355,6 +370,8 @@ class _MainMenuDialogsMixin:
         if callable(mark_fn):
             mark_fn()
         if self.notifications_dialog is None:
+            from ..notifications import NotificationsDialog
+
             self.notifications_dialog = NotificationsDialog(
                 parent,
                 on_mark_read=(
@@ -383,6 +400,8 @@ class _MainMenuDialogsMixin:
         parent = cast("QWidget", self)
         if self.update_dialog is None:
             def _init_updates(loader: StartupLoadingScreen) -> None:
+                from ..updater import AppUpdateDialog
+
                 dlg = AppUpdateDialog(parent)
                 dlg.version_skipped.connect(self._on_update_version_skipped)
                 loader.set_progress(75, "Opening App Updates...", "Checking status...")
@@ -408,6 +427,8 @@ class _MainMenuDialogsMixin:
         parent = cast("QWidget", self)
         if self.help_dialog is None:
             def _init_help(loader: StartupLoadingScreen) -> None:
+                from ..help_dialog import HelpDialog
+
                 dlg = HelpDialog(parent)
                 loader.set_progress(
                     70, "Opening Help and Docs...", "Loading documentation catalog..."
@@ -442,6 +463,8 @@ class _MainMenuDialogsMixin:
 
     def show_tutorial_welcome(self) -> None:
         """Shows the Welcome & Interactive Tour launcher dialog."""
+        from ..tutorial import TutorialWelcomeDialog
+
         parent = cast("QWidget", self)
         dlg = TutorialWelcomeDialog(parent)
         accepted: bool = dlg.exec() == dlg.DialogCode.Accepted
@@ -525,5 +548,7 @@ class _MainMenuDialogsMixin:
         self.console_dialog = None
 
     def _on_settings_tab_requested(self, tab: SettingsTab) -> None:
-        if SettingsManager.get().settings.enable_debug_mode or tab != SettingsTab.DeveloperAndDebugging:
+        from ..settings_dialog import SettingsTab as _SettingsTab
+
+        if SettingsManager.get().settings.enable_debug_mode or tab != _SettingsTab.DeveloperAndDebugging:
             self.open_settings(tab=tab)

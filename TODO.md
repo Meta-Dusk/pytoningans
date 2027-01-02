@@ -21,7 +21,6 @@ but around medium effort required.
 
 ## Planned Features
 
-- [P4] Add more types of mod/packs (such as mod/packs that only add UI, or a library mod, etc.); just in case a modder just wants to extend specific areas of the app, and not just the usual entities.
 - [P6] Make a GitHub banner for the repo.
 
 ### [P6] Immersive Conversations Modpack
@@ -35,11 +34,6 @@ but around medium effort required.
 - [ ] Add a "Town Hall" where it represents as the house, where the pets can go in/out of.
 - [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
 - [ ] Add an affection meter for pets.
-
-### [P4] Fluid Simulation Modpack
-
-- [ ] If optimized enough, then attempt making fluid simulations that would be able to interact with physics objects and such.
-- [ ] Make a custom menu, settings, and such for managing the particles and such!
 
 ## Important Fixes
 

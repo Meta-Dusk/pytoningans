@@ -46,16 +46,26 @@ def build_header_row(card: ModCardWidget) -> QHBoxLayout:
     header_layout.setSpacing(8)
 
     item: CommunityModItem = card.mod_item
-    type_text: str = "PACK" if item.is_pack else str(item.entity_type).upper()
-    type_badge = QLabel(f" {type_text} ")
     if item.is_pack:
-        type_badge.setObjectName("BadgePack")
-    elif item.entity_type == EntityType.STRUCTURE:
-        type_badge.setObjectName("BadgeStructure")
-    elif item.entity_type == EntityType.ITEM:
-        type_badge.setObjectName("BadgeItem")
+        pack_badge_map: dict[str, tuple[str, str]] = {
+            "ui_pack": ("UI PACK", "BadgeUiPack"),
+            "library": ("LIBRARY", "BadgeLibrary"),
+            "extension": ("EXTENSION", "BadgeExtension"),
+        }
+        type_text, badge_obj_name = pack_badge_map.get(
+            str(item.entity_type).lower(), ("PACK", "BadgePack")
+        )
+        type_badge = QLabel(f" {type_text} ")
+        type_badge.setObjectName(badge_obj_name)
     else:
-        type_badge.setObjectName("BadgeEntity")
+        type_text = str(item.entity_type).upper()
+        type_badge = QLabel(f" {type_text} ")
+        if item.entity_type == EntityType.STRUCTURE:
+            type_badge.setObjectName("BadgeStructure")
+        elif item.entity_type == EntityType.ITEM:
+            type_badge.setObjectName("BadgeItem")
+        else:
+            type_badge.setObjectName("BadgeEntity")
     header_layout.addWidget(type_badge)
 
     p: ThemePalette = get_active_palette()

@@ -9,6 +9,7 @@ from PySide6.QtGui import QPixmapCache, QGuiApplication
 from .vision_worker import VisionWorker
 from .window_tracker import WindowTracker, WindowTrackWorker
 from .settings import SettingsManager
+from .sandbox import release_shared_sandbox_gpu_backend
 from .hardware_accel import HardwareAccelStatus, evaluate_accel_status
 from .audio import AudioManager, ModSoundEvent
 from .discord_rpc import DiscordRPCManager
@@ -196,7 +197,12 @@ class EntityManager:
         if self.active_entities or self.active_structures or self.active_items:
             return True
         return any(
-            bool(w.particle_manager.active_particles or w.particle_manager.active_emitters)
+            bool(
+                w.particle_manager.active_particles or
+                w.particle_manager.active_emitters or
+                w.batched_field.count > 0 or
+                w.sandbox.has_activity
+            )
             for w in self.active_worlds
         )
 
@@ -624,7 +630,9 @@ class EntityManager:
             + len(self.active_structures)
             + len(self.active_items)
             + sum(
-                len(w.particle_manager.active_particles) + w.batched_field.count
+                len(w.particle_manager.active_particles)
+                + w.batched_field.count
+                + w.sandbox.count
                 for w in self.active_worlds
             )
         )
@@ -639,10 +647,14 @@ class EntityManager:
             self._stats_overlay.cleanup()
             self._stats_overlay.close()
             self._stats_overlay = None
+        ModPackRegistry.clear()
+        ModPackRegistry.set_entity_manager(None)
         self.ui_manager.close_all()
         for world in list(self.active_worlds):
+            world.sandbox.cleanup()
             world.close()
         self.active_worlds.clear()
+        release_shared_sandbox_gpu_backend()
         QThreadPool.globalInstance().waitForDone(2000)
         self._vision_worker = None
         self._vision_in_progress = False

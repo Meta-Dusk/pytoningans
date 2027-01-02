@@ -17,6 +17,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .glyphs import UiIcon
 from .icons import get_themed_pixmap
 from .loader import get_active_palette, repolish
 
@@ -238,7 +239,37 @@ def entity_type_pill_tone(entity_type: str) -> PillTone:
         return PillTone.ITEM
     if low == "pack":
         return PillTone.PACK
+    if low == "ui_pack":
+        return PillTone.INFO
+    if low == "library":
+        return PillTone.STRUCTURE
+    if low == "extension":
+        return PillTone.SUCCESS
     return PillTone.ENTITY
+
+
+def pack_type_pill_tone(pack_type: str) -> PillTone:
+    """Maps a `ModPackType` value string to its matching `PillTone`."""
+    low: str = str(pack_type or "").strip().lower()
+    if low == "ui":
+        return PillTone.INFO
+    if low == "library":
+        return PillTone.STRUCTURE
+    if low == "extension":
+        return PillTone.SUCCESS
+    return PillTone.PACK
+
+
+def pack_type_icon(pack_type: str) -> UiIcon:
+    """Maps a `ModPackType` or catalog pack entity_type string to its `UiIcon`."""
+    low: str = str(pack_type or "").strip().lower()
+    if low in ("ui", "ui_pack"):
+        return UiIcon.PACK_UI
+    if low == "library":
+        return UiIcon.PACK_LIBRARY
+    if low == "extension":
+        return UiIcon.PACK_EXTENSION
+    return UiIcon.PACK
 
 
 class PillBadge(QLabel):

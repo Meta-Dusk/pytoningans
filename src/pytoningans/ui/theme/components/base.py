@@ -38,6 +38,16 @@ QComboBox:disabled, QSpinBox:disabled, QDoubleSpinBox:disabled, QLineEdit:disabl
     color: {p.btn_disabled_text};
 }}
 
+QLineEdit#ReadOnlyInput {{
+    background-color: {p.btn_disabled_bg};
+    border: 1px solid {p.btn_disabled_border};
+    color: {p.helper_text};
+}}
+
+QLineEdit#ReadOnlyInput:hover, QLineEdit#ReadOnlyInput:focus {{
+    border: 1px solid {p.btn_disabled_border};
+}}
+
 QLabel#LiveFrameReadout {{
     background-color: {p.input_bg};
     border: 1px solid {p.input_border};

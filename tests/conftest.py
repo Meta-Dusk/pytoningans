@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json, math, os, struct, wave
 from pathlib import Path
-from typing import Any, Callable, Iterator
+from typing import TYPE_CHECKING, Callable
 
 import pytest
 
@@ -16,6 +16,9 @@ from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.settings import SettingsManager
 from pytoningans.ui.theme import apply_theme
 from pytoningans.utils import get_asset_path
+
+if TYPE_CHECKING:
+    from typing import Any, Iterator
 
 
 def _write_test_wav(

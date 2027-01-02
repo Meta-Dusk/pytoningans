@@ -7,9 +7,8 @@ from .types import ParticleEmitterConfig
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QGraphicsItem
     from PySide6.QtGui import QPixmap
-    from .particle import Particle
     from .particle_emitter import ParticleEmitter
-    from .particle_manager import ParticleManager
+    from .particle_manager import ParticleManager, SpawnedParticle
     from .types import OptionalOnHitEntityCallback
 
 
@@ -28,7 +27,7 @@ class ParticlePresets:
         collide_windows: bool = False,
         collide_entities: bool = False,
         on_hit_entity: OptionalOnHitEntityCallback = None,
-    ) -> list[Particle]:
+    ) -> list[SpawnedParticle]:
         """Creates a radial burst of particles that arc outward with gravity."""
         config = ParticleEmitterConfig(
             pixmap=pixmap,
@@ -81,7 +80,7 @@ class ParticlePresets:
         pixmap: QPixmap,
         pos: Pos2D,
         count: int = 12,
-    ) -> list[Particle]:
+    ) -> list[SpawnedParticle]:
         """Fast, short-lived sparks emitted when a projectile hits a window or entity."""
         config = ParticleEmitterConfig(
             pixmap=pixmap,

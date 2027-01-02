@@ -85,6 +85,14 @@ class AuthManager(QObject, AuthProfileMixin, AuthSignInMixin, AuthOAuthMixin):
         return self._store.current_session is not None
 
     @property
+    def is_signed_in_account(self) -> bool:
+        """
+        Returns True when signed into a real cloud account (not a local/offline profile).
+        """
+        session: Optional[AuthSession] = self._store.current_session
+        return session is not None and not is_local_session(session)
+
+    @property
     def is_cloud_configured(self) -> bool:
         return self._config.is_cloud_configured
     

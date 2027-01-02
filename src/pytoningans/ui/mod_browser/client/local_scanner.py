@@ -7,10 +7,13 @@ from typing import TYPE_CHECKING, Any, Optional
 
 from ....core.config_schema import CURRENT_CONFIG_VERSION
 from ....core.mod_manager import (
+    ModPackType,
     get_available_mods_with_type,
     get_available_packs,
     get_pack_compatibility,
+    get_pack_type_display,
     normalize_dependency_list,
+    pack_type_to_catalog_entity_type,
     resolve_mod_path,
 )
 from ....utils import get_app_version
@@ -137,25 +140,29 @@ class LocalModScannerMixin(ModBrowserClientBase):
                 _resolve_local_author_meta(author_val)
             )
 
+            pack_entity_type: str = pack_type_to_catalog_entity_type(pack.pack_type)
+            base_tags: list[str] = ["local", "pack"]
+            if pack.pack_type != ModPackType.CONTENT:
+                base_tags.append(str(pack.pack_type))
+            fallback_desc: str = (
+                f"Locally authored {get_pack_type_display(pack.pack_type)}."
+                if (pack.pack_type != ModPackType.CONTENT and not contained)
+                else f"Locally authored modpack with {len(contained)} content items."
+            )
+
             items.append(
                 CommunityModItem(
                     id=pack_id,
                     name=pack.name,
-                    entity_type="pack",
+                    entity_type=pack_entity_type,
                     version=pack.manifest.version or "1.0.0",
                     author=author_val,
                     author_id=author_id,
                     author_badges=author_badges,
                     github_username=author_gh,
                     author_avatar_url=author_avatar,
-                    description=(
-                        pack.manifest.description
-                        or (
-                            "Locally authored modpack with "
-                            f"{len(contained)} content items."
-                        )
-                    ),
-                    tags=["local", "pack"] + getattr(pack.manifest, "tags", []),
+                    description=(pack.manifest.description or fallback_desc),
+                    tags=base_tags + getattr(pack.manifest, "tags", []),
                     dependencies=list(getattr(pack.manifest, "dependencies", [])),
                     optional_dependencies=list(
                         getattr(pack.manifest, "optional_dependencies", [])

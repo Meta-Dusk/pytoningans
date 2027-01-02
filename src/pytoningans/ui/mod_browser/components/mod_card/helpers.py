@@ -13,6 +13,7 @@ from ....theme import (
     IconLabel,
     UiIcon,
     get_active_palette,
+    pack_type_icon,
     render_glyph_pixmap,
 )
 from ...github_hosting import default_github_icon_url
@@ -42,10 +43,17 @@ GROUP_COLORS: dict[str, str] = {
 }
 
 
+_NON_CONTENT_THUMB_COLORS: dict[str, str] = {
+    "ui_pack": "#38bdf8",
+    "library": "#a78bfa",
+    "extension": "#34d399",
+}
+
+
 def fallback_icon_for_type(entity_type: str, *, is_pack: bool = False) -> UiIcon:
     """Returns the fallback `UiIcon` glyph for a mod/pack type."""
     if is_pack:
-        return UiIcon.PACK
+        return pack_type_icon(entity_type)
     if entity_type == EntityType.STRUCTURE:
         return UiIcon.FOLDER
     if entity_type == EntityType.ITEM:
@@ -209,10 +217,16 @@ def create_thumbnail_label(
         thumb.setPixmap(local_pix)
         return thumb
 
+    entity_key: str = str(mod_item.entity_type).lower()
     fallback_icon: UiIcon = fallback_icon_for_type(
-        str(mod_item.entity_type).lower(), is_pack=mod_item.is_pack
+        entity_key, is_pack=mod_item.is_pack
     )
-    thumb.setPixmap(render_glyph_pixmap(fallback_icon, size=26, color=p.accent))
+    fallback_color: str = (
+        _NON_CONTENT_THUMB_COLORS.get(entity_key, p.accent)
+        if mod_item.is_pack
+        else p.accent
+    )
+    thumb.setPixmap(render_glyph_pixmap(fallback_icon, size=26, color=fallback_color))
 
     icon_url: str = (
         (mod_item.icon_url or "").strip()

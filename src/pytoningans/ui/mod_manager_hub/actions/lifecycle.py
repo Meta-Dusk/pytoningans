@@ -318,12 +318,27 @@ def create_mod(hub: ModManagerHub) -> None:
         AudioManager.get().play_ui_action(SystemSound.ACTION_CREATE)
         refresh_hub_after_change(hub)
         if dialog.is_pack_creation:
+            from ....core.api.modpack import ModPackType, get_pack_type_display
+
+            pack_type: ModPackType = getattr(
+                dialog, "created_pack_type", ModPackType.CONTENT
+            )
+            type_label: str = get_pack_type_display(pack_type)
+            if pack_type == ModPackType.CONTENT:
+                detail_msg: str = (
+                    "You can now add entities, items, or structures into this modpack "
+                    "by selecting 'Add Object into Existing Modpack' in the Mod Creator."
+                )
+            else:
+                detail_msg = (
+                    "Right-click this pack in the Hub (or select it and click "
+                    "'Open Pack Script') to customize its pack.py controller."
+                )
             QMessageBox.information(
                 hub,
-                "Modpack Created",
-                f"Modpack bundle '{dialog.new_mod_folder}' was successfully created.\n\n"
-                "You can now add entities, items, or structures into this modpack by selecting "
-                "'Add Object into Existing Modpack' in the Mod Creator.",
+                f"{type_label} Created",
+                f"{type_label} '{dialog.new_mod_folder}' was successfully created.\n\n"
+                f"{detail_msg}",
             )
         else:
             hub._select_folder(dialog.new_mod_folder)

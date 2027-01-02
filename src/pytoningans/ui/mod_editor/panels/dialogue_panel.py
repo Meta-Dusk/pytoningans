@@ -28,14 +28,17 @@ from ..dialogs import DialogueLineDialog, TriggerDialog
 from .base_panel import BasePanel
 
 if TYPE_CHECKING:
+    from PySide6.QtWidgets import QWidget
     from ..controller import ModEditorController
 
 
 class DialoguePanel(BasePanel):
     """Panel managing plain, death, and window-triggered dialogue entries."""
 
-    def __init__(self, controller: ModEditorController) -> None:
-        super().__init__(controller)
+    def __init__(
+        self, controller: ModEditorController, parent: Optional[QWidget] = None
+    ) -> None:
+        super().__init__(controller, parent=parent)
         self._is_updating_ui: bool = False
         self._build_ui()
         self._connect_signals()
@@ -62,7 +65,8 @@ class DialoguePanel(BasePanel):
         layout = QVBoxLayout(self)
         layout.setContentsMargins(0, 0, 0, 0)
 
-        self.section = CollapsibleSection("Dialogue and Speech")
+        self.section = CollapsibleSection("Dialogue and Speech", parent=self)
+        layout.addWidget(self.section)
         sec_layout = QVBoxLayout()
 
         # --- Plain Dialogue UI ---
@@ -195,7 +199,6 @@ class DialoguePanel(BasePanel):
         sec_layout.addLayout(trigger_btns)
 
         self.section.content_layout.addLayout(sec_layout)
-        layout.addWidget(self.section)
 
     def _connect_signals(self) -> None:
         """Binds this panel's buttons, shortcuts, and filter inputs to logic."""

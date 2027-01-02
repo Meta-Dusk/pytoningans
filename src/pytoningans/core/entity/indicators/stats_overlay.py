@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 _COMPACT_WIDTH: float = 184.0
 _COMPACT_HEIGHT: float = 66.0
 _VERBOSE_WIDTH: float = 256.0
-_VERBOSE_HEIGHT: float = 212.0
+_VERBOSE_HEIGHT: float = 230.0
 _PADDING: float = 10.0
 _CORNER_RADIUS: float = 8.0
 _UPDATE_INTERVAL_MS: int = 500   # repaint at most twice per second
@@ -60,6 +60,8 @@ class SystemStatsSnapshot:
     item_count: int = 0
     particle_count: int = 0
     batched_particle_count: int = 0
+    sandbox_count: int = 0
+    sandbox_backend: str = ""
     emitter_count: int = 0
     world_count: int = 0
     time_scale: float = 1.0
@@ -268,6 +270,8 @@ class StatsOverlayWindow(QWidget):
 
         particle_count: int = 0
         batched_count: int = 0
+        sandbox_count: int = 0
+        sandbox_using_gpu: bool = False
         emitter_count: int = 0
         worlds = em.active_worlds
         for world in worlds:
@@ -275,13 +279,31 @@ class StatsOverlayWindow(QWidget):
             particle_count += len(pm.active_particles)
             emitter_count += len(pm.active_emitters)
             batched_count += world.batched_field.count
+            sb = getattr(world, "sandbox", None)
+            if sb is not None:
+                s_count_raw = getattr(sb, "count", 0)
+                if isinstance(s_count_raw, int) and s_count_raw > 0:
+                    sandbox_count += s_count_raw
+                    backend_raw = getattr(sb, "active_backend", "")
+                    if isinstance(backend_raw, str) and "GPU" in backend_raw:
+                        sandbox_using_gpu = True
 
+        sandbox_backend: str = (
+            ("GPU" if sandbox_using_gpu else "CPU") if sandbox_count > 0 else ""
+        )
         total_load: int = (
-            len(entities) + structure_count + item_count + particle_count + batched_count
+            len(entities)
+            + structure_count
+            + item_count
+            + particle_count
+            + batched_count
+            + sandbox_count
         )
         accel = evaluate_accel_status(total_load)
         if accel.mode == HardwareAccelerationMode.OFF:
             accel_label: str = "Off"
+        elif accel.engaged and sandbox_using_gpu:
+            accel_label = "Active (GL 4.3)"
         elif accel.engaged:
             accel_label = (
                 "Active (GL)"
@@ -300,6 +322,8 @@ class StatsOverlayWindow(QWidget):
             item_count=item_count,
             particle_count=particle_count,
             batched_particle_count=batched_count,
+            sandbox_count=sandbox_count,
+            sandbox_backend=sandbox_backend,
             emitter_count=emitter_count,
             world_count=len(worlds),
             time_scale=float(em.time_scale),
@@ -393,12 +417,24 @@ class StatsOverlayWindow(QWidget):
                 f"{'Paused' if s.is_paused else f'{s.time_scale:.1f}x'} · "
                 f"{s.world_count} mon"
             )
+            sandbox_txt: str = (
+                f"{s.sandbox_count} ({s.sandbox_backend})"
+                if s.sandbox_count > 0
+                else "0"
+            )
             rows: tuple[tuple[str, str, QColor], ...] = (
                 ("Living:", living_txt, _TEXT_COLOR),
                 ("Structures:", str(s.structure_count), _TEXT_COLOR),
                 ("Items:", str(s.item_count), _TEXT_COLOR),
                 ("Particles:", str(s.particle_count), _TEXT_COLOR),
                 ("Batched Fx:", str(s.batched_particle_count), _TEXT_COLOR),
+                (
+                    "Sandbox:",
+                    sandbox_txt,
+                    _FPS_COLOR
+                    if (s.sandbox_count > 0 and s.sandbox_backend == "GPU")
+                    else _TEXT_COLOR,
+                ),
                 ("Emitters:", str(s.emitter_count), _TEXT_COLOR),
                 (
                     "Accel:",

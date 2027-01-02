@@ -36,7 +36,9 @@ from ...core.validation import (
     normalize_tags,
 )
 from ...utils import get_main_icon
+from ..mod_browser.auth import AuthManager
 from ..mod_editor.components import CustomSizeGrip
+from ..theme import UiIcon, get_active_palette, get_themed_icon
 from ..title_bar import CustomTitleBar
 
 if TYPE_CHECKING:
@@ -122,11 +124,46 @@ class CollectionEditorDialog(QDialog):
         self.author_edit = QLineEdit()
         self.author_edit.setMaxLength(MAX_CREATOR_HANDLE_LEN)
         self.author_edit.setPlaceholderText("Creator name")
-        self.author_edit.setText(
-            self._existing.author
-            if self._existing is not None
-            else SettingsManager.get().settings.creator_name
-        )
+        auth: AuthManager = AuthManager.get()
+        is_account_locked: bool = auth.is_signed_in_account
+        account_name: str = auth.get_creator_name()
+        if self._existing is not None:
+            existing_author: str = self._existing.author.strip()
+            if is_account_locked and (
+                not existing_author or
+                existing_author.lower() == account_name.lower()
+            ):
+                initial_author = account_name
+            else:
+                initial_author = self._existing.author
+        else:
+            initial_author = account_name
+        self.author_edit.setText(initial_author)
+        if is_account_locked:
+            self.author_edit.setReadOnly(True)
+            self.author_edit.setObjectName("ReadOnlyInput")
+            if (
+                self._existing is not None and
+                self._existing.author.strip() and
+                self._existing.author.strip().lower() != account_name.lower()
+            ):
+                lock_tip = (
+                    "Author handle is locked while signed in. "
+                    "Publishing will attribute to your signed-in account."
+                )
+            else:
+                lock_tip = (
+                    "Locked to your signed-in account handle. "
+                    "Change your handle in Settings -> Profile."
+                )
+            self.author_edit.setToolTip(lock_tip)
+            lock_action = self.author_edit.addAction(
+                get_themed_icon(
+                    UiIcon.SHIELD, size=14, color=get_active_palette().helper_text
+                ),
+                QLineEdit.ActionPosition.TrailingPosition,
+            )
+            lock_action.setToolTip(lock_tip)
         author_col.addWidget(author_lbl)
         author_col.addWidget(self.author_edit)
 
@@ -393,11 +430,21 @@ class CollectionEditorDialog(QDialog):
             else self.collection_manager.make_unique_id(name)
         )
         raw_tags: list[str] = normalize_tags(self.tags_edit.text())
+        auth: AuthManager = AuthManager.get()
+        account_name: str = auth.get_creator_name()
+        if auth.is_signed_in_account and (
+            self._existing is None or
+            not self._existing.author.strip() or
+            self._existing.author.strip().lower() == account_name.lower()
+        ):
+            author_val: str = account_name
+        else:
+            author_val = self.author_edit.text().strip()
         return ModCollection(
             id=col_id,
             name=name,
             description=self.desc_edit.toPlainText().strip(),
-            author=self.author_edit.text().strip(),
+            author=author_val,
             tags=raw_tags,
             packs=packs,
             mods=mods,

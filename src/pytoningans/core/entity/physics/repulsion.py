@@ -29,7 +29,12 @@ def apply_soft_repulsion(
         return
 
     frame_solids = entity.world._frame_solid_colliders
-    if frame_solids is None or frame_solids:
+    frame_sandbox = entity.world._frame_sandbox_solids
+    if (
+        frame_solids is None or frame_solids or
+        (frame_sandbox is None and entity.world.sandbox.has_solid_hitboxes) or
+        bool(frame_sandbox)
+    ):
         resolve_solid_depenetration(entity)
 
     frame_centers: Optional[dict[BaseEntity, tuple[float, float]]] = (

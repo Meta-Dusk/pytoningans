@@ -3,13 +3,13 @@ from __future__ import annotations
 import math, random
 from typing import TYPE_CHECKING, Optional
 
+from .particle import Particle
 from .types import ParticleConfig
 from ..api import Pos2D
 
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QGraphicsItem
-    from .particle import Particle
-    from .particle_manager import ParticleManager
+    from .particle_manager import ParticleManager, SpawnedParticle
     from .types import ParticleEmitterConfig
 
 
@@ -82,8 +82,8 @@ class ParticleEmitter:
                 else:
                     self.burst(spawn_count)
 
-    def burst(self, count: int) -> list[Particle]:
-        spawned_particles: list[Particle] = []
+    def burst(self, count: int) -> list[SpawnedParticle]:
+        spawned_particles: list[SpawnedParticle] = []
         cfg: ParticleEmitterConfig = self.config
 
         for _ in range(count):
@@ -118,15 +118,19 @@ class ParticleEmitter:
                 rotation_speed=random.uniform(*cfg.rotation_speed_range),
             )
 
-            particle: Particle = self.manager.spawn(
+            particle: SpawnedParticle = self.manager.spawn(
                 pixmap=cfg.pixmap,
                 pos=spawn_pos,
                 velocity=velocity,
                 config=particle_cfg,
                 parent=parent_item,
+                allow_batch=(cfg.on_particle_spawn_emitter is None),
             )
 
-            if cfg.on_particle_spawn_emitter is not None:
+            if (
+                cfg.on_particle_spawn_emitter is not None and
+                isinstance(particle, Particle)
+            ):
                 child_emitter: Optional[ParticleEmitter] = cfg.on_particle_spawn_emitter(
                     self.manager, particle
                 )
