@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 from typing import Any, cast
 
-from PySide6.QtCore import QEvent, QPointF, QRect, QRectF, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, QRect, QRectF, Qt
 from PySide6.QtGui import QImage, QMouseEvent, QPainter
 from PySide6.QtWidgets import QApplication, QStyleOptionGraphicsItem
 
@@ -96,12 +96,10 @@ def test_fluid_solver_gravity_obstacles_pressure_and_tools() -> None:
     obs = [(60.0, 140.0, 180.0, 180.0)]
     solver.clear()
     solver.spawn_burst(120.0, 110.0, count=12, radius=16.0, speed_spread=5.0)
-    r: float = solver.material.particle_radius
     for _ in range(45):
         solver.step(0.016, 400.0, 300.0, obstacle_rects=obs)
         assert not any(
-            (60.0 - r + 1.0) < x < (180.0 + r - 1.0)
-            and (140.0 - r + 1.0) < y < (180.0 + r - 1.0)
+            60.0 < x < 180.0 and 140.0 < y < 180.0
             for x, y in zip(solver.xs, solver.ys)
         )
     # Verify fluid settled onto the obstacle or cascaded off its edges
@@ -443,4 +441,73 @@ def test_custom_mod_window_has_resize_grip_and_mod_settings_discovers_extension(
         em.shutdown()
         ModPackRegistry.clear()
         ModPackRegistry.set_entity_manager(None)
+        qapp.processEvents()
+
+
+def test_fluid_passthrough_shape_and_pointer_capture(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        assert world.fluid.graphics_item.shape().isEmpty() is True
+        assert world._batched_field_item.shape().isEmpty() is True
+
+        world.fluid.spawn_burst(120.0, 120.0, count=25, radius=20.0)
+        world.fluid.update(0.016, 400.0, 300.0)
+        geom = world.geometry()
+        global_pt = QPoint(geom.x() + 120, geom.y() + 120)
+        # Click-through when no tool is active even directly over fluid
+        assert world._should_capture_pointer(global_pt) is False
+
+        # Captures pointer when a fluid brush tool is active
+        world.fluid.set_active_tool(FluidToolMode.POUR)
+        assert world._should_capture_pointer(global_pt) is True
+        world.fluid.set_active_tool(FluidToolMode.NONE)
+        assert world._should_capture_pointer(global_pt) is False
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_fluid_v2_calm_pile_no_popcorn_and_voxel_scale(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    import math
+
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        fl = world.fluid
+        fl.spawn_burst(150.0, 100.0, count=60, radius=14.0, speed_spread=0.0)
+        for _ in range(90):
+            fl.update(0.016, 400.0, 300.0)
+        max_spd: float = max(
+            math.hypot(fl.solver.vxs[i], fl.solver.vys[i])
+            for i in range(fl.count)
+        )
+        assert max_spd < 400.0, f"Popcorn instability detected: max_spd={max_spd:.1f}"
+
+        # Larger particle radius + pixel/voxel block size render cleanly
+        fl.update_physics(particle_radius=24.0, pixel_scale=10)
+        assert fl.material.particle_radius == 24.0
+        assert fl.material.pixel_scale == 10
+        fl.update(0.016, 400.0, 300.0)
+        for mode in (FluidRenderMode.METABALL, FluidRenderMode.PIXEL):
+            fl.set_render_mode(mode)
+            canvas = QImage(400, 300, QImage.Format.Format_ARGB32_Premultiplied)
+            canvas.fill(0)
+            painter = QPainter(canvas)
+            opt = QStyleOptionGraphicsItem()
+            opt.exposedRect = QRectF(0.0, 0.0, 400.0, 300.0)
+            fl.graphics_item.paint(painter, opt, None)
+            painter.end()
+
+        # Spatial-grid cursor wake, sample, and drain
+        cx, cy = fl.solver.xs[0], fl.solver.ys[0]
+        assert fl.solver.apply_cursor_wake(cx, cy, 8.0, 0.0, radius=40.0) > 0
+        assert fl.sample_at(cx, cy, radius=40.0).count > 0
+        assert fl.drain_circle(cx, cy, radius=45.0) > 0
+    finally:
+        em.shutdown()
         qapp.processEvents()

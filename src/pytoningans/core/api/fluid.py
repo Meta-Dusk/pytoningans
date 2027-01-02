@@ -59,6 +59,7 @@ class FluidMaterialDTO:
     drag: float = 0.88
     damping: float = 0.992
     particle_radius: float = 7.0
+    pixel_scale: int = 6
 
 
 FLUID_PRESETS: dict[FluidPresetId, FluidMaterialDTO] = {
@@ -226,6 +227,7 @@ class IFluidSimulation(Protocol):
         drag: Optional[float] = None,
         damping: Optional[float] = None,
         particle_radius: Optional[float] = None,
+        pixel_scale: Optional[int] = None,
         max_particles: Optional[int] = None,
     ) -> None:
         ...

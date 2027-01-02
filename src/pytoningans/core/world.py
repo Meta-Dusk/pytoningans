@@ -43,6 +43,32 @@ _ABE_LEFT = 0
 _ABE_TOP = 1
 _ABE_RIGHT = 2
 _ABE_BOTTOM = 3
+_GWL_EXSTYLE: int = -20
+_WS_EX_TRANSPARENT: int = 0x00000020
+
+
+def _set_hwnd_click_through(hwnd: int, enabled: bool) -> None:
+    """Toggles Win32 WS_EX_TRANSPARENT on a layered overlay HWND (64-bit safe)."""
+    if sys.platform != "win32" or hwnd == 0:
+        return
+    try:
+        user32 = ctypes.windll.user32
+        get_ptr = user32.GetWindowLongPtrW
+        set_ptr = user32.SetWindowLongPtrW
+        get_ptr.argtypes = [wintypes.HWND, ctypes.c_int]
+        get_ptr.restype = ctypes.c_ssize_t
+        set_ptr.argtypes = [wintypes.HWND, ctypes.c_int, ctypes.c_ssize_t]
+        set_ptr.restype = ctypes.c_ssize_t
+        ex_style: int = int(get_ptr(wintypes.HWND(hwnd), _GWL_EXSTYLE))
+        new_style: int = (
+            (ex_style | _WS_EX_TRANSPARENT)
+            if enabled
+            else (ex_style & ~_WS_EX_TRANSPARENT)
+        )
+        if new_style != ex_style:
+            set_ptr(wintypes.HWND(hwnd), _GWL_EXSTYLE, new_style)
+    except Exception:
+        pass
 
 
 class _APPBARDATA(ctypes.Structure):
@@ -202,6 +228,7 @@ class WorldOverlay(QMainWindow):
         self.capture_item.setZValue(RenderLayer.CAPTURE_BACKING)
         self.capture_item.setVisible(False)
         self._spawning_input_capture: bool = False
+        self._os_click_through: Optional[bool] = None
 
         self.fluid = FluidSimulation(self)
         self.fluid.graphics_item.setZValue(RenderLayer.FLUID_LAYER)
@@ -426,7 +453,67 @@ class WorldOverlay(QMainWindow):
         """Updates input-capture backing visibility from spawning and fluid tools."""
         active: bool = self._spawning_input_capture or self.fluid.is_tool_active
         self.capture_item.setVisible(active)
+        self._sync_os_click_through()
         self.view.viewport().update()
+
+    def _should_capture_pointer(self, cursor_global: QPoint) -> bool:
+        """
+        Returns True when the pointer should hit this overlay instead of passing through.
+        """
+        if (
+            self.entity_manager.spawning_system.is_active or
+            self.fluid.is_tool_active
+        ):
+            widget_under: Optional[QWidget] = QApplication.widgetAt(cursor_global)
+            if (
+                widget_under is not None and
+                widget_under.window() not in self.entity_manager.active_worlds
+            ):
+                return False
+            return True
+
+        if self.fluid._brush_down:
+            return True
+        for obj in (*self.active_entities, *self.active_items, *self.active_structures):
+            if obj.is_dragged:
+                return True
+
+        if not self.geometry().contains(cursor_global):
+            return False
+
+        local_pos: QPoint = self.view.mapFromGlobal(cursor_global)
+        scene_pos: QPointF = self.view.mapToScene(local_pos)
+        items: list[QGraphicsItem] = self.scene.items(
+            scene_pos,
+            Qt.ItemSelectionMode.IntersectsItemShape,
+            Qt.SortOrder.DescendingOrder,
+            self.view.transform(),
+        )
+        for item in items:
+            if item == self.capture_item or self._is_item_passthrough(item):
+                continue
+            return True
+        return False
+
+    def _sync_os_click_through(
+        self, cursor_global: Optional[QPoint] = None
+    ) -> None:
+        pt: QPoint = cursor_global if cursor_global is not None else QCursor.pos()
+        wants_click_through: bool = not self._should_capture_pointer(pt)
+        if wants_click_through == self._os_click_through:
+            return
+        self._os_click_through = wants_click_through
+        if (
+            sys.platform == "win32" and
+            QGuiApplication.platformName() == "windows" and
+            self.isVisible()
+        ):
+            _set_hwnd_click_through(int(self.winId()), wants_click_through)
+
+    def showEvent(self, event: Any) -> None:
+        super().showEvent(event)
+        self._os_click_through = None
+        self._sync_os_click_through()
         
     @staticmethod
     def _is_item_passthrough(item: QGraphicsItem) -> bool:
@@ -448,8 +535,8 @@ class WorldOverlay(QMainWindow):
             
             # If interactive placement, region selection, or fluid tool mode is active
             if (
-                self.entity_manager.spawning_system.is_active
-                or self.fluid.is_tool_active
+                self.entity_manager.spawning_system.is_active or
+                self.fluid.is_tool_active
             ):
                 cursor_global = QPoint(x, y)
                 widget_under: Optional[QWidget] = QApplication.widgetAt(cursor_global)
@@ -739,6 +826,10 @@ class WorldOverlay(QMainWindow):
                 items=cast(list["BaseEntity"], self.active_items),
                 cursor_local=cursor_local,
             )
+
+        # Keep OS-level click-through aligned with entities vs. fluid/desktop
+        if self.isVisible():
+            self._sync_os_click_through()
 
         total_load: int = (
             len(self.active_entities)

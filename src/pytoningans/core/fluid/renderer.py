@@ -1,5 +1,5 @@
 """
-Single-item QGraphicsItem renderer supporting Metaball, Droplet, and Pixel Art styles.
+Single-item QGraphicsItem renderer for Metaball, Pixel/Voxel, Droplet, and ASCII styles.
 """
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from PySide6.QtGui import (
     QFont,
     QImage,
     QPainter,
+    QPainterPath,
     QPen,
     QPixmap,
     QRadialGradient,
@@ -27,7 +28,7 @@ if TYPE_CHECKING:
     from ..api import FluidEmitterInfo
 
 
-_METABALL_SCALE: float = 0.25
+_METABALL_SCALE: float = 0.5
 _ASCII_RAMP: str = " .:-=+*#%@"
 _TOOL_RETICLE_COLORS: dict[FluidToolMode, str] = {
     FluidToolMode.POUR: "#38bdf8",
@@ -75,8 +76,8 @@ def _build_metaball_lut(material: FluidMaterialDTO) -> list[int]:
     return lut
 
 
-def _build_metaball_stamp(particle_radius: float) -> QImage:
-    sr: int = max(5, int(round(particle_radius * 2.2 * _METABALL_SCALE)))
+def _build_field_stamp(particle_radius: float, field_scale: float) -> QImage:
+    sr: int = max(3, int(round(particle_radius * 2.15 * field_scale)))
     diam: int = sr * 2
     img = QImage(diam, diam, QImage.Format.Format_Grayscale8)
     img.fill(0)
@@ -116,27 +117,6 @@ def _build_droplet_pixmap(material: FluidMaterialDTO, particle_radius: float) ->
     return pix
 
 
-def _build_pixel_pixmap(material: FluidMaterialDTO, particle_radius: float) -> QPixmap:
-    size: int = max(6, int(round(particle_radius * 1.75)))
-    pix = QPixmap(size, size)
-    pix.fill(Qt.GlobalColor.transparent)
-    p = QPainter(pix)
-    base = QColor(material.color)
-    base.setAlpha(225)
-    core = QColor(material.core_color)
-    core.setAlpha(240)
-    hi = QColor(material.highlight_color)
-    hi.setAlpha(235)
-    p.fillRect(0, 0, size, size, base)
-    edge: int = max(1, size // 5)
-    p.fillRect(0, 0, size, edge, hi)
-    p.fillRect(0, 0, edge, size, hi)
-    p.fillRect(0, size - edge, size, edge, core)
-    p.fillRect(size - edge, 0, edge, size, core)
-    p.end()
-    return pix
-
-
 class FluidFieldItem(QGraphicsItem):
     """
     Single click-through QGraphicsItem rendering all fluid, emitters, and tool reticle.
@@ -155,11 +135,11 @@ class FluidFieldItem(QGraphicsItem):
         self.setAcceptedMouseButtons(Qt.MouseButton.NoButton)
         self.setAcceptHoverEvents(False)
 
-        self._cache_key: Optional[tuple[str, str, str, int]] = None
+        self._cache_key: Optional[tuple[str, str, str, int, int]] = None
         self._lut: list[int] = []
         self._metaball_stamp: Optional[QImage] = None
+        self._pixel_stamp: Optional[QImage] = None
         self._droplet_pixmap: Optional[QPixmap] = None
-        self._pixel_pixmap: Optional[QPixmap] = None
         self._field_buf: Optional[QImage] = None
 
     def set_bounds(self, width: float, height: float) -> None:
@@ -169,21 +149,26 @@ class FluidFieldItem(QGraphicsItem):
     def boundingRect(self) -> QRectF:
         return self._bounds
 
+    def shape(self) -> QPainterPath:
+        return QPainterPath()
+
     def _ensure_caches(self, mat: FluidMaterialDTO) -> None:
         r_key: int = max(3, int(round(mat.particle_radius)))
-        key: tuple[str, str, str, int] = (
+        px_scale: int = max(2, min(16, int(mat.pixel_scale)))
+        key: tuple[str, str, str, int, int] = (
             mat.color,
             mat.highlight_color,
             mat.core_color,
             r_key,
+            px_scale,
         )
         if key == self._cache_key:
             return
         self._cache_key = key
         self._lut = _build_metaball_lut(mat)
-        self._metaball_stamp = _build_metaball_stamp(float(r_key))
+        self._metaball_stamp = _build_field_stamp(float(r_key), _METABALL_SCALE)
+        self._pixel_stamp = _build_field_stamp(float(r_key), 1.0 / float(px_scale))
         self._droplet_pixmap = _build_droplet_pixmap(mat, float(r_key))
-        self._pixel_pixmap = _build_pixel_pixmap(mat, float(r_key))
 
     def _compute_overlay_dirty_rect(self) -> Optional[QRectF]:
         rect: Optional[QRectF] = self.simulation.solver.active_bounds
@@ -191,7 +176,7 @@ class FluidFieldItem(QGraphicsItem):
             er = QRectF(em.x - 20.0, em.y - 20.0, 40.0, 40.0)
             rect = er if rect is None else rect.united(er)
         if self.simulation.is_tool_active:
-            cursor: Optional[tuple[float, float]] = self.simulation.cursor_pos
+            cursor = self.simulation.cursor_pos
             if cursor is not None:
                 rad: float = self.simulation.brush_radius + 10.0
                 if self.simulation.active_tool == FluidToolMode.VORTEX:
@@ -219,22 +204,32 @@ class FluidFieldItem(QGraphicsItem):
         if curr is not None:
             self.update()
 
-    def _paint_metaball(self, painter: QPainter, active: QRectF) -> None:
-        stamp = self._metaball_stamp
+    def _paint_density_field(
+        self,
+        painter: QPainter,
+        active: QRectF,
+        stamp: Optional[QImage],
+        block_size: float,
+        *,
+        smooth: bool,
+    ) -> None:
         if stamp is None:
             return
         roi: QRectF = active.intersected(self._bounds)
         if roi.isEmpty():
             return
-        roi_x: int = int(math.floor(roi.left() / 4.0)) * 4
-        roi_y: int = int(math.floor(roi.top() / 4.0)) * 4
-        roi_r: int = int(math.ceil(roi.right() / 4.0)) * 4
-        roi_b: int = int(math.ceil(roi.bottom() / 4.0)) * 4
-        roi_w: int = max(4, roi_r - roi_x)
-        roi_h: int = max(4, roi_b - roi_y)
 
-        bw: int = max(4, int(math.ceil(roi_w * _METABALL_SCALE)))
-        bh: int = max(4, int(math.ceil(roi_h * _METABALL_SCALE)))
+        snap: int = max(2, int(round(block_size)))
+        roi_x: int = int(math.floor(roi.left() / snap)) * snap
+        roi_y: int = int(math.floor(roi.top() / snap)) * snap
+        roi_r: int = int(math.ceil(roi.right() / snap)) * snap
+        roi_b: int = int(math.ceil(roi.bottom() / snap)) * snap
+        roi_w: int = max(snap, roi_r - roi_x)
+        roi_h: int = max(snap, roi_b - roi_y)
+
+        field_scale: float = 1.0 / block_size
+        bw: int = max(4, int(math.ceil(roi_w * field_scale)))
+        bh: int = max(4, int(math.ceil(roi_h * field_scale)))
         buf: Optional[QImage] = self._field_buf
         if buf is None or buf.width() != bw or buf.height() != bh:
             buf = QImage(bw, bh, QImage.Format.Format_Grayscale8)
@@ -244,11 +239,11 @@ class FluidFieldItem(QGraphicsItem):
         p = QPainter(buf)
         p.setCompositionMode(QPainter.CompositionMode.CompositionMode_Plus)
         half: int = stamp.width() // 2
-        xs: list[float] = self.simulation.solver.xs
-        ys: list[float] = self.simulation.solver.ys
+        xs = self.simulation.solver.xs
+        ys = self.simulation.solver.ys
         for i in range(len(xs)):
-            sx: int = int((xs[i] - roi_x) * _METABALL_SCALE) - half
-            sy: int = int((ys[i] - roi_y) * _METABALL_SCALE) - half
+            sx: int = int((xs[i] - roi_x) * field_scale) - half
+            sy: int = int((ys[i] - roi_y) * field_scale) - half
             p.drawImage(sx, sy, stamp)
         p.end()
 
@@ -263,9 +258,10 @@ class FluidFieldItem(QGraphicsItem):
         prev_smooth: bool = painter.testRenderHint(
             QPainter.RenderHint.SmoothPixmapTransform
         )
-        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, True)
+        painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, smooth)
         painter.drawImage(
-            QRectF(float(roi_x), float(roi_y), float(roi_w), float(roi_h)), idx_img
+            QRectF(float(roi_x), float(roi_y), float(roi_w), float(roi_h)),
+            idx_img,
         )
         painter.setRenderHint(QPainter.RenderHint.SmoothPixmapTransform, prev_smooth)
 
@@ -279,36 +275,14 @@ class FluidFieldItem(QGraphicsItem):
         ct: float = exposed.top() - half if has_clip else 0.0
         cr: float = exposed.right() + half if has_clip else 0.0
         cb: float = exposed.bottom() + half if has_clip else 0.0
-        xs: list[float] = self.simulation.solver.xs
-        ys: list[float] = self.simulation.solver.ys
+        xs = self.simulation.solver.xs
+        ys = self.simulation.solver.ys
         for i in range(len(xs)):
             px: float = xs[i]
             py: float = ys[i]
             if has_clip and (px < cl or px > cr or py < ct or py > cb):
                 continue
             painter.drawPixmap(QPointF(px - half, py - half), pix)
-
-    def _paint_pixels(self, painter: QPainter, exposed: QRectF) -> None:
-        pix: Optional[QPixmap] = self._pixel_pixmap
-        if pix is None:
-            return
-        step: int = max(
-            2, int(round(self.simulation.solver.material.particle_radius * 0.5))
-        )
-        half: float = pix.width() * 0.5
-        has_clip: bool = not exposed.isEmpty()
-        cl: float = exposed.left() - half if has_clip else 0.0
-        ct: float = exposed.top() - half if has_clip else 0.0
-        cr: float = exposed.right() + half if has_clip else 0.0
-        cb: float = exposed.bottom() + half if has_clip else 0.0
-        xs: list[float] = self.simulation.solver.xs
-        ys: list[float] = self.simulation.solver.ys
-        for i in range(len(xs)):
-            px: float = float((int(xs[i]) // step) * step)
-            py: float = float((int(ys[i]) // step) * step)
-            if has_clip and (px < cl or px > cr or py < ct or py > cb):
-                continue
-            painter.drawPixmap(int(px - half), int(py - half), pix)
 
     def _paint_ascii(
         self, painter: QPainter, active: QRectF, mat: FluidMaterialDTO
@@ -411,18 +385,30 @@ class FluidFieldItem(QGraphicsItem):
 
         if self.simulation.solver.count > 0:
             mode: FluidRenderMode = self.simulation.render_mode
+            active = self.simulation.solver.active_bounds
             if mode == FluidRenderMode.METABALL:
-                active = self.simulation.solver.active_bounds
                 if active is not None:
-                    self._paint_metaball(painter, active)
+                    self._paint_density_field(
+                        painter,
+                        active,
+                        self._metaball_stamp,
+                        1.0 / _METABALL_SCALE,
+                        smooth=True,
+                    )
+            elif mode == FluidRenderMode.PIXEL:
+                if active is not None:
+                    self._paint_density_field(
+                        painter,
+                        active,
+                        self._pixel_stamp,
+                        float(max(2, min(16, int(mat.pixel_scale)))),
+                        smooth=False,
+                    )
             elif mode == FluidRenderMode.DROPLET:
                 self._paint_droplets(painter, option.exposedRect)
             elif mode == FluidRenderMode.ASCII:
-                active = self.simulation.solver.active_bounds
                 if active is not None:
                     self._paint_ascii(painter, active, mat)
-            else:
-                self._paint_pixels(painter, option.exposedRect)
 
         self._paint_emitters(painter, mat)
         self._paint_tool_reticle(painter)

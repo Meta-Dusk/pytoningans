@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 from PySide6.QtCore import QPointF, QRectF, Qt
-from PySide6.QtGui import QColor, QPainter, QPen, QPixmap, QRadialGradient
+from PySide6.QtGui import QColor, QPainter, QPainterPath, QPen, QPixmap, QRadialGradient
 from PySide6.QtWidgets import QGraphicsItem
 
 from .constants import _FLAG_FADE_OUT, _SHAPE_GLOW, _SHAPE_RING, _SHAPE_SQUARE
@@ -90,6 +90,9 @@ class BatchedFieldItem(QGraphicsItem):
 
     def boundingRect(self) -> QRectF:
         return self._bounds
+
+    def shape(self) -> QPainterPath:
+        return QPainterPath()
 
     def update_dirty_region(self) -> None:
         curr: Optional[QRectF] = self.field.active_bounds

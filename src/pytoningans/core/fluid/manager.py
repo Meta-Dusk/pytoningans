@@ -149,6 +149,7 @@ class FluidSimulation:
         drag: Optional[float] = None,
         damping: Optional[float] = None,
         particle_radius: Optional[float] = None,
+        pixel_scale: Optional[int] = None,
         max_particles: Optional[int] = None,
     ) -> None:
         mat: FluidMaterialDTO = self.solver.material
@@ -170,9 +171,12 @@ class FluidSimulation:
             damping=(
                 max(0.9, min(1.0, float(damping))) if damping is not None else mat.damping
             ),
-            particle_radius=max(3.0, min(18.0, float(particle_radius)))
+            particle_radius=max(3.0, min(32.0, float(particle_radius)))
             if particle_radius is not None
             else mat.particle_radius,
+            pixel_scale=max(2, min(16, int(pixel_scale)))
+            if pixel_scale is not None
+            else mat.pixel_scale,
         )
         if max_particles is not None:
             self.solver.set_max_particles(max_particles)
@@ -552,23 +556,9 @@ class FluidSimulation:
         spd: float = math.hypot(cdx, cdy)
         if spd <= 2.0 or spd >= 260.0:
             return
-        cx, cy = cursor_local
-        rad: float = 38.0
-        r2: float = rad * rad
-        xs: list[float] = self.solver.xs
-        ys: list[float] = self.solver.ys
-        vxs: list[float] = self.solver.vxs
-        vys: list[float] = self.solver.vys
-        push_x: float = cdx * 16.0
-        push_y: float = cdy * 16.0
-        for i in range(len(xs)):
-            dx: float = xs[i] - cx
-            dy: float = ys[i] - cy
-            d2: float = dx * dx + dy * dy
-            if d2 < r2:
-                falloff: float = 1.0 - math.sqrt(d2) / rad
-                vxs[i] += push_x * falloff
-                vys[i] += push_y * falloff
+        self.solver.apply_cursor_wake(
+            cursor_local[0], cursor_local[1], cdx, cdy, radius=38.0
+        )
 
     def update(
         self,
