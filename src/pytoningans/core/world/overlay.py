@@ -63,6 +63,7 @@ class WorldOverlay(
         self._last_scene_height = 0
         self._frame_all_objects = None
         self._frame_solid_colliders = None
+        self._frame_sandbox_solids = None
         self._frame_centers = None
         self._frame_aabbs = None
         self._frame_spatial_centers = None

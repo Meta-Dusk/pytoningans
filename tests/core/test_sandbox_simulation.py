@@ -16,6 +16,7 @@ from pytoningans.core.api import (
     ISandboxSimulation,
     IUICollapsibleSection,
     IUISwatchButton,
+    Pos2D,
     SandboxMaterialDTO,
     SandboxMaterialPhase,
     SandboxPresetId,
@@ -23,8 +24,11 @@ from pytoningans.core.api import (
     SandboxToolMode,
     SwatchStyle,
 )
+from pytoningans.core.constants import EntityState, HitboxShapeKind
 from pytoningans.core.custom_ui.windows import CustomModWindow
 from pytoningans.core.entity.indicators.stats_overlay import StatsOverlayWindow
+from pytoningans.core.entity.physics import PhysicsSystem
+from pytoningans.core.entity.physics.solid_collision import resolve_solid_depenetration
 from pytoningans.core.entity_manager import EntityManager
 from pytoningans.core.mod_manager import (
     ModManager,
@@ -32,6 +36,7 @@ from pytoningans.core.mod_manager import (
     get_available_packs,
 )
 from pytoningans.core.sandbox import SandboxSolver
+from pytoningans.core.sandbox.reactions import _set_particle_slot
 from pytoningans.core.sandbox.solver.gpu_shaders import (
     MAT_TABLE_BYTE_SIZE,
     PARAMS_BYTE_SIZE,
@@ -805,6 +810,265 @@ def test_register_custom_sandbox_material(
         assert sb.get_type_counts()["honey"] == 10
         sb.replace_all_material(SandboxPresetId.SLIME)
         assert sb.get_type_counts() == {"slime": 10}
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_solid_hitbox_meshing_caching_and_no_double_walling(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        sb = em.active_worlds[0].sandbox
+        sb.set_interaction_flags(collide_windows=False)
+
+        # Non-solid phases produce zero solid hitboxes
+        for mat_id in ("water", "sand", "fire"):
+            sb.spawn_particle(120.0, 120.0, material_type=mat_id)
+        assert sb.get_solid_hitboxes() == []
+        assert sb.has_solid_hitboxes is False
+        sb.clear()
+
+        # Horizontal Stone floor merges into 1 QRect
+        for x in range(60, 220, 10):
+            sb.spawn_particle(float(x), 180.0, material_type="stone")
+        floor_rects = sb.get_solid_hitboxes()
+        assert len(floor_rects) == 1
+        assert floor_rects is sb.get_solid_hitboxes()
+
+        # Pouring Water must not invalidate the cached solid hitbox list
+        sb.spawn_particle(100.0, 80.0, material_type="water")
+        assert sb.get_solid_hitboxes() is floor_rects
+
+        # Sandbox update with collide_windows=False must not double-wall its own solids
+        sb.update(0.016, 400.0, 300.0)
+        assert sb.solver.wall_particle_count == 0
+
+        # Vertical Stone wall merges into 1 QRect
+        sb.clear()
+        for y in range(60, 200, 10):
+            sb.spawn_particle(200.0, float(y), material_type="stone")
+        assert len(sb.get_solid_hitboxes()) == 1
+
+        # U-shaped Stone bowl merges into 3 QRects
+        sb.clear()
+        for x in range(100, 220, 10):
+            sb.spawn_particle(float(x), 200.0, material_type="stone")
+        for y in range(120, 200, 10):
+            sb.spawn_particle(100.0, float(y), material_type="stone")
+            sb.spawn_particle(210.0, float(y), material_type="stone")
+        assert len(sb.get_solid_hitboxes()) == 3
+
+        # Erasing Stone immediately updates hitboxes
+        sb.drain_circle(100.0, 120.0, 20.0)
+        after_drain = sb.get_solid_hitboxes()
+        assert len(after_drain) == 3
+        assert after_drain[0].top() > 115
+
+        # Chemistry transmutation Stone -> Water immediately refreshes hitboxes
+        water_slot = sb.solver.resolve_slot("water")
+        for idx in range(sb.solver.count):
+            _set_particle_slot(sb.solver, idx, water_slot)
+        assert sb.get_solid_hitboxes() == []
+
+        # Transmutation Water -> Stone immediately creates hitboxes again
+        stone_slot = sb.solver.resolve_slot("stone")
+        _set_particle_slot(sb.solver, 0, stone_slot)
+        assert len(sb.get_solid_hitboxes()) == 1
+
+        sb.clear()
+        assert sb.get_solid_hitboxes() == []
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+class _PhysicsAnimStub:
+    def __init__(self, owner: _PhysicsBodyStub) -> None:
+        self._owner = owner
+
+    def set_state(self, state: str) -> None:
+        self._owner._state = state
+
+    def refresh_frame(self) -> None:
+        return None
+
+
+class _PhysicsModStub:
+    move_speed: float = 12.0
+    solid_collision: bool = False
+    can_climb_walls: bool = False
+    allow_wall_climb: bool = False
+    can_fly: bool = False
+    can_roll: bool = False
+    can_move_windows: bool = False
+    window_move_mode: str = "none"
+    bounciness: float = 0.0
+    is_bouncy: bool = False
+    slipperiness: float = 0.0
+    min_fall_distance: float = 4.0
+
+    def get_hitbox_rect(self) -> QRect:
+        return QRect(0, 0, 32, 32)
+
+    def get_frame_hitbox_shape(self, state: str, frame: int) -> HitboxShapeKind:
+        return HitboxShapeKind.RECT
+
+    def resolve_animation_meta(
+        self, state: str, *, fallback_first_frame: bool = False
+    ) -> Any:
+        return None
+
+
+class _PhysicsBodyStub:
+    """Lightweight entity stub exercising the real `PhysicsSystem`."""
+
+    def __init__(self, world: Any, x: float, y: float) -> None:
+        self.world = world
+        self._x: float = x
+        self._y: float = y
+        self.velocity_x: float = 0.0
+        self.velocity_y: float = 0.0
+        self.is_dragged: bool = False
+        self.is_physics_enabled: bool = True
+        self.is_dead: bool = False
+        self.is_held: bool = False
+        self.is_static: bool = False
+        self._is_living_entity: bool = True
+        self.facing_left: bool = False
+        self.sprite_rotation: float = 0.0
+        self.should_use_window_physics: bool = False
+        self._state: str = EntityState.IDLE
+        self.target_pos: Pos2D | None = None
+        self.locks = _DummyLocks()
+        self.mod_manager = _PhysicsModStub()
+        self.anim_sys = _PhysicsAnimStub(self)
+        self.body_rect = QRect(0, 0, 32, 32)
+        self.current_hitbox = QRect(0, 0, 32, 32)
+        self.current_extra_hitboxes: list[tuple[str, QRect]] = []
+        self.current_hitbox_shape = HitboxShapeKind.RECT
+        self.physics_sys = PhysicsSystem(cast(Any, self))
+
+    @property
+    def state(self) -> str:
+        return self._state
+
+    def x(self) -> float:
+        return self._x
+
+    def y(self) -> float:
+        return self._y
+
+    def setPos(self, x: float, y: float) -> None:
+        self._x = float(x)
+        self._y = float(y)
+
+    def _clear_target_pos(self) -> None:
+        self.target_pos = None
+
+    def _on_movement_arrived(self) -> None:
+        self.target_pos = None
+
+    def _on_land(self) -> None:
+        return None
+
+    def _on_settle(self) -> None:
+        return None
+
+    def _on_bounce(self) -> None:
+        return None
+
+    def _on_state_change(self, old_state: str, new_state: str) -> None:
+        return None
+
+
+def test_solid_sandbox_terrain_blocks_entities_with_physics(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        sb = world.sandbox
+        sb.set_interaction_flags(collide_windows=False, entity_coupling=True)
+
+        # 1. Falling entity lands cleanly on a drawn Stone floor with zero fluid drag
+        for x in range(80, 260, 10):
+            sb.spawn_particle(float(x), 200.0, material_type="stone")
+        floor_top: int = sb.get_solid_hitboxes()[0].top()
+
+        walker = _PhysicsBodyStub(world, 120.0, 100.0)
+        for _ in range(30):
+            walker.physics_sys.update(16)
+        assert walker.physics_sys.is_grounded is True
+        assert abs((walker.y() + 32.0) - floor_top) <= 1.0
+
+        # Ensure sliding on Stone incurs no sandbox fluid drag
+        walker.velocity_x = 5.0
+        before_drag_vx = walker.velocity_x
+        sb.update(0.016, 400.0, 300.0, entities=[cast(Any, walker)])
+        assert walker.velocity_x == before_drag_vx
+
+        # 2. Moving entity walking right into a vertical Stone wall is blocked & flips
+        sb.clear()
+        for y in range(100, 260, 10):
+            sb.spawn_particle(220.0, float(y), material_type="stone")
+        wall_left: int = sb.get_solid_hitboxes()[0].left()
+
+        runner = _PhysicsBodyStub(world, float(wall_left - 42), 160.0)
+        runner._state = EntityState.MOVING
+        runner.target_pos = Pos2D(float(wall_left + 120), 160.0)
+        runner.physics_sys._tick_movement(20.0)
+        assert runner.x() + 32.0 <= wall_left
+        assert runner.facing_left is True
+
+        # 3. Upward-jumping entity stops at a Stone ceiling with velocity_y == 0
+        sb.clear()
+        for x in range(80, 240, 10):
+            sb.spawn_particle(float(x), 120.0, material_type="stone")
+        ceil_bottom: int = sb.get_solid_hitboxes()[0].bottom()
+
+        jumper = _PhysicsBodyStub(world, 120.0, float(ceil_bottom + 2))
+        jumper.velocity_y = -10.0
+        jumper.physics_sys.update(16)
+        assert jumper.y() >= ceil_bottom - 0.5
+        assert jumper.velocity_y == 0.0
+
+        # 4. Depenetration cases: feet in floor, head grazing ceiling, side in wall
+        sb.clear()
+        for x in range(80, 240, 10):
+            sb.spawn_particle(float(x), 200.0, material_type="stone")
+        f_top: int = sb.get_solid_hitboxes()[0].top()
+        embedded_floor = _PhysicsBodyStub(world, 120.0, float(f_top - 24))
+        assert resolve_solid_depenetration(cast(Any, embedded_floor)) is True
+        assert abs((embedded_floor.y() + 32.0) - f_top) <= 0.5
+
+        sb.clear()
+        for x in range(80, 240, 10):
+            sb.spawn_particle(float(x), 120.0, material_type="stone")
+        c_rect: QRect = sb.get_solid_hitboxes()[0]
+        embedded_ceil = _PhysicsBodyStub(world, 120.0, float(c_rect.bottom() - 8))
+        assert resolve_solid_depenetration(cast(Any, embedded_ceil)) is True
+        assert embedded_ceil.y() >= c_rect.bottom() - 0.5
+
+        sb.clear()
+        for y in range(80, 260, 10):
+            sb.spawn_particle(200.0, float(y), material_type="stone")
+        w_rect: QRect = sb.get_solid_hitboxes()[0]
+        embedded_wall = _PhysicsBodyStub(world, float(w_rect.left() - 24), 160.0)
+        assert resolve_solid_depenetration(cast(Any, embedded_wall)) is True
+        assert embedded_wall.x() + 32.0 <= w_rect.left()
+
+        # 5. Disabling entity_coupling or draining the floor removes blocking hitboxes
+        sb.clear()
+        for x in range(80, 240, 10):
+            sb.spawn_particle(float(x), 200.0, material_type="stone")
+        sb.set_interaction_flags(entity_coupling=False)
+        assert sb.get_solid_hitboxes() == []
+        sb.set_interaction_flags(entity_coupling=True)
+        assert len(sb.get_solid_hitboxes()) == 1
+        sb.drain_circle(160.0, 200.0, 200.0)
+        assert sb.get_solid_hitboxes() == []
     finally:
         em.shutdown()
         qapp.processEvents()

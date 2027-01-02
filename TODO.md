@@ -45,7 +45,8 @@ None for now.
 
 ## Main Features
 
-None for now.
+- [P2] Update the Mod Manager Hub to allow sorting for modpack types.
+- [P2] Add some visual differences for mod/packs that are not content packs (doesn't contain any entities, such as extensions, etc).
 
 ## Mod Editor Improvements
 

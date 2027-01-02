@@ -7,7 +7,7 @@ import math, random
 from dataclasses import replace
 from typing import TYPE_CHECKING, Optional, Sequence
 
-from PySide6.QtCore import QRectF
+from PySide6.QtCore import QRect, QRectF
 
 from ...api.sandbox import (
     SANDBOX_PRESETS,
@@ -21,6 +21,7 @@ from .constants import MAX_SANDBOX_TYPES
 from .coupling import EntityCouplingMixin
 from .gpu_backend import get_shared_sandbox_gpu_backend
 from .grid import SandboxGridMixin
+from .solid_hitboxes import build_solid_hitbox_rects
 from .sph_pass import SphPassMixin
 
 if TYPE_CHECKING:
@@ -93,6 +94,9 @@ class SandboxSolver(
         self._wpair_q: list[float] = []
 
         self._last_active_bounds: Optional[QRectF] = None
+        self._solid_hitbox_rects: list[QRect] = []
+        self._solid_rects_dirty: bool = False
+        self._solid_hitbox_radius_key: int = 0
 
     @property
     def material(self) -> SandboxMaterialDTO:
@@ -105,6 +109,7 @@ class SandboxSolver(
             value if value.id == cur_id else replace(value, id=cur_id)
         )
         self._materials[self._active_slot] = updated
+        self._solid_rects_dirty = True
 
     @property
     def active_type_id(self) -> str:
@@ -122,12 +127,14 @@ class SandboxSolver(
         existing: Optional[int] = self._type_id_to_slot.get(norm)
         if existing is not None:
             self._materials[existing] = mat
+            self._solid_rects_dirty = True
             return existing
         if len(self._materials) >= MAX_SANDBOX_TYPES:
             return self._active_slot
         slot: int = len(self._materials)
         self._materials.append(mat)
         self._type_id_to_slot[norm] = slot
+        self._solid_rects_dirty = True
         return slot
 
     def resolve_slot(self, material_type: Optional[SandboxPresetId | str]) -> int:
@@ -177,6 +184,7 @@ class SandboxSolver(
             if self._materials[slot].phase == SandboxMaterialPhase.SOLID:
                 self.vxs = [0.0] * len(self.vxs)
                 self.vys = [0.0] * len(self.vys)
+        self._solid_rects_dirty = True
 
     @property
     def wall_particle_count(self) -> int:
@@ -190,6 +198,31 @@ class SandboxSolver(
     def last_backend(self) -> str:
         return self._last_backend
 
+    def invalidate_solid_hitboxes(self) -> None:
+        self._solid_rects_dirty = True
+
+    def get_solid_hitbox_rects(self) -> list[QRect]:
+        if not self.xs:
+            self._solid_hitbox_rects.clear()
+            self._solid_rects_dirty = False
+            return self._solid_hitbox_rects
+        r_key: int = int(round(max(3.0, float(self.material.particle_radius)) * 10.0))
+        if self._solid_rects_dirty or r_key != self._solid_hitbox_radius_key:
+            self._solid_hitbox_rects = build_solid_hitbox_rects(
+                self.xs,
+                self.ys,
+                self.type_slots,
+                self._materials,
+                self.material.particle_radius,
+            )
+            self._solid_hitbox_radius_key = r_key
+            self._solid_rects_dirty = False
+        return self._solid_hitbox_rects
+
+    @property
+    def has_solid_hitboxes(self) -> bool:
+        return bool(self.get_solid_hitbox_rects())
+
     def clear(self) -> None:
         self.xs.clear()
         self.ys.clear()
@@ -202,6 +235,8 @@ class SandboxSolver(
         self._clear_pairs()
         self._grid_count = 0
         self._last_active_bounds = None
+        self._solid_hitbox_rects.clear()
+        self._solid_rects_dirty = False
 
     def set_max_particles(self, value: int) -> None:
         self.max_particles = max(1, int(value))
@@ -213,10 +248,13 @@ class SandboxSolver(
             del self.densities[self.max_particles :]
             del self.type_slots[self.max_particles :]
             self._grid_count = 0
+            self._solid_rects_dirty = True
         if self._recycle_cursor >= len(self.xs):
             self._recycle_cursor = 0
 
     def _swap_remove(self, idx: int) -> None:
+        if self._materials[self.type_slots[idx]].phase == SandboxMaterialPhase.SOLID:
+            self._solid_rects_dirty = True
         last: int = len(self.xs) - 1
         if idx != last:
             self.xs[idx] = self.xs[last]
@@ -256,6 +294,10 @@ class SandboxSolver(
             if not recycle or n == 0:
                 return False
             idx: int = self._recycle_cursor % n
+            was_solid: bool = (
+                self._materials[self.type_slots[idx]].phase
+                == SandboxMaterialPhase.SOLID
+            )
             self.xs[idx] = float(x)
             self.ys[idx] = float(y)
             self.vxs[idx] = p_vx
@@ -265,6 +307,8 @@ class SandboxSolver(
                 self.densities[idx] = 1.0
             self._recycle_cursor = (idx + 1) % n
             self._grid_count = 0
+            if was_solid or is_solid:
+                self._solid_rects_dirty = True
             return True
         self.xs.append(float(x))
         self.ys.append(float(y))
@@ -273,6 +317,8 @@ class SandboxSolver(
         self.densities.append(1.0)
         self.type_slots.append(slot)
         self._grid_count = 0
+        if is_solid:
+            self._solid_rects_dirty = True
         return True
 
     def spawn_burst(

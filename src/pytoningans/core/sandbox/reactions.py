@@ -73,10 +73,16 @@ def _invoke_behavior_hook(obj: BaseEntity, contact: SandboxContactDTO) -> bool:
 
 
 def _set_particle_slot(solver: SandboxSolver, idx: int, slot: int) -> None:
+    was_solid: bool = (
+        solver._materials[solver.type_slots[idx]].phase == SandboxMaterialPhase.SOLID
+    )
+    is_solid: bool = solver._materials[slot].phase == SandboxMaterialPhase.SOLID
     solver.type_slots[idx] = slot
-    if solver._materials[slot].phase == SandboxMaterialPhase.SOLID:
+    if is_solid:
         solver.vxs[idx] = 0.0
         solver.vys[idx] = 0.0
+    if was_solid or is_solid:
+        solver.invalidate_solid_hitboxes()
 
 
 class SandboxReactionEngine:
@@ -207,7 +213,7 @@ class SandboxReactionEngine:
             if _invoke_behavior_hook(obj, contact):
                 continue
             eid: int = id(obj)
-            mat = contact.material
+            mat: SandboxMaterialDTO = contact.material
             if mat.damage_per_sec > 0.0:
                 self._apply_hazard_reaction(obj, eid, dt, contact, hazards_enabled, world)
             elif mat.bounce_boost > 0.0:
@@ -439,7 +445,7 @@ class SandboxReactionEngine:
             last_idx = idx
             if idx in to_remove:
                 continue
-            mat = mats[slots[idx]]
+            mat: SandboxMaterialDTO = mats[slots[idx]]
             if not (mat.steam_on_water or mat.id == "fire" or mat.corrosive):
                 continue
             checked += 1

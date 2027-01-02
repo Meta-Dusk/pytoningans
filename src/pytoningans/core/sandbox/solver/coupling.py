@@ -70,7 +70,7 @@ class EntityCouplingMixin(SandboxSolverBase):
         kicks: tuple[float, float, float],
         dt: float,
         slot_counts: dict[int, int],
-    ) -> tuple[int, float, float]:
+    ) -> tuple[int, int, float, float]:
         ex_l, ex_t, ex_r, ex_b = bounds
         ecx, ecy = center
         inner_rx, inner_ry = inner_r
@@ -84,27 +84,30 @@ class EntityCouplingMixin(SandboxSolverBase):
         pnext: list[int] = self._particle_next
 
         submerged: int = 0
+        mobile_count: int = 0
         sum_fvx: float = 0.0
         sum_fvy: float = 0.0
         i: int = self._cell_head[cell_idx]
         while i != -1:
             if i < n_particles and ex_l <= xs[i] <= ex_r and ex_t <= ys[i] <= ex_b:
                 submerged += 1
-                sum_fvx += vxs[i]
-                sum_fvy += vys[i]
                 sl: int = slots[i]
                 slot_counts[sl] = slot_counts.get(sl, 0) + 1
                 if mats[sl].phase != SandboxMaterialPhase.SOLID:
+                    mobile_count += 1
+                    sum_fvx += vxs[i]
+                    sum_fvy += vys[i]
                     self._interact_body_particle(
                         i, ecx, ecy, inner_rx, inner_ry,
                         mv_kick_x, mv_kick_y, splash_up, dt,
                     )
             i = pnext[i]
-        return submerged, sum_fvx, sum_fvy
+        return submerged, mobile_count, sum_fvx, sum_fvy
 
     def _build_contact_dto(
         self,
         submerged: int,
+        mobile_count: int,
         sub_frac: float,
         avg_vx: float,
         avg_vy: float,
@@ -118,9 +121,10 @@ class EntityCouplingMixin(SandboxSolverBase):
         type_pairs: list[tuple[str, int]] = []
         for sl, cnt in sorted(slot_counts.items(), key=lambda kv: -kv[1]):
             m: SandboxMaterialDTO = mats[sl]
-            if m.phase not in (SandboxMaterialPhase.SOLID, SandboxMaterialPhase.GAS):
-                buoy_sum += float(m.buoyancy) * cnt
-            drag_sum += max(0.1, min(1.0, float(m.drag))) * cnt
+            if m.phase != SandboxMaterialPhase.SOLID:
+                if m.phase != SandboxMaterialPhase.GAS:
+                    buoy_sum += float(m.buoyancy) * cnt
+                drag_sum += max(0.1, min(1.0, float(m.drag))) * cnt
             type_pairs.append((m.id, cnt))
         contact = SandboxContactDTO(
             dominant_type=dom_mat.id,
@@ -131,7 +135,9 @@ class EntityCouplingMixin(SandboxSolverBase):
             flow_vy=avg_vy,
             type_counts=tuple(type_pairs),
         )
-        return contact, buoy_sum / submerged, drag_sum / submerged
+        if mobile_count <= 0:
+            return contact, 0.0, 1.0
+        return contact, buoy_sum / mobile_count, drag_sum / mobile_count
 
     def _couple_single_body(
         self,
@@ -173,13 +179,14 @@ class EntityCouplingMixin(SandboxSolverBase):
         y1: int = _clamp_cell(bounds[3], inv_cs, max_cy)
 
         submerged: int = 0
+        mobile_count: int = 0
         sum_fvx: float = 0.0
         sum_fvy: float = 0.0
         slot_counts: dict[int, int] = {}
         for ny_cell in range(y0, y1 + 1):
             row_off: int = ny_cell * cols
             for nx_cell in range(x0, x1 + 1):
-                c_sub, c_vx, c_vy = self._scan_body_cell(
+                c_sub, c_mob, c_vx, c_vy = self._scan_body_cell(
                     row_off + nx_cell,
                     n_particles,
                     bounds,
@@ -190,6 +197,7 @@ class EntityCouplingMixin(SandboxSolverBase):
                     slot_counts,
                 )
                 submerged += c_sub
+                mobile_count += c_mob
                 sum_fvx += c_vx
                 sum_fvy += c_vy
 
@@ -197,27 +205,32 @@ class EntityCouplingMixin(SandboxSolverBase):
             return None
 
         box_area: float = max(400.0, (er - el) * (eb - et))
-        sub_frac: float = min(1.0, submerged / max(3.0, box_area / (r * r * 6.5)))
-        avg_vx: float = sum_fvx / submerged
-        avg_vy: float = sum_fvy / submerged
+        denom: float = max(3.0, box_area / (r * r * 6.5))
+        sub_frac: float = min(1.0, submerged / denom)
+        avg_vx: float = sum_fvx / mobile_count if mobile_count > 0 else 0.0
+        avg_vy: float = sum_fvy / mobile_count if mobile_count > 0 else 0.0
         contact, buoyancy, drag_base = self._build_contact_dto(
-            submerged, sub_frac, avg_vx, avg_vy, slot_counts
+            submerged, mobile_count, sub_frac, avg_vx, avg_vy, slot_counts
         )
 
+        if mobile_count <= 0:
+            return contact
+
+        mobile_frac: float = min(1.0, mobile_count / denom)
         if buoyancy > 0.0:
-            obj.velocity_y -= buoyancy * sub_frac * 0.52 * time_scale
+            obj.velocity_y -= buoyancy * mobile_frac * 0.52 * time_scale
             if obj.velocity_y < -5.0:
                 obj.velocity_y = -5.0
 
         cur_vx: float = max(-1.8, min(1.8, avg_vx * SEC_TO_FRAME)) * 0.22
         cur_vy: float = max(-2.2, min(2.2, avg_vy * SEC_TO_FRAME)) * 0.25
-        drag_k: float = drag_base ** (sub_frac * time_scale)
+        drag_k: float = drag_base ** (mobile_frac * time_scale)
         obj.velocity_x = cur_vx + (obj.velocity_x - cur_vx) * drag_k
         obj.velocity_y = cur_vy + (obj.velocity_y - cur_vy) * drag_k
 
         if (
             buoyancy >= 0.8 and
-            sub_frac >= 0.35 and
+            mobile_frac >= 0.35 and
             obj.velocity_y < -0.25 and
             obj.physics_sys is not None
         ):

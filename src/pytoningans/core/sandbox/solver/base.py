@@ -4,7 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRectF
+    from PySide6.QtCore import QRect, QRectF
     from ...api.sandbox import SandboxMaterialDTO
 
 
@@ -57,6 +57,9 @@ class SandboxSolverBase:
     _wpair_q: list[float]
 
     _last_active_bounds: Optional[QRectF]
+    _solid_hitbox_rects: list[QRect]
+    _solid_rects_dirty: bool
+    _solid_hitbox_radius_key: int
 
     @property
     def material(self) -> SandboxMaterialDTO:

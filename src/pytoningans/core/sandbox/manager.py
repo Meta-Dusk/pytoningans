@@ -144,6 +144,15 @@ class SandboxSimulation:
     def has_activity(self) -> bool:
         return self.solver.count > 0 or bool(self._emitters) or self.is_tool_active
 
+    def get_solid_hitboxes(self) -> list[QRect]:
+        if not self._entity_coupling:
+            return []
+        return self.solver.get_solid_hitbox_rects()
+
+    @property
+    def has_solid_hitboxes(self) -> bool:
+        return bool(self.get_solid_hitboxes())
+
     # ------------------------------------------------------------------
     # Configuration & material API
     # ------------------------------------------------------------------

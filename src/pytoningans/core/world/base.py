@@ -45,10 +45,11 @@ class WorldOverlayBase:
 
     _frame_all_objects: Optional[list[BaseEntity]]
     _frame_solid_colliders: Optional[list[tuple[BaseEntity, QRect]]]
+    _frame_sandbox_solids: Optional[list[QRect]]
     _frame_centers: Optional[dict[BaseEntity, tuple[float, float]]]
     _frame_aabbs: Optional[dict[BaseEntity, tuple[float, float, float, float]]]
     _frame_spatial_centers: Optional[SpatialHashGrid[tuple[BaseEntity, float, float]]]
-    _frame_spatial_solids: Optional[SpatialHashGrid[tuple[BaseEntity, QRect]]]
+    _frame_spatial_solids: Optional[SpatialHashGrid[tuple[Optional[BaseEntity], QRect]]]
 
     scene: QGraphicsScene
     capture_item: QGraphicsRectItem

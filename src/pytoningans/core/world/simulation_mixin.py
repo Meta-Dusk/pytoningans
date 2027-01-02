@@ -25,7 +25,7 @@ def _register_solid_hitboxes(
     ox: float,
     oy: float,
     frame_solids: list[tuple[BaseEntity, QRect]],
-    spatial_solids: Optional[SpatialHashGrid[tuple[BaseEntity, QRect]]],
+    spatial_solids: Optional[SpatialHashGrid[tuple[Optional[BaseEntity], QRect]]],
 ) -> None:
     if (
         obj.is_dragged
@@ -119,7 +119,7 @@ class WorldSimulationMixin(WorldOverlayBase):
         spatial_centers: Optional[SpatialHashGrid[tuple[BaseEntity, float, float]]] = (
             SpatialHashGrid(cell_size=128.0) if use_spatial else None
         )
-        spatial_solids: Optional[SpatialHashGrid[tuple[BaseEntity, QRect]]] = (
+        spatial_solids: Optional[SpatialHashGrid[tuple[Optional[BaseEntity], QRect]]] = (
             SpatialHashGrid(cell_size=128.0) if use_spatial else None
         )
 
@@ -144,10 +144,22 @@ class WorldSimulationMixin(WorldOverlayBase):
             if is_solid:
                 _register_solid_hitboxes(obj, ox, oy, frame_solids, spatial_solids)
 
+        sandbox_solids: list[QRect] = self.sandbox.get_solid_hitboxes()
+        if spatial_solids is not None and sandbox_solids:
+            for srect in sandbox_solids:
+                spatial_solids.insert_rect(
+                    (None, srect),
+                    float(srect.left()),
+                    float(srect.top()),
+                    float(srect.right()),
+                    float(srect.bottom()),
+                )
+
         self._frame_all_objects = all_objs
         self._frame_centers = frame_centers
         self._frame_aabbs = frame_aabbs
         self._frame_solid_colliders = frame_solids
+        self._frame_sandbox_solids = sandbox_solids
         self._frame_spatial_centers = spatial_centers
         self._frame_spatial_solids = spatial_solids
         return centers_qpt
@@ -264,6 +276,7 @@ class WorldSimulationMixin(WorldOverlayBase):
         finally:
             self._frame_all_objects = None
             self._frame_solid_colliders = None
+            self._frame_sandbox_solids = None
             self._frame_centers = None
             self._frame_aabbs = None
             self._frame_spatial_centers = None
