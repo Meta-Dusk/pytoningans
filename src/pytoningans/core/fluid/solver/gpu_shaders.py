@@ -256,19 +256,22 @@ void main() {
                         float pairP = pPressureK;
                         float pairC = pCohesionK;
                         float pairV = pViscK;
+                        float dsum = di + dens[j];
+                        float normP = (dsum - restDensity2) / dsum;
+                        float f;
                         if (tj != ti) {
                             vec4 mj0 = matData[tj * 3];
                             vec4 mj1 = matData[tj * 3 + 1];
                             vec4 mj2 = matData[tj * 3 + 2];
-                            pairP = 0.5 * (pPressureK + mj0.z) * 1.15;
+                            pairP = 0.5 * (pPressureK + mj0.z) * 1.35;
                             pairC = 0.0;
                             pairV = 0.5 * (pViscK + mj1.x);
                             float strat = (pMass - mj2.x) / max(0.2, pMass + mj2.x);
-                            dvy += strat * 22.0 * dt * q;
+                            dvy += strat * 260.0 * dt * q;
+                            f = pairP * max(normP, 0.55) * q;
+                        } else {
+                            f = (normP > 0.0 ? pairP : pairC) * normP * q;
                         }
-                        float dsum = di + dens[j];
-                        float normP = (dsum - restDensity2) / dsum;
-                        float f = (normP > 0.0 ? pairP : pairC) * normP * q;
                         dvx -= dirx * f;
                         dvy -= diry * f;
                         if (pairV > 0.0) {

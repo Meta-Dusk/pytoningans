@@ -35,15 +35,11 @@ but around medium effort required.
 - [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
 - [ ] Add an affection meter for pets.
 
-### [P4] Fluid Simulation Modpack
+### [P2] Fluid Simulation Modpack
 
-- [x] If optimized enough, then attempt making fluid simulations that would be able to interact with physics objects and such.
-- [x] Make a custom menu, settings, and such for managing the particles and such!
-- [x] Stabilize fluid SPH pressure (normalize by density / Endoh-accurate scaling & substepping) to eliminate "popcorn" particle jumping.
-- [x] Eliminate redundant fluid neighbor checks (cache Pass 1 neighbor pairs / 5-cell half-neighborhood traversal + spatial-grid cursor/brush queries).
-- [x] Upgrade fluid appearance & sizing: sharp `0.5x` smooth Metaball, true nearest-neighbor Pixel/Voxel Liquid renderer with configurable block scale, and larger particle sizes (up to `32px`).
-- [x] Support multiple simultaneous fluid types (per-particle fluid type/material so different fluids like Water, Slime, and Lava can coexist and interact).
-- [x] Expand entity-fluid interactions (allow mod scripts/entities to react to specific fluid types, swim/float/burn/bounce, or actively manipulate fluid particles).
+- [ ] Add some more fluid types (such as oil)
+- [ ] Try moving away from fluids, to a more "sandbox" experience instead; this would mean that the engine should also handle the usual sandbox simulations, such as sand, and not just focus on fluids only.
+- [ ] Make a better menu, where selecting particles/fluids is a lot more intuitive, such as a visual menu of what they are, making it feel more like a sandbox.
 
 ## Important Fixes
 

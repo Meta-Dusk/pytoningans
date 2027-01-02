@@ -861,3 +861,78 @@ def test_entity_fluid_reactions_lava_damage_slime_bounce_and_behavior_override(
     finally:
         em.shutdown()
         qapp.processEvents()
+
+
+def test_single_occupancy_heterogeneous_renderer_no_superimposition(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        fl = em.active_worlds[0].fluid
+        # Overlapping Water & Lava bursts placed side-by-side AND exactly coincident
+        fl.spawn_burst(110.0, 140.0, count=20, radius=10.0, speed_spread=0.0, fluid_type="water")
+        fl.spawn_burst(130.0, 140.0, count=20, radius=10.0, speed_spread=0.0, fluid_type="lava")
+        # Exact tie at (220, 140): winner-take-all must pick heaviest (Lava) with 0% blue bleed
+        for _ in range(6):
+            fl.spawn_particle(220.0, 140.0, fluid_type="water")
+            fl.spawn_particle(220.0, 140.0, fluid_type="lava")
+        fl.solver._last_active_bounds = QRectF(60.0, 90.0, 220.0, 100.0)
+
+        for mode in (FluidRenderMode.METABALL, FluidRenderMode.PIXEL):
+            fl.set_render_mode(mode)
+            canvas = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+            canvas.fill(0)
+            painter = QPainter(canvas)
+            opt = QStyleOptionGraphicsItem()
+            opt.exposedRect = QRectF(0.0, 0.0, 300.0, 300.0)
+            fl.graphics_item.paint(painter, opt, None)
+            painter.end()
+
+            has_water = False
+            has_lava = False
+            muddy_blend = 0
+            for y in range(110, 170, 2):
+                for x in range(85, 155, 2):
+                    c = canvas.pixelColor(x, y)
+                    if c.alpha() < 80:
+                        continue
+                    if c.blue() > c.red() + 40:
+                        has_water = True
+                    elif c.red() > c.blue() + 60:
+                        has_lava = True
+                    elif c.red() > 120 and c.blue() > 120 and c.green() < 110:
+                        muddy_blend += 1
+            assert has_water and has_lava, f"Missing pure hues in {mode}"
+            assert muddy_blend == 0, f"Found {muddy_blend} superimposed pixels in {mode}"
+
+            # Exact tie spot (220, 140) must resolve cleanly to Lava (red dominant, no purple blend)
+            tie_col = canvas.pixelColor(220, 140)
+            assert tie_col.alpha() > 150
+            assert tie_col.red() > tie_col.blue() + 60
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_multi_point_water_lava_steam_spreads_across_all_contacts(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        world = em.active_worlds[0]
+        fl = world.fluid
+        # Two separate Water+Lava contact zones far apart (x=80 and x=320)
+        for cx in (80.0, 320.0):
+            fl.spawn_burst(cx - 4.0, 250.0, count=8, radius=6.0, speed_spread=0.0, fluid_type="water")
+            fl.spawn_burst(cx + 4.0, 250.0, count=8, radius=6.0, speed_spread=0.0, fluid_type="lava")
+
+        for _ in range(15):
+            fl.update(0.025, 400.0, 300.0)
+
+        left_steam = sum(1 for x in world.batched_field.xs if x < 160.0)
+        right_steam = sum(1 for x in world.batched_field.xs if x > 240.0)
+        assert left_steam > 0, "Expected steam near left Water+Lava contact"
+        assert right_steam > 0, "Expected steam near right Water+Lava contact"
+    finally:
+        em.shutdown()
+        qapp.processEvents()

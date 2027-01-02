@@ -12,7 +12,10 @@ if TYPE_CHECKING:
 
 __all__ = ["FluidReactionEngine"]
 
-_STEAM_INTERVAL_SEC: float = 0.10
+_STEAM_INTERVAL_SEC: float = 0.08
+_STEAM_MIN_SEP_SQ: float = 42.0 * 42.0
+_STEAM_MAX_CHECK: int = 48
+_STEAM_MAX_EMIT: int = 5
 _LAVA_HOP_COOLDOWN_SEC: float = 0.45
 _SLIME_BOUNCE_COOLDOWN_SEC: float = 0.18
 _WATER_SPLASH_COOLDOWN_SEC: float = 0.22
@@ -69,12 +72,14 @@ class FluidReactionEngine:
         self._bounce_cd: dict[int, float] = {}
         self._splash_cd: dict[int, float] = {}
         self._steam_accum: float = 0.0
+        self._steam_cursor: int = 0
 
     def clear(self) -> None:
         self._burn_accum.clear()
         self._bounce_cd.clear()
         self._splash_cd.clear()
         self._steam_accum = 0.0
+        self._steam_cursor = 0
 
     def _tick_cooldowns(self, dt: float, alive_ids: set[int]) -> None:
         for table in (self._bounce_cd, self._splash_cd):
@@ -242,32 +247,47 @@ class FluidReactionEngine:
             return
 
         slots = solver.type_slots
-        if water_slot not in slots or not any(s in lava_slots for s in slots):
+        n: int = len(slots)
+        if n == 0 or water_slot not in slots or not any(s in lava_slots for s in slots):
             return
 
         xs = solver.xs
         ys = solver.ys
+        start: int = self._steam_cursor % n
         checked: int = 0
-        emitted: int = 0
-        for i, sl in enumerate(slots):
-            if sl not in lava_slots:
+        emitted_pts: list[tuple[float, float]] = []
+        last_idx: int = start
+
+        for offset in range(n):
+            idx: int = (start + offset) % n
+            last_idx = idx
+            if slots[idx] not in lava_slots:
                 continue
             checked += 1
-            if checked > 16 or emitted >= 2:
+            if checked > _STEAM_MAX_CHECK or len(emitted_pts) >= _STEAM_MAX_EMIT:
                 break
-            hits = solver._collect_in_circle(xs[i], ys[i], 24.0)
+            lx: float = xs[idx]
+            ly: float = ys[idx]
+            if any(
+                (lx - ex) * (lx - ex) + (ly - ey) * (ly - ey) < _STEAM_MIN_SEP_SQ
+                for ex, ey in emitted_pts
+            ):
+                continue
+            hits = solver._collect_in_circle(lx, ly, 24.0)
             if any(slots[j] == water_slot for j in hits):
                 _spawn_fx(
                     world,
-                    xs[i],
-                    ys[i] - 6.0,
-                    2,
-                    color=0xFFE2E8F0,
-                    vx_spread=22.0,
-                    vy_min=-65.0,
-                    vy_max=-30.0,
-                    radius=4.5,
-                    lifetime=0.65,
-                    gravity=-35.0,
+                    lx,
+                    ly - 6.0,
+                    1,
+                    color=0xB8E2E8F0,
+                    vx_spread=20.0,
+                    vy_min=-70.0,
+                    vy_max=-32.0,
+                    radius=random.uniform(3.5, 5.5),
+                    lifetime=0.72,
+                    gravity=-38.0,
                 )
-                emitted += 1
+                emitted_pts.append((lx, ly))
+
+        self._steam_cursor = (last_idx + 1) % n

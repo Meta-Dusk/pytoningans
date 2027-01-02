@@ -317,29 +317,31 @@ class SphPassMixin(FluidSolverBase):
         c_tab: list[float] = [float(m.cohesion) * 1.8 * dt for m in mats]
         v_tab: list[float] = [float(m.viscosity) * 0.40 for m in mats]
         m_tab: list[float] = [max(0.1, float(m.density_mass)) for m in mats]
-        strat_k: float = 22.0 * dt
+        strat_k: float = 260.0 * dt
 
         for i, j, nx, ny, q in zip(
             self._pair_i, self._pair_j, self._pair_nx, self._pair_ny, self._pair_q
         ):
             ti: int = slots[i]
             tj: int = slots[j]
+            d_sum: float = dens[i] + dens[j]
+            norm_p: float = (d_sum - two_rest) / d_sum
             if ti == tj:
                 pair_p: float = p_tab[ti]
                 pair_c: float = c_tab[ti]
                 pair_v: float = v_tab[ti]
                 strat_dy: float = 0.0
+                force: float = (
+                    pair_p * norm_p * q if norm_p > 0.0 else pair_c * norm_p * q
+                )
             else:
-                pair_p = 0.5 * (p_tab[ti] + p_tab[tj]) * 1.15
-                pair_c = 0.0
+                pair_p = 0.5 * (p_tab[ti] + p_tab[tj]) * 1.35
                 pair_v = 0.5 * (v_tab[ti] + v_tab[tj])
                 mi: float = m_tab[ti]
                 mj: float = m_tab[tj]
                 strat_dy = ((mi - mj) / (mi + mj)) * strat_k * q
-
-            d_sum: float = dens[i] + dens[j]
-            norm_p: float = (d_sum - two_rest) / d_sum
-            force: float = pair_p * norm_p * q if norm_p > 0.0 else pair_c * norm_p * q
+                eff_p: float = norm_p if norm_p > 0.55 else 0.55
+                force = pair_p * eff_p * q
             fx: float = nx * force
             fy: float = ny * force
             vxi: float = vxs[i]
