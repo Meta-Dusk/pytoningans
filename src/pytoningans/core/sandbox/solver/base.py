@@ -1,14 +1,14 @@
-"""Typed attribute base class shared by all FluidSolver mixins."""
+"""Typed attribute base class shared by all SandboxSolver mixins."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QRectF
-    from ...api.fluid import FluidMaterialDTO
+    from ...api.sandbox import SandboxMaterialDTO
 
 
-class FluidSolverBase:
+class SandboxSolverBase:
     """Declares flat-array buffers and spatial grid fields for strict mixin typing."""
 
     xs: list[float]
@@ -17,7 +17,7 @@ class FluidSolverBase:
     vys: list[float]
     densities: list[float]
     type_slots: list[int]
-    _materials: list[FluidMaterialDTO]
+    _materials: list[SandboxMaterialDTO]
     _type_id_to_slot: dict[str, int]
     _active_slot: int
     max_particles: int
@@ -59,7 +59,7 @@ class FluidSolverBase:
     _last_active_bounds: Optional[QRectF]
 
     @property
-    def material(self) -> FluidMaterialDTO:
+    def material(self) -> SandboxMaterialDTO:
         return self._materials[self._active_slot]
 
     def _rebuild_mobile_grid(self) -> None:

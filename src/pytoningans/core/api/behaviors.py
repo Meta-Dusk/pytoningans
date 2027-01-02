@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
-    from .fluid import FluidContactDTO
+    from .sandbox import SandboxContactDTO
     from .protocol import IBaseEntity, IItem, IEntity, IStructure
     from .types import InteractionType, Pos2D, SeekTarget
 
@@ -47,10 +47,10 @@ class BaseEntityBehavior:
         """
         return False
 
-    def on_fluid_contact(self, entity: IEntity, contact: FluidContactDTO) -> bool:
+    def on_sandbox_contact(self, entity: IEntity, contact: SandboxContactDTO) -> bool:
         """
-        Called when the entity overlaps simulated fluid particles.
-        Return True to suppress built-in fluid reactions (e.g. Lava damage, Slime bounce).
+        Called when the entity overlaps simulated sandbox materials.
+        Return True to suppress built-in reactions (e.g. Lava/Acid damage, Slime bounce).
         """
         return False
 
@@ -196,12 +196,12 @@ class BaseStructureBehavior:
         """
         return False
 
-    def on_fluid_contact(
-        self, structure: IStructure, contact: FluidContactDTO
+    def on_sandbox_contact(
+        self, structure: IStructure, contact: SandboxContactDTO
     ) -> bool:
         """
-        Called when the structure overlaps simulated fluid particles.
-        Return True to mark the fluid contact as handled.
+        Called when the structure overlaps simulated sandbox materials.
+        Return True to mark the sandbox contact as handled.
         """
         return False
 
@@ -294,10 +294,10 @@ class BaseItemBehavior:
         """
         return False
 
-    def on_fluid_contact(self, item: IItem, contact: FluidContactDTO) -> bool:
+    def on_sandbox_contact(self, item: IItem, contact: SandboxContactDTO) -> bool:
         """
-        Called when the item overlaps simulated fluid particles.
-        Return True to suppress built-in fluid reactions.
+        Called when the item overlaps simulated sandbox materials.
+        Return True to suppress built-in sandbox reactions.
         """
         return False
 

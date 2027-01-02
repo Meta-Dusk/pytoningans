@@ -1,45 +1,47 @@
-"""Public FluidSolver facade composing grid, SPH pass, boundary, and coupling mixins."""
+"""
+Public SandboxSolver facade composing grid, SPH/multi-phase, boundary, and coupling mixins.
+"""
 from __future__ import annotations
 
 import math, random
+from dataclasses import replace
 from typing import TYPE_CHECKING, Optional, Sequence
 
 from PySide6.QtCore import QRectF
 
-from ...api.fluid import (
-    FLUID_PRESETS,
-    FluidMaterialDTO,
-    FluidPresetId,
-    FluidSampleDTO,
+from ...api.sandbox import (
+    SANDBOX_PRESETS,
+    SandboxMaterialDTO,
+    SandboxMaterialPhase,
+    SandboxPresetId,
+    SandboxSampleDTO,
 )
-from dataclasses import replace
 from .boundaries import BoundaryCollisionMixin
-from .constants import MAX_FLUID_TYPES
+from .constants import MAX_SANDBOX_TYPES
 from .coupling import EntityCouplingMixin
-from .gpu_backend import get_shared_fluid_gpu_backend
-from .grid import FluidGridMixin
+from .gpu_backend import get_shared_sandbox_gpu_backend
+from .grid import SandboxGridMixin
 from .sph_pass import SphPassMixin
 
 if TYPE_CHECKING:
     from .constants import RectBounds
 
 
-class FluidSolver(
-    FluidGridMixin,
+class SandboxSolver(
+    SandboxGridMixin,
     SphPassMixin,
     BoundaryCollisionMixin,
     EntityCouplingMixin,
 ):
     """
-    Compact flat-list 2D 3-rule SPH fluid solver (inspired by Yusuke Endoh /
-    a3kino's ASCII Fluid) with separate mobile/wall spatial grids, single-walk
-    5-cell pair caching, density-normalized pressure, and 2x substepping.
+    Compact flat-list 2D multi-phase sandbox solver (Liquid SPH, granular
+    Powder with Coulomb friction, static Solid terrain, and buoyant Gas).
     """
 
     def __init__(
         self,
         *,
-        material: Optional[FluidMaterialDTO] = None,
+        material: Optional[SandboxMaterialDTO] = None,
         max_particles: int = 1000,
     ) -> None:
         self.xs: list[float] = []
@@ -48,17 +50,9 @@ class FluidSolver(
         self.vys: list[float] = []
         self.densities: list[float] = []
         self.type_slots: list[int] = []
-        self._materials: list[FluidMaterialDTO] = [
-            FLUID_PRESETS[FluidPresetId.WATER],
-            FLUID_PRESETS[FluidPresetId.SLIME],
-            FLUID_PRESETS[FluidPresetId.LAVA],
-            FLUID_PRESETS[FluidPresetId.ZERO_G],
-        ]
+        self._materials: list[SandboxMaterialDTO] = list(SANDBOX_PRESETS.values())
         self._type_id_to_slot: dict[str, int] = {
-            FluidPresetId.WATER.value: 0,
-            FluidPresetId.SLIME.value: 1,
-            FluidPresetId.LAVA.value: 2,
-            FluidPresetId.ZERO_G.value: 3,
+            pid.value: idx for idx, pid in enumerate(SANDBOX_PRESETS.keys())
         }
         self._active_slot: int = 0
         if material is not None:
@@ -101,13 +95,13 @@ class FluidSolver(
         self._last_active_bounds: Optional[QRectF] = None
 
     @property
-    def material(self) -> FluidMaterialDTO:
+    def material(self) -> SandboxMaterialDTO:
         return self._materials[self._active_slot]
 
     @material.setter
-    def material(self, value: FluidMaterialDTO) -> None:
+    def material(self, value: SandboxMaterialDTO) -> None:
         cur_id: str = self._materials[self._active_slot].id
-        updated: FluidMaterialDTO = (
+        updated: SandboxMaterialDTO = (
             value if value.id == cur_id else replace(value, id=cur_id)
         )
         self._materials[self._active_slot] = updated
@@ -120,42 +114,42 @@ class FluidSolver(
     def count(self) -> int:
         return len(self.xs)
 
-    def register_material(self, type_id: str, material: FluidMaterialDTO) -> int:
+    def register_material(self, type_id: str, material: SandboxMaterialDTO) -> int:
         norm: str = str(type_id).strip().lower() or "water"
-        mat: FluidMaterialDTO = (
+        mat: SandboxMaterialDTO = (
             material if material.id == norm else replace(material, id=norm)
         )
         existing: Optional[int] = self._type_id_to_slot.get(norm)
         if existing is not None:
             self._materials[existing] = mat
             return existing
-        if len(self._materials) >= MAX_FLUID_TYPES:
+        if len(self._materials) >= MAX_SANDBOX_TYPES:
             return self._active_slot
         slot: int = len(self._materials)
         self._materials.append(mat)
         self._type_id_to_slot[norm] = slot
         return slot
 
-    def resolve_slot(self, fluid_type: Optional[FluidPresetId | str]) -> int:
-        if fluid_type is None:
+    def resolve_slot(self, material_type: Optional[SandboxPresetId | str]) -> int:
+        if material_type is None:
             return self._active_slot
         norm: str = (
-            fluid_type.value
-            if isinstance(fluid_type, FluidPresetId)
-            else str(fluid_type).strip().lower()
+            material_type.value
+            if isinstance(material_type, SandboxPresetId)
+            else str(material_type).strip().lower()
         )
         existing: Optional[int] = self._type_id_to_slot.get(norm)
         if existing is not None:
             return existing
-        for pid, dto in FLUID_PRESETS.items():
+        for pid, dto in SANDBOX_PRESETS.items():
             if pid.value == norm or dto.name.lower() == norm:
                 return self._type_id_to_slot[pid.value]
         return self._active_slot
 
-    def get_material(self, type_id: FluidPresetId | str) -> FluidMaterialDTO:
+    def get_material(self, type_id: SandboxPresetId | str) -> SandboxMaterialDTO:
         return self._materials[self.resolve_slot(type_id)]
 
-    def get_material_by_slot(self, slot: int) -> FluidMaterialDTO:
+    def get_material_by_slot(self, slot: int) -> SandboxMaterialDTO:
         if 0 <= slot < len(self._materials):
             return self._materials[slot]
         return self._materials[0]
@@ -165,21 +159,24 @@ class FluidSolver(
 
     def get_type_counts(self) -> dict[str, int]:
         counts: dict[str, int] = {}
-        mats: list[FluidMaterialDTO] = self._materials
+        mats: list[SandboxMaterialDTO] = self._materials
         for sl in self.type_slots:
             tid: str = mats[sl].id
             counts[tid] = counts.get(tid, 0) + 1
         return counts
 
-    def set_active_type(self, type_id: FluidPresetId | str) -> int:
+    def set_active_type(self, type_id: SandboxPresetId | str) -> int:
         self._active_slot = self.resolve_slot(type_id)
         return self._active_slot
 
-    def replace_all_type(self, type_id: FluidPresetId | str) -> None:
+    def replace_all_type(self, type_id: SandboxPresetId | str) -> None:
         slot: int = self.resolve_slot(type_id)
         self._active_slot = slot
         if self.type_slots:
             self.type_slots = [slot] * len(self.type_slots)
+            if self._materials[slot].phase == SandboxMaterialPhase.SOLID:
+                self.vxs = [0.0] * len(self.vxs)
+                self.vys = [0.0] * len(self.vys)
 
     @property
     def wall_particle_count(self) -> int:
@@ -248,9 +245,12 @@ class FluidSolver(
         vy: float = 0.0,
         *,
         recycle: bool = False,
-        fluid_type: Optional[FluidPresetId | str] = None,
+        material_type: Optional[SandboxPresetId | str] = None,
     ) -> bool:
-        slot: int = self.resolve_slot(fluid_type)
+        slot: int = self.resolve_slot(material_type)
+        is_solid: bool = self._materials[slot].phase == SandboxMaterialPhase.SOLID
+        p_vx: float = 0.0 if is_solid else float(vx)
+        p_vy: float = 0.0 if is_solid else float(vy)
         n: int = len(self.xs)
         if n >= self.max_particles:
             if not recycle or n == 0:
@@ -258,8 +258,8 @@ class FluidSolver(
             idx: int = self._recycle_cursor % n
             self.xs[idx] = float(x)
             self.ys[idx] = float(y)
-            self.vxs[idx] = float(vx)
-            self.vys[idx] = float(vy)
+            self.vxs[idx] = p_vx
+            self.vys[idx] = p_vy
             self.type_slots[idx] = slot
             if idx < len(self.densities):
                 self.densities[idx] = 1.0
@@ -268,8 +268,8 @@ class FluidSolver(
             return True
         self.xs.append(float(x))
         self.ys.append(float(y))
-        self.vxs.append(float(vx))
-        self.vys.append(float(vy))
+        self.vxs.append(p_vx)
+        self.vys.append(p_vy)
         self.densities.append(1.0)
         self.type_slots.append(slot)
         self._grid_count = 0
@@ -286,7 +286,7 @@ class FluidSolver(
         vy: float = 0.0,
         speed_spread: float = 90.0,
         recycle: bool = False,
-        fluid_type: Optional[FluidPresetId | str] = None,
+        material_type: Optional[SandboxPresetId | str] = None,
     ) -> int:
         spawned: int = 0
         rad: float = max(0.0, float(radius))
@@ -303,7 +303,7 @@ class FluidSolver(
                 vx + math.cos(sang) * spd,
                 vy + math.sin(sang) * spd,
                 recycle=recycle,
-                fluid_type=fluid_type,
+                material_type=material_type,
             )
             if ok:
                 spawned += 1
@@ -339,7 +339,12 @@ class FluidSolver(
         ys: list[float] = self.ys
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
+        slots: list[int] = self.type_slots
+        mats: list[SandboxMaterialDTO] = self._materials
+        affected: int = 0
         for i in hits:
+            if mats[slots[i]].phase == SandboxMaterialPhase.SOLID:
+                continue
             dx: float = xs[i] - x
             dy: float = ys[i] - y
             d2: float = dx * dx + dy * dy
@@ -349,7 +354,8 @@ class FluidSolver(
             falloff: float = 1.0 - min(1.0, d * inv_r)
             vxs[i] += (nx * strength - ny * swirl) * falloff
             vys[i] += (ny * strength + nx * swirl) * falloff
-        return len(hits)
+            affected += 1
+        return affected
 
     def apply_cursor_wake(
         self,
@@ -360,7 +366,7 @@ class FluidSolver(
         *,
         radius: float = 38.0,
     ) -> int:
-        """Applies directional wake velocity to particles near the moving cursor."""
+        """Applies directional wake velocity to mobile particles near the moving cursor."""
         hits: list[int] = self._collect_in_circle(cx, cy, radius)
         if not hits:
             return 0
@@ -369,14 +375,20 @@ class FluidSolver(
         ys: list[float] = self.ys
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
+        slots: list[int] = self.type_slots
+        mats: list[SandboxMaterialDTO] = self._materials
         push_x: float = cdx * 16.0
         push_y: float = cdy * 16.0
+        affected: int = 0
         for i in hits:
+            if mats[slots[i]].phase == SandboxMaterialPhase.SOLID:
+                continue
             d: float = math.hypot(xs[i] - cx, ys[i] - cy)
             falloff: float = 1.0 - min(1.0, d * inv_r)
             vxs[i] += push_x * falloff
             vys[i] += push_y * falloff
-        return len(hits)
+            affected += 1
+        return affected
 
     def push_from_rising_floor(
         self,
@@ -385,7 +397,7 @@ class FluidSolver(
         *,
         horizontal_bounds: Optional[tuple[float, float]] = None,
     ) -> int:
-        """Lifts fluid particles upward when an auto-hide taskbar rises."""
+        """Lifts mobile particles upward when an auto-hide taskbar rises."""
         n: int = len(self.xs)
         if n == 0:
             return 0
@@ -396,7 +408,11 @@ class FluidSolver(
         xs: list[float] = self.xs
         ys: list[float] = self.ys
         vys: list[float] = self.vys
+        slots: list[int] = self.type_slots
+        mats: list[SandboxMaterialDTO] = self._materials
         for i in range(n):
+            if mats[slots[i]].phase == SandboxMaterialPhase.SOLID:
+                continue
             px: float = xs[i]
             if horizontal_bounds is not None and (
                 px < horizontal_bounds[0] - r or px > horizontal_bounds[1] + r
@@ -409,15 +425,15 @@ class FluidSolver(
                 lifted += 1
         return lifted
 
-    def sample_at(self, x: float, y: float, radius: float = 40.0) -> FluidSampleDTO:
+    def sample_at(self, x: float, y: float, radius: float = 40.0) -> SandboxSampleDTO:
         hits: list[int] = self._collect_in_circle(x, y, radius)
         count: int = len(hits)
         if count == 0:
-            return FluidSampleDTO(count=0, vx=0.0, vy=0.0, density=0.0)
+            return SandboxSampleDTO(count=0, vx=0.0, vy=0.0, density=0.0)
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
         slots: list[int] = self.type_slots
-        mats: list[FluidMaterialDTO] = self._materials
+        mats: list[SandboxMaterialDTO] = self._materials
         sum_vx: float = sum(vxs[i] for i in hits)
         sum_vy: float = sum(vys[i] for i in hits)
         tcounts: dict[str, int] = {}
@@ -430,7 +446,7 @@ class FluidSolver(
         dom_type: str = ordered[0][0] if ordered else ""
         pr: float = max(3.0, self.material.particle_radius)
         capacity: float = max(1.0, (math.pi * radius * radius) / (pr * pr * 3.2))
-        return FluidSampleDTO(
+        return SandboxSampleDTO(
             count=count,
             vx=sum_vx / count,
             vy=sum_vy / count,
@@ -492,7 +508,7 @@ class FluidSolver(
         self._rebuild_wall_grid_if_dirty()
 
         if use_gpu:
-            gpu = get_shared_fluid_gpu_backend()
+            gpu = get_shared_sandbox_gpu_backend()
             if gpu is not None:
                 gpu_substeps: int = 2 if dt > 0.012 else 1
                 ok: bool = gpu.step_particles(

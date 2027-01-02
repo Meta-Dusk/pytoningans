@@ -35,11 +35,11 @@ but around medium effort required.
 - [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
 - [ ] Add an affection meter for pets.
 
-### [P2] Fluid Simulation Modpack
+### [P2] PyPixelSimBox (Sandbox Modpack)
 
-- [ ] Add some more fluid types (such as oil)
-- [ ] Try moving away from fluids, to a more "sandbox" experience instead; this would mean that the engine should also handle the usual sandbox simulations, such as sand, and not just focus on fluids only.
-- [ ] Make a better menu, where selecting particles/fluids is a lot more intuitive, such as a visual menu of what they are, making it feel more like a sandbox.
+- [x] Add some more fluid types (such as oil)
+- [x] Try moving away from fluids, to a more "sandbox" experience instead; this would mean that the engine should also handle the usual sandbox simulations, such as sand, and not just focus on fluids only.
+- [x] Make a better menu, where selecting particles/fluids is a lot more intuitive, such as a visual menu of what they are, making it feel more like a sandbox.
 
 ## Important Fixes
 

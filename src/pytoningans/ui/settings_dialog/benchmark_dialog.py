@@ -23,7 +23,7 @@ from shiboken6 import isValid
 
 from ...core.benchmark import (
     DEFAULT_ACCEL_ENTITY_COUNT,
-    DEFAULT_ACCEL_FLUID_COUNT,
+    DEFAULT_ACCEL_SANDBOX_COUNT,
     DEFAULT_ACCEL_PARTICLE_COUNT,
     DEFAULT_BENCHMARK_COUNTS,
     DEFAULT_TICKS_PER_STAGE,
@@ -34,7 +34,7 @@ from ...core.benchmark import (
     recommend_from_stages,
     run_benchmark_stage,
     run_entity_accel_comparison,
-    run_fluid_accel_comparison,
+    run_sandbox_accel_comparison,
     run_particle_accel_comparison,
 )
 from ...core.settings import SettingsManager
@@ -99,7 +99,7 @@ class SystemBenchmarkDialog(QDialog):
             f"synthetic entities off-screen and compares standard vs accelerated "
             f"pipelines ({DEFAULT_ACCEL_ENTITY_COUNT} entities, "
             f"{DEFAULT_ACCEL_PARTICLE_COUNT} particles, "
-            f"{DEFAULT_ACCEL_FLUID_COUNT} fluid particles). "
+            f"{DEFAULT_ACCEL_SANDBOX_COUNT} sandbox particles). "
             f"Active desktop entities are not affected. "
             f"(Detected CPU threads: {os.cpu_count() or 1})"
         )
@@ -305,10 +305,11 @@ class SystemBenchmarkDialog(QDialog):
             self._append_comparison_row(comp)
         elif self._stage_idx == entity_stage_count + 2:
             self.status_lbl.setText(
-                f"Comparing {DEFAULT_ACCEL_FLUID_COUNT} fluid particles: CPU vs GL 4.3 Compute "
+                f"Comparing {DEFAULT_ACCEL_SANDBOX_COUNT} sandbox particles: "
+                "CPU vs GL 4.3 Compute "
                 f"({self._stage_idx + 1}/{self._total_steps})..."
             )
-            comp = run_fluid_accel_comparison(DEFAULT_ACCEL_FLUID_COUNT)
+            comp = run_sandbox_accel_comparison(DEFAULT_ACCEL_SANDBOX_COUNT)
             self._comparisons.append(comp)
             self._append_comparison_row(comp)
         else:

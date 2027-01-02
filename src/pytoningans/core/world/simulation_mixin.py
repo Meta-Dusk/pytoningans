@@ -1,4 +1,4 @@
-"""Per-tick snapshot, physics/particle/fluid orchestration, and floating text mixin."""
+"""Per-tick snapshot, physics/particle/sandbox orchestration, and floating text mixin."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Optional, cast
@@ -55,7 +55,7 @@ def _register_solid_hitboxes(
 
 
 class WorldSimulationMixin(WorldOverlayBase):
-    """Builds per-tick spatial snapshots and steps particles, fluids, and floating text."""
+    """Builds per-tick spatial snapshots and steps particles, sandbox, and floating text."""
 
     def spawn_damage_number(
         self, amount: int, scene_pos: QPointF, *, is_heal: bool = False
@@ -159,7 +159,7 @@ class WorldSimulationMixin(WorldOverlayBase):
             + len(self.active_items)
             + len(self.particle_manager.active_particles)
             + self.batched_field.count
-            + self.fluid.count
+            + self.sandbox.count
         )
 
     def _step_world_particles(
@@ -198,15 +198,15 @@ class WorldSimulationMixin(WorldOverlayBase):
         elif self._batched_field_item.isVisible():
             self._batched_field_item.setVisible(False)
 
-    def _step_world_fluid(
+    def _step_world_sandbox(
         self,
         dt: int,
         frame_solids_ref: Optional[list[tuple[BaseEntity, QRect]]],
     ) -> None:
-        if not self.fluid.has_activity:
+        if not self.sandbox.has_activity:
             return
         self._accel_status = evaluate_accel_status(self._compute_total_load())
-        scene_rect_fl: QRectF = self.scene.sceneRect()
+        scene_rect_sb: QRectF = self.scene.sceneRect()
         cursor_local: Optional[tuple[float, float]] = None
         if self._overlay().isVisible():
             g_pos: QPoint = QCursor.pos()
@@ -215,10 +215,10 @@ class WorldSimulationMixin(WorldOverlayBase):
             ly: float = float(g_pos.y() - geom.y())
             if 0.0 <= lx <= geom.width() and 0.0 <= ly <= geom.height():
                 cursor_local = (lx, ly)
-        self.fluid.update(
+        self.sandbox.update(
             dt / 1000.0,
-            scene_rect_fl.width(),
-            scene_rect_fl.height(),
+            scene_rect_sb.width(),
+            scene_rect_sb.height(),
             window_rects=self.active_window_rects,
             taskbar_rects=self.active_taskbar_rects,
             solid_colliders=frame_solids_ref,
@@ -270,7 +270,7 @@ class WorldSimulationMixin(WorldOverlayBase):
             self._frame_spatial_solids = None
 
         self._step_world_particles(dt, frame_aabbs_ref)
-        self._step_world_fluid(dt, frame_solids_ref)
+        self._step_world_sandbox(dt, frame_solids_ref)
 
         if self._overlay().isVisible():
             self._overlay()._sync_os_click_through()

@@ -11,7 +11,7 @@ if TYPE_CHECKING:
     from ..entity import BaseEntity, BaseItem, BaseStructure, Entity
     from ..entity.indicators import FloatingTextItem
     from ..entity_manager import EntityManager
-    from ..fluid import FluidSimulation
+    from ..sandbox import SandboxSimulation
     from ..hardware_accel import (
         BatchedFieldItem,
         BatchedParticleField,
@@ -55,7 +55,7 @@ class WorldOverlayBase:
     _spawning_input_capture: bool
     _os_click_through: Optional[bool]
 
-    fluid: FluidSimulation
+    sandbox: SandboxSimulation
     batched_field: BatchedParticleField
     particle_manager: ParticleManager
     _batched_field_item: BatchedFieldItem

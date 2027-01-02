@@ -1,4 +1,4 @@
-"""Offscreen OpenGL 4.3 Core compute-shader backend for the 2D SPH fluid solver."""
+"""Offscreen OpenGL 4.3 Core compute-shader backend for the 2D sandbox solver."""
 from __future__ import annotations
 
 import array, ctypes, sys
@@ -29,13 +29,13 @@ from .gpu_shaders import (
 
 if TYPE_CHECKING:
     from PySide6.QtCore import QCoreApplication
-    from ...api.fluid import FluidMaterialDTO
+    from ...api.sandbox import SandboxMaterialDTO
     from .constants import RectBounds
 
 __all__ = [
-    "FluidGpuComputeBackend",
-    "get_shared_fluid_gpu_backend",
-    "release_shared_fluid_gpu_backend",
+    "SandboxGpuComputeBackend",
+    "get_shared_sandbox_gpu_backend",
+    "release_shared_sandbox_gpu_backend",
 ]
 
 _GL_SHADER_STORAGE_BUFFER: int = 0x90D2
@@ -66,8 +66,8 @@ def _compile_compute_program(source: str) -> QOpenGLShaderProgram:
     return prog
 
 
-class FluidGpuComputeBackend:
-    """Runs 2D 3-rule SPH fluid passes offscreen on OpenGL 4.3 Core compute shaders."""
+class SandboxGpuComputeBackend:
+    """Runs 2D 4-phase sandbox passes offscreen on OpenGL 4.3 Core compute shaders."""
 
     def __init__(self) -> None:
         fmt = QSurfaceFormat()
@@ -306,9 +306,9 @@ class FluidGpuComputeBackend:
         bounds_h: float,
         dt: float,
         substeps: int,
-        material: FluidMaterialDTO,
+        material: SandboxMaterialDTO,
         type_slots: list[int],
-        materials: Sequence[FluidMaterialDTO],
+        materials: Sequence[SandboxMaterialDTO],
         h: float,
         cols: int,
         rows: int,
@@ -320,9 +320,7 @@ class FluidGpuComputeBackend:
         obstacle_rects: Sequence[RectBounds],
         taskbar_rects: Sequence[RectBounds],
     ) -> bool:
-        """
-        Executes `substeps` SPH ticks on GPU and writes updated arrays back in-place.
-        """
+        """Executes `substeps` multi-phase ticks on GPU and writes updated arrays back."""
         n: int = len(xs)
         if n <= 0 or self._destroyed:
             return False
@@ -436,9 +434,7 @@ class FluidGpuComputeBackend:
             self._ctx.doneCurrent()
 
     def last_gl_error(self) -> int:
-        """
-        Returns the latest OpenGL error code while making the context current briefly.
-        """
+        """Returns the latest OpenGL error code while making the context current briefly."""
         if self._destroyed or not isValid(self._ctx) or not isValid(self._surface):
             return 0
         if not self._ctx.makeCurrent(self._surface):
@@ -471,12 +467,12 @@ class FluidGpuComputeBackend:
             self._surface.destroy()
 
 
-_shared_backend: Optional[FluidGpuComputeBackend] = None
+_shared_backend: Optional[SandboxGpuComputeBackend] = None
 _shared_init_failed: bool = False
 last_init_error: str = ""
 
 
-def get_shared_fluid_gpu_backend() -> Optional[FluidGpuComputeBackend]:
+def get_shared_sandbox_gpu_backend() -> Optional[SandboxGpuComputeBackend]:
     """Lazily creates and returns the shared offscreen OpenGL 4.3 compute backend."""
     global _shared_backend, _shared_init_failed, last_init_error
     if _shared_backend is not None:
@@ -491,7 +487,7 @@ def get_shared_fluid_gpu_backend() -> Optional[FluidGpuComputeBackend]:
     if QThread.currentThread() != app.thread():
         return None
     try:
-        _shared_backend = FluidGpuComputeBackend()
+        _shared_backend = SandboxGpuComputeBackend()
         last_init_error = ""
         return _shared_backend
     except Exception as exc:
@@ -500,10 +496,10 @@ def get_shared_fluid_gpu_backend() -> Optional[FluidGpuComputeBackend]:
         return None
 
 
-def release_shared_fluid_gpu_backend() -> None:
+def release_shared_sandbox_gpu_backend() -> None:
     """Destroys the shared OpenGL compute backend and resets lazy init state."""
     global _shared_backend, _shared_init_failed, last_init_error
-    backend: Optional[FluidGpuComputeBackend] = _shared_backend
+    backend: Optional[SandboxGpuComputeBackend] = _shared_backend
     _shared_backend = None
     _shared_init_failed = False
     last_init_error = ""

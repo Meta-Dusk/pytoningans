@@ -4,7 +4,7 @@ from __future__ import annotations
 import math
 from typing import TYPE_CHECKING, Sequence
 
-from .base import FluidSolverBase
+from .base import SandboxSolverBase
 from .constants import MAX_WALL_PARTICLES
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ def _append_rect_perimeter(
         wys.append(py)
 
 
-class FluidGridMixin(FluidSolverBase):
+class SandboxGridMixin(SandboxSolverBase):
     """Handles flat mobile/wall spatial hash grids and circle neighborhood queries."""
 
     def _clear_mobile_grid(self) -> None:
@@ -134,9 +134,9 @@ class FluidGridMixin(FluidSolverBase):
 
     def _rebuild_mobile_grid(self) -> None:
         self._clear_mobile_grid()
-        n_fluid: int = len(self.xs)
-        if len(self._particle_next) < n_fluid:
-            self._particle_next.extend([-1] * (n_fluid - len(self._particle_next)))
+        n_total: int = len(self.xs)
+        if len(self._particle_next) < n_total:
+            self._particle_next.extend([-1] * (n_total - len(self._particle_next)))
 
         inv_cs: float = 1.0 / self._cell_size
         cols: int = self._grid_cols
@@ -149,7 +149,7 @@ class FluidGridMixin(FluidSolverBase):
         ys: list[float] = self.ys
 
         used_app = used.append
-        for i in range(n_fluid):
+        for i in range(n_total):
             cx: int = int(xs[i] * inv_cs)
             if cx < 0:
                 cx = 0
@@ -167,7 +167,7 @@ class FluidGridMixin(FluidSolverBase):
             pnext[i] = prev
             head[cell_idx] = i
 
-        self._grid_count = n_fluid
+        self._grid_count = n_total
 
     def _rebuild_wall_grid_if_dirty(self) -> None:
         if not self._wall_grid_dirty:

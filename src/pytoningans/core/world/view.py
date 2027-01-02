@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, cast
 from PySide6.QtCore import QEvent, QObject, Qt
 from PySide6.QtWidgets import QGraphicsScene, QGraphicsView
 
-from ..api.fluid import FluidToolMode
+from ..api.sandbox import SandboxToolMode
 
 if TYPE_CHECKING:
     from PySide6.QtGui import QKeyEvent, QMouseEvent
@@ -44,15 +44,15 @@ class WorldView(QGraphicsView):
             case QEvent.Type.MouseMove:
                 return spawning_sys.handle_mouse_move(
                     self.overlay, mouse_ev
-                ) or self.overlay.fluid.handle_mouse_move(mouse_ev)
+                ) or self.overlay.sandbox.handle_mouse_move(mouse_ev)
             case QEvent.Type.MouseButtonPress:
                 return spawning_sys.handle_mouse_press(
                     self.overlay, mouse_ev
-                ) or self.overlay.fluid.handle_mouse_press(mouse_ev)
+                ) or self.overlay.sandbox.handle_mouse_press(mouse_ev)
             case QEvent.Type.MouseButtonRelease:
                 return spawning_sys.handle_mouse_release(
                     self.overlay, mouse_ev
-                ) or self.overlay.fluid.handle_mouse_release(mouse_ev)
+                ) or self.overlay.sandbox.handle_mouse_release(mouse_ev)
         return False
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
@@ -64,12 +64,12 @@ class WorldView(QGraphicsView):
         for entity in self.overlay.active_entities:
             if entity.is_cursor_grabbed:
                 entity.release_cursor()
-        cancelled_fluid: bool = False
+        cancelled_sandbox: bool = False
         for world in self.overlay.entity_manager.active_worlds:
-            if world.fluid.is_tool_active:
-                world.fluid.set_active_tool(FluidToolMode.NONE)
-                cancelled_fluid = True
-        return cancelled_fluid
+            if world.sandbox.is_tool_active:
+                world.sandbox.set_active_tool(SandboxToolMode.NONE)
+                cancelled_sandbox = True
+        return cancelled_sandbox
 
     def keyPressEvent(self, event: QKeyEvent) -> None:
         from ..keybinds import KeybindAction, KeybindManager

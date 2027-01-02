@@ -97,7 +97,7 @@ class WorldTaskbarMixin(WorldOverlayBase):
         self.scene.setSceneRect(0, 0, overlay_geom.width(), overlay_geom.height())
         self.capture_item.setRect(0, 0, overlay_geom.width(), overlay_geom.height())
         self._batched_field_item.set_bounds(overlay_geom.width(), overlay_geom.height())
-        self.fluid.set_bounds(overlay_geom.width(), overlay_geom.height())
+        self.sandbox.set_bounds(overlay_geom.width(), overlay_geom.height())
         self._overlay().setGeometry(overlay_geom)
         self._last_scene_height = overlay_geom.height()
         if (
@@ -122,7 +122,7 @@ class WorldTaskbarMixin(WorldOverlayBase):
         dt_scale: float = max(1.0, dt_ms / 16.0)
         kick: float = min(18.0, max(5.5, (rise_px / dt_scale) * 1.4))
 
-        self.fluid.push_from_rising_floor(
+        self.sandbox.push_from_rising_floor(
             new_floor_y, rise_px, horizontal_bounds=horizontal_bounds
         )
         for obj in (*self.active_entities, *self.active_items, *self.active_structures):

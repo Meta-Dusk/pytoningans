@@ -1,13 +1,13 @@
-"""GLSL 430 compute shaders and std430 packing helpers for GPU SPH fluid simulation."""
+"""GLSL 430 compute shaders and std430 packing helpers for GPU multi-phase sandbox simulation."""
 from __future__ import annotations
 
 import array, struct
 from typing import TYPE_CHECKING, Sequence
 
-from .constants import FRAME_TO_SEC, MAX_FLUID_TYPES
+from .constants import FRAME_TO_SEC, MAX_SANDBOX_TYPES, phase_to_int
 
 if TYPE_CHECKING:
-    from ...api.fluid import FluidMaterialDTO
+    from ...api.sandbox import SandboxMaterialDTO
     from .constants import RectBounds
 
 __all__ = [
@@ -17,7 +17,7 @@ __all__ = [
     "SHADER_FORCES_INTEGRATE",
     "PARAMS_STRUCT_FMT",
     "PARAMS_BYTE_SIZE",
-    "MAX_GPU_FLUID_TYPES",
+    "MAX_GPU_SANDBOX_TYPES",
     "MAT_TABLE_BYTE_SIZE",
     "pack_sim_params",
     "pack_rects",
@@ -27,9 +27,9 @@ __all__ = [
 # 24 × 4-byte scalars (zero std430 padding)
 PARAMS_STRUCT_FMT: str = "4i17f3i"
 PARAMS_BYTE_SIZE: int = struct.calcsize(PARAMS_STRUCT_FMT)  # 96 bytes
-MAX_GPU_FLUID_TYPES: int = MAX_FLUID_TYPES
+MAX_GPU_SANDBOX_TYPES: int = MAX_SANDBOX_TYPES  # 32
 MAT_VEC4_STRIDE: int = 3
-MAT_TABLE_BYTE_SIZE: int = MAX_GPU_FLUID_TYPES * MAT_VEC4_STRIDE * 16  # 768 bytes
+MAT_TABLE_BYTE_SIZE: int = MAX_GPU_SANDBOX_TYPES * MAT_VEC4_STRIDE * 16  # 1536 bytes
 
 _PARAMS_BLOCK: str = """
 layout(std430, binding = 5) readonly buffer Params {
@@ -111,11 +111,20 @@ layout(std430, binding = 3) writeonly buffer Densities { float dens[]; };
 layout(std430, binding = 6) readonly buffer WallPos { float wpos[]; };
 layout(std430, binding = 7) readonly buffer WallHead { int whead[]; };
 layout(std430, binding = 8) readonly buffer WallNext { int wnext[]; };
+layout(std430, binding = 10) readonly buffer MaterialTable { vec4 matData[96]; };
+layout(std430, binding = 11) readonly buffer TypeSlots { int typeSlot[]; };
 
 void main() {
     uint i = gl_GlobalInvocationID.x;
     int idx = int(i);
     if (idx >= count) return;
+    int ti = clamp(typeSlot[idx], 0, 31);
+    int phaseI = int(matData[ti * 3 + 2].y + 0.5);
+    if (phaseI == 2) {
+        dens[idx] = wallBaseDens;
+        return;
+    }
+
     int N = count;
     float xi = s[idx];
     float yi = s[N + idx];
@@ -138,7 +147,15 @@ void main() {
                     float d2 = dx * dx + dy * dy;
                     if (d2 < h2) {
                         float q = (d2 < 1e-6) ? 1.0 : (1.0 - sqrt(d2) * invH);
-                        d_acc += q * q;
+                        int tj = clamp(typeSlot[j], 0, 31);
+                        int phaseJ = int(matData[tj * 3 + 2].y + 0.5);
+                        if (phaseJ == 2) {
+                            d_acc += q * q * 1.5;
+                        } else if (phaseJ == 3 && phaseI != 3) {
+                            d_acc += q * q * 0.15;
+                        } else {
+                            d_acc += q * q;
+                        }
                     }
                 }
                 j = pnext[j];
@@ -186,7 +203,7 @@ layout(std430, binding = 6) readonly buffer WallPos { float wpos[]; };
 layout(std430, binding = 7) readonly buffer WallHead { int whead[]; };
 layout(std430, binding = 8) readonly buffer WallNext { int wnext[]; };
 layout(std430, binding = 9) readonly buffer Rects { vec4 rects[]; };
-layout(std430, binding = 10) readonly buffer MaterialTable { vec4 matData[48]; };
+layout(std430, binding = 10) readonly buffer MaterialTable { vec4 matData[96]; };
 layout(std430, binding = 11) readonly buffer TypeSlots { int typeSlot[]; };
 
 void main() {
@@ -197,14 +214,24 @@ void main() {
     int N = count;
     float xi = s[idx];
     float yi = s[N + idx];
+    int ti = clamp(typeSlot[idx], 0, 31);
+    vec4 mi0 = matData[ti * 3];
+    vec4 mi1 = matData[ti * 3 + 1];
+    vec4 mi2 = matData[ti * 3 + 2];
+    int phaseI = int(mi2.y + 0.5);
+
+    if (phaseI == 2) {
+        outS[idx] = xi;
+        outS[N + idx] = yi;
+        outS[2 * N + idx] = 0.0;
+        outS[3 * N + idx] = 0.0;
+        return;
+    }
+
     float vxi = s[2 * N + idx];
     float vyi = s[3 * N + idx];
     float di = dens[idx];
 
-    int ti = clamp(typeSlot[idx], 0, 15);
-    vec4 mi0 = matData[ti * 3];
-    vec4 mi1 = matData[ti * 3 + 1];
-    vec4 mi2 = matData[ti * 3 + 2];
     float pGravDy = mi0.x;
     float pDamp = mi0.y;
     float pPressureK = mi0.z;
@@ -214,6 +241,8 @@ void main() {
     float pWallViscK = mi1.z;
     float pRestitution = mi1.w;
     float pMass = mi2.x;
+    float pFric = mi2.z;
+    float tangKeep = (phaseI == 1) ? (1.0 - min(0.82, pFric * 0.85)) : 0.96;
 
     int cx = clamp(int(xi * invCs), 0, cols - 1);
     int cy = clamp(int(yi * invCs), 0, rows - 1);
@@ -226,6 +255,9 @@ void main() {
     float dvy = 0.0;
     float viscW = 0.0;
     vec2 viscSum = vec2(0.0);
+    float fricW = 0.0;
+    vec2 fricSum = vec2(0.0);
+    bool nearSolid = false;
 
     for (int ny = y0; ny <= y1; ++ny) {
         int row = ny * cols;
@@ -252,33 +284,106 @@ void main() {
                             diry = dy * invD;
                             q = 1.0 - d * invH;
                         }
-                        int tj = clamp(typeSlot[j], 0, 15);
-                        float pairP = pPressureK;
-                        float pairC = pCohesionK;
-                        float pairV = pViscK;
-                        float dsum = di + dens[j];
-                        float normP = (dsum - restDensity2) / dsum;
-                        float f;
-                        if (tj != ti) {
-                            vec4 mj0 = matData[tj * 3];
-                            vec4 mj1 = matData[tj * 3 + 1];
-                            vec4 mj2 = matData[tj * 3 + 2];
-                            pairP = 0.5 * (pPressureK + mj0.z) * 1.35;
-                            pairC = 0.0;
-                            pairV = 0.5 * (pViscK + mj1.x);
-                            float strat = (pMass - mj2.x) / max(0.2, pMass + mj2.x);
-                            dvy += strat * 260.0 * dt * q;
-                            f = pairP * max(normP, 0.55) * q;
+                        int tj = clamp(typeSlot[j], 0, 31);
+                        vec4 mj0 = matData[tj * 3];
+                        vec4 mj1 = matData[tj * 3 + 1];
+                        vec4 mj2 = matData[tj * 3 + 2];
+                        int phaseJ = int(mj2.y + 0.5);
+
+                        if (phaseJ == 2) {
+                            nearSolid = true;
+                            float wSum = di + wallBaseDens;
+                            float normW = (wSum - restDensity2) / wSum;
+                            if (normW > 0.0) {
+                                float wf = pWallPressureK * normW * q * 1.15;
+                                dvx -= dirx * wf;
+                                dvy -= diry * wf;
+                            }
+                            if (phaseI == 1) {
+                                float effF = max(pFric, mj2.z);
+                                float ttx = -diry;
+                                float tty = dirx;
+                                float vt = vxi * ttx + vyi * tty;
+                                float td = min(0.85, effF * q * 1.6);
+                                fricW += td;
+                                fricSum.x -= ttx * vt * td;
+                                fricSum.y -= tty * vt * td;
+                                float vn = vxi * dirx + vyi * diry;
+                                if (vn > 0.0) {
+                                    float nd = min(0.55, q * 0.65);
+                                    dvx -= dirx * vn * nd;
+                                    dvy -= diry * vn * nd;
+                                }
+                            } else if (phaseI == 0) {
+                                float wv = pWallViscK * (0.4 + mj2.z) * q;
+                                viscW += wv;
+                                viscSum.x += (0.0 - vxi) * wv;
+                                viscSum.y += (0.0 - vyi) * wv;
+                            } else {
+                                float wv = min(0.18, 0.08 * q);
+                                viscW += wv;
+                                viscSum.x += (0.0 - vxi) * wv;
+                                viscSum.y += (0.0 - vyi) * wv;
+                            }
                         } else {
-                            f = (normP > 0.0 ? pairP : pairC) * normP * q;
-                        }
-                        dvx -= dirx * f;
-                        dvy -= diry * f;
-                        if (pairV > 0.0) {
-                            float wv = pairV * q;
-                            viscW += wv;
-                            viscSum.x += (s[2 * N + j] - vxi) * wv;
-                            viscSum.y += (s[3 * N + j] - vyi) * wv;
+                            float dsum = di + dens[j];
+                            float normP = (dsum - restDensity2) / dsum;
+                            float pairP = 0.5 * (pPressureK + mj0.z);
+                            if (phaseI == 1 && phaseJ == 1) {
+                                float overlap = max(0.0, q - 0.22) / 0.78;
+                                float f = pairP * (0.55 * max(0.0, normP) + 0.65 * overlap) * q;
+                                dvx -= dirx * f;
+                                dvy -= diry * f;
+                                float rvx = s[2 * N + j] - vxi;
+                                float rvy = s[3 * N + j] - vyi;
+                                float ttx = -diry;
+                                float tty = dirx;
+                                float rvt = rvx * ttx + rvy * tty;
+                                float tb = min(0.60, 0.5 * (pFric + mj2.z) * q * 1.25);
+                                fricW += tb;
+                                fricSum.x += ttx * rvt * tb;
+                                fricSum.y += tty * rvt * tb;
+                                float rvn = rvx * dirx + rvy * diry;
+                                if (rvn < 0.0) {
+                                    float nb = min(0.40, q * 0.28);
+                                    dvx += dirx * rvn * nb;
+                                    dvy += diry * rvn * nb;
+                                }
+                            } else if (phaseI == 3 || phaseJ == 3) {
+                                float f = 0.55 * pairP * max(0.0, normP) * q;
+                                float gScale = (phaseI == 3) ? 1.0 : 0.12;
+                                dvx -= dirx * f * gScale;
+                                dvy -= diry * f * gScale;
+                                if (phaseI == 3 && phaseJ == 3) {
+                                    dvx += sin(float(idx) * 1.7 + yi * 0.08) * 18.0 * dt;
+                                }
+                            } else if (tj != ti) {
+                                float mult = (phaseI == 1 || phaseJ == 1) ? 1.25 : 1.35;
+                                float floorP = (phaseI == 1 || phaseJ == 1) ? 0.45 : 0.55;
+                                pairP *= mult;
+                                float pairV = 0.5 * (pViscK + mj1.x);
+                                float strat = (pMass - mj2.x) / max(0.2, pMass + mj2.x);
+                                dvy += strat * 520.0 * dt * q;
+                                float f = pairP * max(normP, floorP) * q;
+                                dvx -= dirx * f;
+                                dvy -= diry * f;
+                                if (pairV > 0.0) {
+                                    float wv = pairV * q;
+                                    viscW += wv;
+                                    viscSum.x += (s[2 * N + j] - vxi) * wv;
+                                    viscSum.y += (s[3 * N + j] - vyi) * wv;
+                                }
+                            } else {
+                                float f = (normP > 0.0 ? pPressureK : pCohesionK) * normP * q;
+                                dvx -= dirx * f;
+                                dvy -= diry * f;
+                                if (pViscK > 0.0) {
+                                    float wv = pViscK * q;
+                                    viscW += wv;
+                                    viscSum.x += (s[2 * N + j] - vxi) * wv;
+                                    viscSum.y += (s[3 * N + j] - vyi) * wv;
+                                }
+                            }
                         }
                     }
                 }
@@ -291,6 +396,11 @@ void main() {
         float blend = min(0.55, viscW) / viscW;
         dvx += viscSum.x * blend;
         dvy += viscSum.y * blend;
+    }
+    if (fricW > 0.0) {
+        float fblend = min(0.65, fricW) / fricW;
+        dvx += fricSum.x * fblend;
+        dvy += fricSum.y * fblend;
     }
 
     vxi += dvx;
@@ -328,9 +438,18 @@ void main() {
                             vxi -= dirx * wf;
                             vyi -= diry * wf;
                         }
-                        float keep = 1.0 - min(0.25, pWallViscK * q);
-                        vxi *= keep;
-                        vyi *= keep;
+                        if (phaseI == 1) {
+                            float ttx = -diry;
+                            float tty = dirx;
+                            float vt = vxi * ttx + vyi * tty;
+                            float td = min(0.80, pFric * q * 1.4);
+                            vxi -= ttx * vt * td;
+                            vyi -= tty * vt * td;
+                        } else {
+                            float keep = 1.0 - min(0.25, pWallViscK * q);
+                            vxi *= keep;
+                            vyi *= keep;
+                        }
                     }
                     wj = wnext[wj];
                 }
@@ -340,6 +459,11 @@ void main() {
 
     vxi *= pDamp;
     vyi = (vyi + pGravDy) * pDamp;
+    if (phaseI == 3) {
+        vxi += sin(float(idx) * 2.13 + yi * 0.075) * 42.0 * dt;
+    } else if (phaseI == 1 && di > 2.2 && abs(vxi) < 22.0) {
+        vxi *= 0.82;
+    }
 
     float spd2 = vxi * vxi + vyi * vyi;
     if (spd2 > 1322500.0) {
@@ -348,10 +472,65 @@ void main() {
         vyi *= sc;
     }
 
+    float prevX = xi;
+    float prevY = yi;
     xi += vxi * dt;
     yi += vyi * dt;
 
     float r = radius;
+    if (nearSolid) {
+        float minD = max(r * 1.65, 10.5);
+        float minD2 = minD * minD;
+        for (int ny = y0; ny <= y1; ++ny) {
+            int row = ny * cols;
+            for (int nx = x0; nx <= x1; ++nx) {
+                int j = head[row + nx];
+                while (j != -1) {
+                    if (j != idx) {
+                        int tj = clamp(typeSlot[j], 0, 31);
+                        if (int(matData[tj * 3 + 2].y + 0.5) == 2) {
+                            float sx = s[j];
+                            float sy = s[N + j];
+                            float dx = xi - sx;
+                            float dy = yi - sy;
+                            float d2 = dx * dx + dy * dy;
+                            if (d2 < minD2) {
+                                float nxs = 0.0;
+                                float nys = (prevY <= sy) ? -1.0 : 1.0;
+                                float dist = 0.0;
+                                if (d2 >= 1e-6) {
+                                    dist = sqrt(d2);
+                                    float invD = 1.0 / dist;
+                                    nxs = dx * invD;
+                                    nys = dy * invD;
+                                }
+                                float push;
+                                if ((prevX - sx) * nxs + (prevY - sy) * nys < 0.0) {
+                                    nxs = -nxs;
+                                    nys = -nys;
+                                    push = minD + dist;
+                                } else {
+                                    push = minD - dist;
+                                }
+                                xi += nxs * push;
+                                yi += nys * push;
+                                float vn = vxi * nxs + vyi * nys;
+                                if (vn < 0.0) {
+                                    float txs = -nys;
+                                    float tys = nxs;
+                                    float vt = (vxi * txs + vyi * tys) * tangKeep;
+                                    float vnOut = -vn * pRestitution * 0.5;
+                                    vxi = txs * vt + nxs * vnOut;
+                                    vyi = tys * vt + nys * vnOut;
+                                }
+                            }
+                        }
+                    }
+                    j = pnext[j];
+                }
+            }
+        }
+    }
     for (int t = 0; t < taskbarCount; ++t) {
         vec4 rc = rects[t];
         float tl = rc.x;
@@ -360,20 +539,20 @@ void main() {
         float tb = rc.w;
         if (tb >= boundsH - 10.0 && tl - r <= xi && xi <= tr + r && yi > tt - r) {
             yi = tt - r;
-            vxi *= 0.96;
+            vxi *= tangKeep;
             if (vyi > 0.0) vyi = -vyi * pRestitution;
         } else if (tt <= 10.0 && tl - r <= xi && xi <= tr + r && yi < tb + r) {
             yi = tb + r;
-            vxi *= 0.96;
+            vxi *= tangKeep;
             if (vyi < 0.0) vyi = -vyi * pRestitution;
         } else if (tl <= 10.0 && tt - r <= yi && yi <= tb + r && xi < tr + r) {
             xi = tr + r;
             if (vxi < 0.0) vxi = -vxi * pRestitution;
-            vyi *= 0.96;
+            vyi *= tangKeep;
         } else if (tr >= boundsW - 10.0 && tt - r <= yi && yi <= tb + r && xi > tl - r) {
             xi = tl - r;
             if (vxi > 0.0) vxi = -vxi * pRestitution;
-            vyi *= 0.96;
+            vyi *= tangKeep;
         }
     }
 
@@ -392,20 +571,20 @@ void main() {
         float minPen = min(min(penTop, penBottom), min(penLeft, penRight));
         if (minPen == penTop) {
             yi = ot - r;
-            vxi *= 0.96;
+            vxi *= tangKeep;
             if (vyi > 0.0) vyi = -vyi * pRestitution;
         } else if (minPen == penBottom) {
             yi = ob + r;
-            vxi *= 0.96;
+            vxi *= tangKeep;
             if (vyi < 0.0) vyi = -vyi * pRestitution;
         } else if (minPen == penLeft) {
             xi = ol - r;
             if (vxi > 0.0) vxi = -vxi * pRestitution;
-            vyi *= 0.96;
+            vyi *= tangKeep;
         } else {
             xi = or_ + r;
             if (vxi < 0.0) vxi = -vxi * pRestitution;
-            vyi *= 0.96;
+            vyi *= tangKeep;
         }
     }
 
@@ -422,11 +601,16 @@ void main() {
     }
     if (yi < minY) {
         yi = minY;
-        if (vyi < 0.0) vyi = -vyi * pRestitution;
+        if (phaseI == 3) {
+            vyi = 0.0;
+            vxi *= 0.94;
+        } else if (vyi < 0.0) {
+            vyi = -vyi * pRestitution;
+        }
     } else if (yi > maxY) {
         yi = maxY;
         if (vyi > 0.0) vyi = -vyi * pRestitution;
-        vxi *= 0.97;
+        vxi *= (phaseI == 0) ? 0.97 : tangKeep;
     }
 
     outS[idx] = xi;
@@ -511,15 +695,15 @@ def pack_rects(
 
 
 def pack_material_table(
-    materials: Sequence[FluidMaterialDTO], sub_dt: float
+    materials: Sequence[SandboxMaterialDTO], sub_dt: float
 ) -> array.array[float]:
-    """Packs up to 16 fluid materials into 3×vec4 std430 entries (768 bytes total)."""
+    """Packs up to 32 sandbox materials into 3×vec4 std430 entries (1536 bytes total)."""
     buf: array.array[float] = array.array("f")
     count: int = len(materials)
-    fallback: FluidMaterialDTO = materials[0]
+    fallback: SandboxMaterialDTO = materials[0]
     time_scale: float = sub_dt * FRAME_TO_SEC
-    for slot in range(MAX_GPU_FLUID_TYPES):
-        mat: FluidMaterialDTO = materials[slot] if slot < count else fallback
+    for slot in range(MAX_GPU_SANDBOX_TYPES):
+        mat: SandboxMaterialDTO = materials[slot] if slot < count else fallback
         buf.extend((
             float(mat.gravity) * sub_dt,
             float(mat.damping) ** time_scale,
@@ -530,8 +714,8 @@ def pack_material_table(
             max(0.04, float(mat.viscosity) * 0.30),
             max(0.0, min(0.95, float(mat.restitution))),
             max(0.1, float(mat.density_mass)),
-            0.0,
-            0.0,
+            float(phase_to_int(mat.phase)),
+            max(0.0, min(0.98, float(mat.friction))),
             0.0,
         ))
     return buf

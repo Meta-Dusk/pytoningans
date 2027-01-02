@@ -60,8 +60,8 @@ class SystemStatsSnapshot:
     item_count: int = 0
     particle_count: int = 0
     batched_particle_count: int = 0
-    fluid_count: int = 0
-    fluid_backend: str = ""
+    sandbox_count: int = 0
+    sandbox_backend: str = ""
     emitter_count: int = 0
     world_count: int = 0
     time_scale: float = 1.0
@@ -270,8 +270,8 @@ class StatsOverlayWindow(QWidget):
 
         particle_count: int = 0
         batched_count: int = 0
-        fluid_count: int = 0
-        fluid_using_gpu: bool = False
+        sandbox_count: int = 0
+        sandbox_using_gpu: bool = False
         emitter_count: int = 0
         worlds = em.active_worlds
         for world in worlds:
@@ -279,17 +279,17 @@ class StatsOverlayWindow(QWidget):
             particle_count += len(pm.active_particles)
             emitter_count += len(pm.active_emitters)
             batched_count += world.batched_field.count
-            fl = getattr(world, "fluid", None)
-            if fl is not None:
-                f_count_raw = getattr(fl, "count", 0)
-                if isinstance(f_count_raw, int) and f_count_raw > 0:
-                    fluid_count += f_count_raw
-                    backend_raw = getattr(fl, "active_backend", "")
+            sb = getattr(world, "sandbox", None)
+            if sb is not None:
+                s_count_raw = getattr(sb, "count", 0)
+                if isinstance(s_count_raw, int) and s_count_raw > 0:
+                    sandbox_count += s_count_raw
+                    backend_raw = getattr(sb, "active_backend", "")
                     if isinstance(backend_raw, str) and "GPU" in backend_raw:
-                        fluid_using_gpu = True
+                        sandbox_using_gpu = True
 
-        fluid_backend: str = (
-            ("GPU" if fluid_using_gpu else "CPU") if fluid_count > 0 else ""
+        sandbox_backend: str = (
+            ("GPU" if sandbox_using_gpu else "CPU") if sandbox_count > 0 else ""
         )
         total_load: int = (
             len(entities)
@@ -297,12 +297,12 @@ class StatsOverlayWindow(QWidget):
             + item_count
             + particle_count
             + batched_count
-            + fluid_count
+            + sandbox_count
         )
         accel = evaluate_accel_status(total_load)
         if accel.mode == HardwareAccelerationMode.OFF:
             accel_label: str = "Off"
-        elif accel.engaged and fluid_using_gpu:
+        elif accel.engaged and sandbox_using_gpu:
             accel_label = "Active (GL 4.3)"
         elif accel.engaged:
             accel_label = (
@@ -322,8 +322,8 @@ class StatsOverlayWindow(QWidget):
             item_count=item_count,
             particle_count=particle_count,
             batched_particle_count=batched_count,
-            fluid_count=fluid_count,
-            fluid_backend=fluid_backend,
+            sandbox_count=sandbox_count,
+            sandbox_backend=sandbox_backend,
             emitter_count=emitter_count,
             world_count=len(worlds),
             time_scale=float(em.time_scale),
@@ -417,9 +417,9 @@ class StatsOverlayWindow(QWidget):
                 f"{'Paused' if s.is_paused else f'{s.time_scale:.1f}x'} · "
                 f"{s.world_count} mon"
             )
-            fluid_txt: str = (
-                f"{s.fluid_count} ({s.fluid_backend})"
-                if s.fluid_count > 0
+            sandbox_txt: str = (
+                f"{s.sandbox_count} ({s.sandbox_backend})"
+                if s.sandbox_count > 0
                 else "0"
             )
             rows: tuple[tuple[str, str, QColor], ...] = (
@@ -429,10 +429,10 @@ class StatsOverlayWindow(QWidget):
                 ("Particles:", str(s.particle_count), _TEXT_COLOR),
                 ("Batched Fx:", str(s.batched_particle_count), _TEXT_COLOR),
                 (
-                    "Fluid:",
-                    fluid_txt,
+                    "Sandbox:",
+                    sandbox_txt,
                     _FPS_COLOR
-                    if (s.fluid_count > 0 and s.fluid_backend == "GPU")
+                    if (s.sandbox_count > 0 and s.sandbox_backend == "GPU")
                     else _TEXT_COLOR,
                 ),
                 ("Emitters:", str(s.emitter_count), _TEXT_COLOR),

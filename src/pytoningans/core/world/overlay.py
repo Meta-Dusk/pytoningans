@@ -12,7 +12,7 @@ from PySide6.QtWidgets import QGraphicsScene, QMainWindow
 
 from ..api.types import Pos2D, Rect2D
 from ..constants import RenderLayer
-from ..fluid import FluidSimulation
+from ..sandbox import SandboxSimulation
 from ..hardware_accel import (
     BatchedFieldItem,
     BatchedParticleField,
@@ -91,9 +91,9 @@ class WorldOverlay(
         self._spawning_input_capture = False
         self._os_click_through = None
 
-        self.fluid = FluidSimulation(self)
-        self.fluid.graphics_item.setZValue(RenderLayer.FLUID_LAYER)
-        self.scene.addItem(self.fluid.graphics_item)
+        self.sandbox = SandboxSimulation(self)
+        self.sandbox.graphics_item.setZValue(RenderLayer.SANDBOX_LAYER)
+        self.scene.addItem(self.sandbox.graphics_item)
 
         self.batched_field = BatchedParticleField()
         self.particle_manager = ParticleManager(
@@ -182,5 +182,5 @@ class WorldOverlay(
             self._accel_settings_conn = None
             QObject.disconnect(conn)
         self.particle_manager.cleanup()
-        self.fluid.cleanup()
+        self.sandbox.cleanup()
         super().closeEvent(event)

@@ -1,23 +1,23 @@
-"""Two-way fluid/entity buoyancy, drag, splashing, and contact DTO coupling mixin."""
+"""Two-way sandbox/entity buoyancy, drag, splashing, and contact DTO coupling mixin."""
 from __future__ import annotations
 
 import math
 from typing import TYPE_CHECKING, Optional, Sequence
 
-from ...api.fluid import FluidContactDTO
+from ...api.sandbox import SandboxContactDTO, SandboxMaterialPhase
 from ...entity.physics.helpers import get_compound_body_bounds
-from .base import FluidSolverBase
+from .base import SandboxSolverBase
 from .constants import FRAME_TO_SEC, SEC_TO_FRAME
 from .grid import _clamp_cell
 
 if TYPE_CHECKING:
-    from PySide6.QtCore import QRectF, QRect
-    from ...api.fluid import FluidMaterialDTO
+    from PySide6.QtCore import QRect, QRectF
+    from ...api.sandbox import SandboxMaterialDTO
     from ...entity import BaseEntity
 
 
-class EntityCouplingMixin(FluidSolverBase):
-    """Couples moving entities/items with local SPH fluid cells."""
+class EntityCouplingMixin(SandboxSolverBase):
+    """Couples moving entities/items with local multi-phase sandbox cells."""
 
     def _is_couplable_body(self, obj: BaseEntity) -> bool:
         return (
@@ -63,7 +63,7 @@ class EntityCouplingMixin(FluidSolverBase):
     def _scan_body_cell(
         self,
         cell_idx: int,
-        n_fluid: int,
+        n_particles: int,
         bounds: tuple[float, float, float, float],
         center: tuple[float, float],
         inner_r: tuple[float, float],
@@ -80,6 +80,7 @@ class EntityCouplingMixin(FluidSolverBase):
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
         slots: list[int] = self.type_slots
+        mats: list[SandboxMaterialDTO] = self._materials
         pnext: list[int] = self._particle_next
 
         submerged: int = 0
@@ -87,15 +88,17 @@ class EntityCouplingMixin(FluidSolverBase):
         sum_fvy: float = 0.0
         i: int = self._cell_head[cell_idx]
         while i != -1:
-            if i < n_fluid and ex_l <= xs[i] <= ex_r and ex_t <= ys[i] <= ex_b:
+            if i < n_particles and ex_l <= xs[i] <= ex_r and ex_t <= ys[i] <= ex_b:
                 submerged += 1
                 sum_fvx += vxs[i]
                 sum_fvy += vys[i]
                 sl: int = slots[i]
                 slot_counts[sl] = slot_counts.get(sl, 0) + 1
-                self._interact_body_particle(
-                    i, ecx, ecy, inner_rx, inner_ry, mv_kick_x, mv_kick_y, splash_up, dt
-                )
+                if mats[sl].phase != SandboxMaterialPhase.SOLID:
+                    self._interact_body_particle(
+                        i, ecx, ecy, inner_rx, inner_ry,
+                        mv_kick_x, mv_kick_y, splash_up, dt,
+                    )
             i = pnext[i]
         return submerged, sum_fvx, sum_fvy
 
@@ -106,19 +109,20 @@ class EntityCouplingMixin(FluidSolverBase):
         avg_vx: float,
         avg_vy: float,
         slot_counts: dict[int, int],
-    ) -> tuple[FluidContactDTO, float, float]:
-        mats: list[FluidMaterialDTO] = self._materials
+    ) -> tuple[SandboxContactDTO, float, float]:
+        mats: list[SandboxMaterialDTO] = self._materials
         dom_slot: int = max(slot_counts, key=lambda k: slot_counts[k])
-        dom_mat: FluidMaterialDTO = mats[dom_slot]
+        dom_mat: SandboxMaterialDTO = mats[dom_slot]
         buoy_sum: float = 0.0
         drag_sum: float = 0.0
         type_pairs: list[tuple[str, int]] = []
         for sl, cnt in sorted(slot_counts.items(), key=lambda kv: -kv[1]):
-            m: FluidMaterialDTO = mats[sl]
-            buoy_sum += float(m.buoyancy) * cnt
+            m: SandboxMaterialDTO = mats[sl]
+            if m.phase not in (SandboxMaterialPhase.SOLID, SandboxMaterialPhase.GAS):
+                buoy_sum += float(m.buoyancy) * cnt
             drag_sum += max(0.1, min(1.0, float(m.drag))) * cnt
             type_pairs.append((m.id, cnt))
-        contact = FluidContactDTO(
+        contact = SandboxContactDTO(
             dominant_type=dom_mat.id,
             material=dom_mat,
             submerged_count=submerged,
@@ -134,9 +138,9 @@ class EntityCouplingMixin(FluidSolverBase):
         obj: BaseEntity,
         dt: float,
         time_scale: float,
-        n_fluid: int,
+        n_particles: int,
         r: float,
-    ) -> Optional[FluidContactDTO]:
+    ) -> Optional[SandboxContactDTO]:
         hb = get_compound_body_bounds(obj)
         if hb.width() <= 0 or hb.height() <= 0:
             return None
@@ -177,7 +181,7 @@ class EntityCouplingMixin(FluidSolverBase):
             for nx_cell in range(x0, x1 + 1):
                 c_sub, c_vx, c_vy = self._scan_body_cell(
                     row_off + nx_cell,
-                    n_fluid,
+                    n_particles,
                     bounds,
                     center,
                     inner_r,
@@ -242,27 +246,27 @@ class EntityCouplingMixin(FluidSolverBase):
         dt_sec: float,
         entities: Sequence[BaseEntity],
         items: Sequence[BaseEntity],
-    ) -> list[tuple[BaseEntity, FluidContactDTO]]:
+    ) -> list[tuple[BaseEntity, SandboxContactDTO]]:
         """
-        Applies calm 2-way buoyancy/drag (fluid -> entity) and splashing
-        (entity -> fluid), returning per-body `FluidContactDTO` records.
+        Applies calm 2-way buoyancy/drag (sandbox -> entity) and splashing
+        (entity -> mobile particles), returning per-body `SandboxContactDTO` records.
         """
-        n_fluid: int = len(self.xs)
-        if n_fluid == 0 or (not entities and not items) or self._grid_cols <= 0:
+        n_particles: int = len(self.xs)
+        if n_particles == 0 or (not entities and not items) or self._grid_cols <= 0:
             return []
 
         r: float = max(3.0, float(self.material.particle_radius))
         overlapping = self._collect_overlapping_bodies(entities, items, r)
         if not overlapping:
             return []
-        if self._grid_count != n_fluid:
+        if self._grid_count != n_particles:
             self._rebuild_mobile_grid()
 
         dt: float = min(0.025, max(0.001, float(dt_sec)))
         time_scale: float = dt * FRAME_TO_SEC
-        contacts: list[tuple[BaseEntity, FluidContactDTO]] = []
+        contacts: list[tuple[BaseEntity, SandboxContactDTO]] = []
         for obj in overlapping:
-            contact = self._couple_single_body(obj, dt, time_scale, n_fluid, r)
+            contact = self._couple_single_body(obj, dt, time_scale, n_particles, r)
             if contact is not None:
                 contacts.append((obj, contact))
         return contacts

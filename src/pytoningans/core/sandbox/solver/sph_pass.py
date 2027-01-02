@@ -1,14 +1,22 @@
-"""3-rule SPH density accumulation, pair caching, and force application mixin."""
+"""4-phase SPH/granular/solid/gas density accumulation and force application mixin."""
 from __future__ import annotations
 
 import math
 from typing import TYPE_CHECKING, Callable
 
-from .base import FluidSolverBase
-from .constants import REST_DENSITY, WALL_BASE_DENSITY
+from .base import SandboxSolverBase
+from .constants import (
+    PHASE_GAS,
+    PHASE_LIQUID,
+    PHASE_POWDER,
+    PHASE_SOLID,
+    REST_DENSITY,
+    WALL_BASE_DENSITY,
+    phase_to_int,
+)
 
 if TYPE_CHECKING:
-    from ...api.fluid import FluidMaterialDTO
+    from ...api.sandbox import SandboxMaterialDTO
 
 
 def _nonempty_forward_cells(
@@ -56,13 +64,29 @@ def _nonempty_wall_cells(
     return found
 
 
+def _density_weights(pi: int, pj: int, w: float) -> tuple[float, float]:
+    """Returns asymmetric `(di_add, dj_add)` kernel weights for phase pair `(pi, pj)`."""
+    if pi == PHASE_SOLID:
+        return 0.0, w * 1.5
+    if pj == PHASE_SOLID:
+        return w * 1.5, 0.0
+    if pi == PHASE_GAS and pj != PHASE_GAS:
+        return w, w * 0.15
+    if pj == PHASE_GAS and pi != PHASE_GAS:
+        return w * 0.15, w
+    return w, w
+
+
 def _pair_chain_mobile(
     i: int,
     xi: float,
     yi: float,
+    pi: int,
     j: int,
     xs: list[float],
     ys: list[float],
+    slots: list[int],
+    phases: list[int],
     pnext: list[int],
     dens: list[float],
     h2: float,
@@ -79,29 +103,35 @@ def _pair_chain_mobile(
     """Pairs particle `i` against a mobile cell linked list, returning density delta."""
     di_add: float = 0.0
     while j != -1:
+        pj: int = phases[slots[j]]
+        if pi == PHASE_SOLID and pj == PHASE_SOLID:
+            j = pnext[j]
+            continue
         dx: float = xs[j] - xi
         dy: float = ys[j] - yi
         d2: float = dx * dx + dy * dy
-        if d2 < h2:
-            if d2 < 1e-6:
-                ang: float = float((i * 73 + j * 37) & 63) * 0.09817477
-                nx: float = cos_fn(ang)
-                ny: float = sin_fn(ang)
-                q: float = 1.0
-            else:
-                d: float = sqrt_fn(d2)
-                inv_d: float = 1.0 / d
-                nx = dx * inv_d
-                ny = dy * inv_d
-                q = 1.0 - d * inv_h
-            w: float = q * q
-            di_add += w
-            dens[j] += w
-            pi_app(i)
-            pj_app(j)
-            pnx_app(nx)
-            pny_app(ny)
-            pq_app(q)
+        if d2 >= h2:
+            j = pnext[j]
+            continue
+        if d2 < 1e-6:
+            ang: float = float((i * 73 + j * 37) & 63) * 0.09817477
+            nx: float = cos_fn(ang)
+            ny: float = sin_fn(ang)
+            q: float = 1.0
+        else:
+            d: float = sqrt_fn(d2)
+            inv_d: float = 1.0 / d
+            nx = dx * inv_d
+            ny = dy * inv_d
+            q = 1.0 - d * inv_h
+        wi, wj = _density_weights(pi, pj, q * q)
+        di_add += wi
+        dens[j] += wj
+        pi_app(i)
+        pj_app(j)
+        pnx_app(nx)
+        pny_app(ny)
+        pq_app(q)
         j = pnext[j]
     return di_add
 
@@ -148,8 +178,112 @@ def _pair_chain_wall(
     return di_add
 
 
-class SphPassMixin(FluidSolverBase):
-    """Implements single-walk Pass 1 pair caching and flat-list Pass 2 SPH forces."""
+def _apply_solid_mobile_pair(
+    mob: int,
+    mob_phase: int,
+    mob_fric: float,
+    sol_fric: float,
+    nx: float,
+    ny: float,
+    q: float,
+    vxs: list[float],
+    vys: list[float],
+    dens: list[float],
+    wp_tab: list[float],
+    wv_tab: list[float],
+    slots: list[int],
+    two_rest: float,
+) -> None:
+    """Applies one-sided wall repulsion & phase-aware friction to a mobile particle."""
+    tm: int = slots[mob]
+    w_sum: float = dens[mob] + WALL_BASE_DENSITY
+    norm_w: float = (w_sum - two_rest) / w_sum
+    vx: float = vxs[mob]
+    vy: float = vys[mob]
+    if norm_w > 0.0:
+        wf: float = wp_tab[tm] * norm_w * q * 1.15
+        vx -= nx * wf
+        vy -= ny * wf
+    if mob_phase == PHASE_POWDER:
+        eff_fric: float = mob_fric if mob_fric > sol_fric else sol_fric
+        t_damp: float = eff_fric * q * 1.6
+        if t_damp > 0.85:
+            t_damp = 0.85
+        tx: float = -ny
+        ty: float = nx
+        vt: float = vx * tx + vy * ty
+        vx -= tx * vt * t_damp
+        vy -= ty * vt * t_damp
+        vn: float = vx * nx + vy * ny
+        if vn > 0.0:
+            vx -= nx * vn * min(0.55, q * 0.65)
+            vy -= ny * vn * min(0.55, q * 0.65)
+    elif mob_phase == PHASE_LIQUID:
+        drag_w: float = wv_tab[tm] * (0.4 + sol_fric) * q
+        if drag_w > 0.25:
+            drag_w = 0.25
+        keep: float = 1.0 - drag_w
+        vx *= keep
+        vy *= keep
+    else:
+        drag_g: float = min(0.18, 0.08 * q)
+        vx *= 1.0 - drag_g
+        vy *= 1.0 - drag_g
+    vxs[mob] = vx
+    vys[mob] = vy
+
+
+def _apply_powder_pair(
+    i: int,
+    j: int,
+    nx: float,
+    ny: float,
+    q: float,
+    norm_p: float,
+    pair_p: float,
+    pair_fric: float,
+    vxs: list[float],
+    vys: list[float],
+) -> None:
+    """Short-range granular repulsion with Coulomb tangential friction and damping."""
+    overlap: float = (q - 0.22) / 0.78 if q > 0.22 else 0.0
+    pos_p: float = norm_p if norm_p > 0.0 else 0.0
+    force: float = pair_p * (0.55 * pos_p + 0.65 * overlap) * q
+    fx: float = nx * force
+    fy: float = ny * force
+
+    vxi: float = vxs[i]
+    vyi: float = vys[i]
+    vxj: float = vxs[j]
+    vyj: float = vys[j]
+
+    rvx: float = vxj - vxi
+    rvy: float = vyj - vyi
+    tx: float = -ny
+    ty: float = nx
+    rvt: float = rvx * tx + rvy * ty
+    t_blend: float = pair_fric * q * 1.25
+    if t_blend > 0.60:
+        t_blend = 0.60
+    dfx: float = tx * rvt * t_blend
+    dfy: float = ty * rvt * t_blend
+
+    rvn: float = rvx * nx + rvy * ny
+    if rvn < 0.0:
+        n_blend: float = q * 0.28
+        if n_blend > 0.40:
+            n_blend = 0.40
+        dfx += nx * rvn * n_blend
+        dfy += ny * rvn * n_blend
+
+    vxs[i] = vxi - fx + dfx
+    vys[i] = vyi - fy + dfy
+    vxs[j] = vxj + fx - dfx
+    vys[j] = vyj + fy - dfy
+
+
+class SphPassMixin(SandboxSolverBase):
+    """Implements single-walk Pass 1 pair caching and flat-list Pass 2 multi-phase forces."""
 
     def _clear_pairs(self) -> None:
         self._pair_i.clear()
@@ -170,8 +304,14 @@ class SphPassMixin(FluidSolverBase):
         if len(self.densities) < n:
             self.densities.extend([1.0] * (n - len(self.densities)))
         dens: list[float] = self.densities
+        slots: list[int] = self.type_slots
+        phases: list[int] = [phase_to_int(m.phase) for m in self._materials]
         for idx in range(n):
-            dens[idx] = 1.0
+            dens[idx] = (
+                WALL_BASE_DENSITY
+                if phases[slots[idx]] == PHASE_SOLID
+                else 1.0
+            )
 
         self._clear_pairs()
         xs: list[float] = self.xs
@@ -214,23 +354,25 @@ class SphPassMixin(FluidSolverBase):
             while i != -1:
                 xi: float = xs[i]
                 yi: float = ys[i]
+                pi: int = phases[slots[i]]
                 d_add: float = _pair_chain_mobile(
-                    i, xi, yi, pnext[i], xs, ys, pnext, dens, h2, inv_h,
-                    pi_app, pj_app, pnx_app, pny_app, pq_app,
+                    i, xi, yi, pi, pnext[i], xs, ys, slots, phases, pnext, dens,
+                    h2, inv_h, pi_app, pj_app, pnx_app, pny_app, pq_app,
                     sqrt_fn, cos_fn, sin_fn,
                 )
                 for fc in fwd_cells:
                     d_add += _pair_chain_mobile(
-                        i, xi, yi, head[fc], xs, ys, pnext, dens, h2, inv_h,
-                        pi_app, pj_app, pnx_app, pny_app, pq_app,
+                        i, xi, yi, pi, head[fc], xs, ys, slots, phases, pnext, dens,
+                        h2, inv_h, pi_app, pj_app, pnx_app, pny_app, pq_app,
                         sqrt_fn, cos_fn, sin_fn,
                     )
-                for wc in wall_cells:
-                    d_add += _pair_chain_wall(
-                        i, xi, yi, whead[wc], wxs, wys, wnext, h2, inv_h,
-                        wi_app, wnx_app, wny_app, wq_app, sqrt_fn,
-                    )
-                dens[i] += d_add
+                if pi != PHASE_SOLID:
+                    for wc in wall_cells:
+                        d_add += _pair_chain_wall(
+                            i, xi, yi, whead[wc], wxs, wys, wnext, h2, inv_h,
+                            wi_app, wnx_app, wny_app, wq_app, sqrt_fn,
+                        )
+                    dens[i] += d_add
                 i = pnext[i]
 
     def _apply_mobile_forces(
@@ -302,53 +444,125 @@ class SphPassMixin(FluidSolverBase):
             vxs[i] *= keep
             vys[i] *= keep
 
-    def _apply_mobile_forces_multitype(
+    def _apply_gas_pair(
+        self,
+        i: int,
+        j: int,
+        pi: int,
+        pj: int,
+        nx: float,
+        ny: float,
+        q: float,
+        norm_p: float,
+        pair_p: float,
+        dt: float,
+        vxs: list[float],
+        vys: list[float],
+        ys: list[float],
+    ) -> None:
+        pos_p: float = norm_p if norm_p > 0.0 else 0.0
+        force: float = 0.55 * pair_p * pos_p * q
+        fx: float = nx * force
+        fy: float = ny * force
+        if pi == PHASE_GAS and pj == PHASE_GAS:
+            flutter: float = math.sin(float(i) * 1.7 + ys[i] * 0.08) * 18.0 * dt
+            vxs[i] += -fx + flutter
+            vys[i] -= fy
+            vxs[j] += fx - flutter
+            vys[j] += fy
+        elif pi == PHASE_GAS:
+            vxs[i] -= fx
+            vys[i] -= fy
+            vxs[j] += fx * 0.12
+            vys[j] += fy * 0.12
+        else:
+            vxs[i] -= fx * 0.12
+            vys[i] -= fy * 0.12
+            vxs[j] += fx
+            vys[j] += fy
+
+    def _apply_mobile_forces_multiphase(
         self,
         dt: float,
         two_rest: float,
     ) -> None:
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
+        ys: list[float] = self.ys
         dens: list[float] = self.densities
         slots: list[int] = self.type_slots
-        mats: list[FluidMaterialDTO] = self._materials
+        mats: list[SandboxMaterialDTO] = self._materials
 
         p_tab: list[float] = [float(m.pressure) * 2.2 * dt for m in mats]
         c_tab: list[float] = [float(m.cohesion) * 1.8 * dt for m in mats]
         v_tab: list[float] = [float(m.viscosity) * 0.40 for m in mats]
         m_tab: list[float] = [max(0.1, float(m.density_mass)) for m in mats]
-        strat_k: float = 260.0 * dt
+        f_tab: list[float] = [max(0.0, min(0.98, float(m.friction))) for m in mats]
+        ph_tab: list[int] = [phase_to_int(m.phase) for m in mats]
+        wp_tab: list[float] = [max(float(m.pressure), 140.0) * 2.0 * dt for m in mats]
+        wv_tab: list[float] = [max(0.04, float(m.viscosity) * 0.30) for m in mats]
+        strat_k: float = 520.0 * dt
 
         for i, j, nx, ny, q in zip(
             self._pair_i, self._pair_j, self._pair_nx, self._pair_ny, self._pair_q
         ):
             ti: int = slots[i]
             tj: int = slots[j]
+            pi: int = ph_tab[ti]
+            pj: int = ph_tab[tj]
+
+            if pi == PHASE_SOLID:
+                _apply_solid_mobile_pair(
+                    j, pj, f_tab[tj], f_tab[ti], -nx, -ny, q,
+                    vxs, vys, dens, wp_tab, wv_tab, slots, two_rest,
+                )
+                continue
+            if pj == PHASE_SOLID:
+                _apply_solid_mobile_pair(
+                    i, pi, f_tab[ti], f_tab[tj], nx, ny, q,
+                    vxs, vys, dens, wp_tab, wv_tab, slots, two_rest,
+                )
+                continue
+
             d_sum: float = dens[i] + dens[j]
             norm_p: float = (d_sum - two_rest) / d_sum
+            pair_p: float = 0.5 * (p_tab[ti] + p_tab[tj])
+            if pi == PHASE_POWDER and pj == PHASE_POWDER:
+                _apply_powder_pair(
+                    i, j, nx, ny, q, norm_p, pair_p,
+                    0.5 * (f_tab[ti] + f_tab[tj]), vxs, vys,
+                )
+                continue
+
+            if pi == PHASE_GAS or pj == PHASE_GAS:
+                self._apply_gas_pair(
+                    i, j, pi, pj, nx, ny, q, norm_p, pair_p, dt, vxs, vys, ys
+                )
+                continue
+
             if ti == tj:
-                pair_p: float = p_tab[ti]
-                pair_c: float = c_tab[ti]
                 pair_v: float = v_tab[ti]
                 strat_dy: float = 0.0
                 force: float = (
-                    pair_p * norm_p * q if norm_p > 0.0 else pair_c * norm_p * q
+                    pair_p * norm_p * q if norm_p > 0.0 else c_tab[ti] * norm_p * q
                 )
             else:
-                pair_p = 0.5 * (p_tab[ti] + p_tab[tj]) * 1.35
+                mult: float = 1.25 if (pi == PHASE_POWDER or pj == PHASE_POWDER) else 1.35
+                floor_p: float = 0.45 if (pi == PHASE_POWDER or pj == PHASE_POWDER) else 0.55
+                pair_p *= mult
                 pair_v = 0.5 * (v_tab[ti] + v_tab[tj])
                 mi: float = m_tab[ti]
                 mj: float = m_tab[tj]
                 strat_dy = ((mi - mj) / (mi + mj)) * strat_k * q
-                eff_p: float = norm_p if norm_p > 0.55 else 0.55
+                eff_p: float = norm_p if norm_p > floor_p else floor_p
                 force = pair_p * eff_p * q
+
             fx: float = nx * force
             fy: float = ny * force
             vxi: float = vxs[i]
             vyi: float = vys[i]
             vxj: float = vxs[j]
             vyj: float = vys[j]
-
             if pair_v > 0.0:
                 vblend: float = pair_v * q
                 if vblend > 0.40:
@@ -365,12 +579,14 @@ class SphPassMixin(FluidSolverBase):
                 vxs[j] = vxj + fx
                 vys[j] = vyj + fy - strat_dy
 
-    def _apply_wall_forces_multitype(self, dt: float, two_rest: float) -> None:
+    def _apply_wall_forces_multiphase(self, dt: float, two_rest: float) -> None:
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
         dens: list[float] = self.densities
         slots: list[int] = self.type_slots
-        mats: list[FluidMaterialDTO] = self._materials
+        mats: list[SandboxMaterialDTO] = self._materials
+        ph_tab: list[int] = [phase_to_int(m.phase) for m in mats]
+        f_tab: list[float] = [max(0.0, min(0.98, float(m.friction))) for m in mats]
         wp_tab: list[float] = [max(float(m.pressure), 140.0) * 2.0 * dt for m in mats]
         wv_tab: list[float] = [max(0.04, float(m.viscosity) * 0.30) for m in mats]
 
@@ -378,12 +594,23 @@ class SphPassMixin(FluidSolverBase):
             self._wpair_i, self._wpair_nx, self._wpair_ny, self._wpair_q
         ):
             ti: int = slots[i]
+            pi: int = ph_tab[ti]
+            if pi == PHASE_SOLID:
+                continue
             w_sum: float = dens[i] + WALL_BASE_DENSITY
             norm_w: float = (w_sum - two_rest) / w_sum
             if norm_w > 0.0:
                 wf: float = wp_tab[ti] * norm_w * q
                 vxs[i] -= wnx * wf
                 vys[i] -= wny * wf
+            if pi == PHASE_POWDER:
+                tx: float = -wny
+                ty: float = wnx
+                vt: float = vxs[i] * tx + vys[i] * ty
+                t_damp: float = min(0.80, f_tab[ti] * q * 1.4)
+                vxs[i] -= tx * vt * t_damp
+                vys[i] -= ty * vt * t_damp
+                continue
             drag_w: float = wv_tab[ti] * q
             if drag_w > 0.25:
                 drag_w = 0.25
@@ -393,25 +620,27 @@ class SphPassMixin(FluidSolverBase):
 
     def _apply_cached_sph_forces(self, dt: float) -> None:
         """
-        Pass 2 (Rules 2 & 3): pure flat-list pass over cached pairs with zero
-        grid lookups or `sqrt()` calls. Uses single-material fast path when
-        all active particles share one fluid type.
+        Pass 2: pure flat-list pass over cached pairs with zero grid lookups
+        or `sqrt()` calls. Uses single-material fast path for pure liquid scenes.
         """
         two_rest: float = 2.0 * REST_DENSITY
         slots: list[int] = self.type_slots
         first_slot: int = slots[0] if slots else self._active_slot
-        is_single_type: bool = all(s == first_slot for s in slots)
-        if not is_single_type:
-            self._apply_mobile_forces_multitype(dt, two_rest)
-            self._apply_wall_forces_multitype(dt, two_rest)
+        first_mat: SandboxMaterialDTO = self._materials[first_slot]
+        is_single_liquid: bool = (
+            phase_to_int(first_mat.phase) == PHASE_LIQUID
+            and all(s == first_slot for s in slots)
+        )
+        if not is_single_liquid:
+            self._apply_mobile_forces_multiphase(dt, two_rest)
+            self._apply_wall_forces_multiphase(dt, two_rest)
             return
 
-        mat: FluidMaterialDTO = self._materials[first_slot]
-        pressure_k: float = float(mat.pressure) * 2.2 * dt
-        wall_pressure_k: float = max(float(mat.pressure), 140.0) * 2.0 * dt
-        cohesion_k: float = float(mat.cohesion) * 1.8 * dt
-        visc_k: float = float(mat.viscosity) * 0.40
-        wall_visc_k: float = max(0.04, float(mat.viscosity) * 0.30)
+        pressure_k: float = float(first_mat.pressure) * 2.2 * dt
+        wall_pressure_k: float = max(float(first_mat.pressure), 140.0) * 2.0 * dt
+        cohesion_k: float = float(first_mat.cohesion) * 1.8 * dt
+        visc_k: float = float(first_mat.viscosity) * 0.40
+        wall_visc_k: float = max(0.04, float(first_mat.viscosity) * 0.30)
 
         self._apply_mobile_forces(pressure_k, cohesion_k, visc_k, two_rest)
         self._apply_wall_forces(wall_pressure_k, wall_visc_k, two_rest)

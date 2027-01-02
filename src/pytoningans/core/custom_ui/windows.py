@@ -7,7 +7,7 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QMouseEvent, QResizeEvent
 from PySide6.QtWidgets import QFrame, QLayout, QScrollArea, QVBoxLayout, QWidget
 
-from ..api import HUDAnchor
+from ..api import HUDAnchor, SwatchStyle
 from ...ui.mod_editor.components import CustomSizeGrip
 
 if TYPE_CHECKING:
@@ -22,12 +22,15 @@ from pytoningans.ui.title_bar import CustomTitleBar
 from .widgets import (
     CustomUIButton,
     CustomUICheckbox,
+    CustomUICollapsibleSection,
     CustomUIContainer,
     CustomUIDropdown,
+    CustomUIGrid,
     CustomUILabel,
     CustomUINumberInput,
     CustomUIProgressBar,
     CustomUISlider,
+    CustomUISwatchButton,
     CustomUITextInput,
     CustomUIWidget,
     _safe_call,
@@ -62,9 +65,33 @@ class _ContainerDelegationMixin:
         *,
         variant: str = "default",
         tooltip: str = "",
+        selected: bool = False,
     ) -> CustomUIButton:
         return self._container.add_button(
-            text, on_click, variant=variant, tooltip=tooltip
+            text, on_click, variant=variant, tooltip=tooltip, selected=selected
+        )
+
+    def add_swatch_button(
+        self,
+        text: str,
+        color: str,
+        on_click: OptionalVoidCallback = None,
+        *,
+        highlight_color: Optional[str] = None,
+        core_color: Optional[str] = None,
+        style: SwatchStyle | str = SwatchStyle.LIQUID,
+        subtitle: str = "",
+        selected: bool = False,
+        tooltip: str = "",
+    ) -> CustomUISwatchButton:
+        return self._container.add_swatch_button(
+            text, color, on_click,
+            highlight_color=highlight_color,
+            core_color=core_color,
+            style=style,
+            subtitle=subtitle,
+            selected=selected,
+            tooltip=tooltip,
         )
 
     def add_checkbox(
@@ -135,6 +162,20 @@ class _ContainerDelegationMixin:
 
     def add_column(self, *, spacing: int = 6) -> CustomUIContainer:
         return self._container.add_column(spacing=spacing)
+
+    def add_grid(self, *, columns: int = 3, spacing: int = 6) -> CustomUIGrid:
+        return self._container.add_grid(columns=columns, spacing=spacing)
+
+    def add_collapsible_section(
+        self,
+        title: str,
+        *,
+        collapsed: bool = False,
+        spacing: int = 6,
+    ) -> CustomUICollapsibleSection:
+        return self._container.add_collapsible_section(
+            title, collapsed=collapsed, spacing=spacing
+        )
 
     def clear(self) -> None:
         self._container.clear()
