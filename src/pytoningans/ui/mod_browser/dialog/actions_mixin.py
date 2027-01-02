@@ -8,8 +8,10 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QDialog, QMessageBox
 from shiboken6 import isValid
 
+from ....core.audio import AudioManager, SystemSound
 from ....core.discord_rpc import DiscordRPCManager
 from ....core.mod_manager import (
+    attach_verified_account,
     evaluate_dependencies,
     invalidate_mod_list_cache,
     resolve_dependency_states,
@@ -156,6 +158,9 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
                     card.rate_requested.connect(self._on_rate_requested)
                     card.publish_requested.connect(self._on_card_publish_requested)
                     card.unpublish_requested.connect(self._on_unpublish_requested)
+                    card.link_account_requested.connect(
+                        self._on_link_account_requested
+                    )
                     card.dependency_clicked.connect(self._on_dependency_clicked)
                     card.creator_clicked.connect(self._on_creator_clicked)
 
@@ -171,6 +176,61 @@ class ModBrowserActionsMixin(ModBrowserDialogBase):
                 f"Showing {self._pending_render_total} mods "
                 f"({self._pending_render_installed} installed)"
             )
+
+    def _on_link_account_requested(self, item: CommunityModItem) -> None:
+        """Attaches the signed-in verified online account to a local mod or modpack."""
+        if not self.auth.is_signed_in_account or self.auth.current_user is None:
+            auth_dlg = AuthDialog(self)
+            if auth_dlg.exec() != QDialog.DialogCode.Accepted:
+                return
+            if not self.auth.is_signed_in_account or self.auth.current_user is None:
+                QMessageBox.information(
+                    self,
+                    "Verified Account Required",
+                    "Please sign in with a verified online account (GitHub, Google, "
+                    "or Email) to link it to this local mod or modpack.",
+                )
+                return
+
+        user = self.auth.current_user
+        target_dir: Path = self.mod_manager.mods_dir / item.id
+        if not target_dir.exists():
+            resolved = resolve_mod_path(self.mod_manager.mods_dir, item.id)
+            if resolved.mod_dir is not None and resolved.mod_dir.exists():
+                target_dir = (
+                    self.mod_manager.mods_dir / resolved.pack_id
+                    if resolved.pack_id
+                    else resolved.mod_dir
+                )
+
+        confirm: QMessageBox.StandardButton = QMessageBox.question(
+            self,
+            "Link Verified Account",
+            (
+                f"Attach your verified account '{user.username}' "
+                f"({user.display_provider}) to '{item.name}'?\n\n"
+                f"Current author: {item.author}\n"
+                "This updates the local manifest so its author link resolves to "
+                "your online creator profile."
+            ),
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+        )
+        if confirm != QMessageBox.StandardButton.Yes:
+            return
+
+        result = attach_verified_account(
+            target_dir,
+            author=user.username,
+            author_id=user.id,
+        )
+        if not result.success:
+            QMessageBox.warning(self, "Link Failed", result.message)
+            return
+
+        AudioManager.get().play_ui_action(SystemSound.ACTION_EDIT)
+        QMessageBox.information(self, "Account Linked", result.message)
+        self._apply_filters()
+        self.mods_updated.emit()
 
     def _on_card_publish_requested(self, item: CommunityModItem) -> None:
         """Opens publish dialog with this specific local mod/modpack preselected."""

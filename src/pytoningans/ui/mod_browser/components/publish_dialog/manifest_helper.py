@@ -10,6 +10,7 @@ from pytoningans.core.config_schema import CURRENT_CONFIG_VERSION
 from pytoningans.core.constants import EntityType
 from pytoningans.core.mod_manager import (
     ModPackRegistry,
+    is_valid_account_uuid,
     normalize_dependency_list,
     normalize_pack_type,
     pack_type_to_catalog_entity_type,
@@ -120,8 +121,13 @@ def inspect_local_mod_for_publish(target_dir: Path) -> LocalModPublishInfo:
 
 
 def _stamp_sub_configs(
-    target_dir: Path, *, mod_version: Optional[str] = None
+    target_dir: Path,
+    *,
+    mod_version: Optional[str] = None,
+    author: Optional[str] = None,
+    author_id: Optional[str] = None,
 ) -> None:
+    valid_id: bool = is_valid_account_uuid(author_id)
     for sub_cfg in target_dir.rglob("config.json"):
         if _is_ignored_config(sub_cfg):
             continue
@@ -129,6 +135,10 @@ def _stamp_sub_configs(
             cfg_info: dict[str, Any] = _read_json_dict(sub_cfg)
             if mod_version is not None:
                 cfg_info["mod_version"] = mod_version
+            if author is not None:
+                cfg_info["author"] = author
+            if valid_id and author_id is not None:
+                cfg_info["author_id"] = author_id.strip()
             cfg_info["version"] = CURRENT_CONFIG_VERSION
             sub_cfg.write_text(json.dumps(cfg_info, indent=2), encoding="utf-8")
         except Exception:
@@ -142,8 +152,12 @@ def stamp_publish_version(
     version_str: str,
     author: str,
     description: str,
+    author_id: Optional[str] = None,
 ) -> None:
-    """Stamps release version and CURRENT_CONFIG_VERSION into local manifests."""
+    """Stamps release version, author metadata, and CURRENT_CONFIG_VERSION into manifests."""
+    clean_author_id: Optional[str] = (
+        author_id.strip() if (author_id and is_valid_account_uuid(author_id)) else None
+    )
     try:
         if is_pack:
             pack_json: Path = target_dir / "pack.json"
@@ -151,11 +165,15 @@ def stamp_publish_version(
                 p_info: dict[str, Any] = _read_json_dict(pack_json)
                 p_info["version"] = version_str
                 p_info["author"] = author
+                if clean_author_id is not None:
+                    p_info["author_id"] = clean_author_id
                 if description:
                     p_info["description"] = description
                 p_info["sub_mods"] = scan_pack_sub_mods(target_dir)
                 pack_json.write_text(json.dumps(p_info, indent=2), encoding="utf-8")
-            _stamp_sub_configs(target_dir)
+            _stamp_sub_configs(
+                target_dir, author=author, author_id=clean_author_id
+            )
             ModPackRegistry.clear()
             return
 
@@ -163,9 +181,17 @@ def stamp_publish_version(
         if cfg_file.is_file():
             c_info = _read_json_dict(cfg_file)
             c_info["mod_version"] = version_str
+            c_info["author"] = author
+            if clean_author_id is not None:
+                c_info["author_id"] = clean_author_id
             c_info["version"] = CURRENT_CONFIG_VERSION
             cfg_file.write_text(json.dumps(c_info, indent=2), encoding="utf-8")
         else:
-            _stamp_sub_configs(target_dir, mod_version=version_str)
+            _stamp_sub_configs(
+                target_dir,
+                mod_version=version_str,
+                author=author,
+                author_id=clean_author_id,
+            )
     except Exception as e:
         print(f"[PublishModDialog] Warning: Could not stamp version into manifest: {e}")

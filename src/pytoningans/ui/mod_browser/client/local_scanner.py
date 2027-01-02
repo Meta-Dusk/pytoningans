@@ -12,13 +12,15 @@ from ....core.mod_manager import (
     get_available_packs,
     get_pack_compatibility,
     get_pack_type_display,
+    is_valid_account_uuid,
     normalize_dependency_list,
     pack_type_to_catalog_entity_type,
     resolve_mod_path,
 )
+from ....core.roles import is_developer_account
 from ....utils import get_app_version
 from ..auth import AuthManager
-from ..models import CommunityModItem, parse_semver
+from ..models import CommunityModItem, parse_semver, resolve_author_avatar_source
 from .base import ModBrowserClientBase
 
 if TYPE_CHECKING:
@@ -28,19 +30,55 @@ if TYPE_CHECKING:
 
 def _resolve_local_author_meta(
     author: str,
-) -> tuple[Optional[str], list[str], Optional[str], Optional[str]]:
-    current_user: Optional[UserProfile] = AuthManager.get().current_user
-    if current_user is None or current_user.username != author:
-        return None, [], None, None
-    avatar_source: Optional[str] = (
-        current_user.custom_avatar_path or current_user.avatar_url
-    )
-    return (
-        current_user.id,
-        list(current_user.badges),
-        current_user.github_username,
-        avatar_source,
-    )
+    *,
+    stored_author_id: Optional[str] = None,
+) -> tuple[str, Optional[str], list[str], Optional[str], Optional[str]]:
+    auth_mgr: AuthManager = AuthManager.get()
+    current_user: Optional[UserProfile] = auth_mgr.current_user
+    clean_id: str = (stored_author_id or "").strip()
+    valid_id: bool = is_valid_account_uuid(clean_id)
+
+    if current_user is not None and not current_user.id.startswith("local_"):
+        matches_id: bool = valid_id and current_user.id == clean_id
+        matches_name: bool = not valid_id and current_user.username == author
+        if matches_id or matches_name:
+            return (
+                current_user.username,
+                current_user.id,
+                list(current_user.badges),
+                current_user.github_username,
+                current_user.effective_avatar_source,
+            )
+
+    if valid_id:
+        profile = auth_mgr.fetch_public_profile(
+            user_id=clean_id, username=author, fetch_remote=False
+        )
+        resolved_name: str = (
+            str(profile.get("username") or "").strip() or author
+            if profile
+            else author
+        )
+        gh_handle: Optional[str] = (
+            str(profile.get("github_username") or "").strip() or None
+            if profile
+            else None
+        )
+        avatar_src: Optional[str] = resolve_author_avatar_source(
+            author_avatar_url=(
+                str(profile.get("avatar_url") or "").strip() or None
+                if profile
+                else None
+            ),
+            author_github=gh_handle,
+        )
+        is_dev: bool = is_developer_account(user_id=clean_id, handle=resolved_name)
+        badges: list[str] = (
+            ["Developer", "Verified Creator"] if is_dev else ["Verified Creator"]
+        )
+        return resolved_name, clean_id, badges, gh_handle, avatar_src
+
+    return author, None, [], None, None
 
 
 def _read_config_json(path: Path) -> dict[str, Any]:
@@ -136,8 +174,15 @@ class LocalModScannerMixin(ModBrowserClientBase):
             )
             pack_target_app: str = pack_compat.effective_app_version or get_app_version()
             author_val: str = pack.manifest.author or "LocalCreator"
-            author_id, author_badges, author_gh, author_avatar = (
-                _resolve_local_author_meta(author_val)
+            (
+                resolved_author,
+                author_id,
+                author_badges,
+                author_gh,
+                author_avatar,
+            ) = _resolve_local_author_meta(
+                author_val,
+                stored_author_id=pack.manifest.author_id,
             )
 
             pack_entity_type: str = pack_type_to_catalog_entity_type(pack.pack_type)
@@ -156,7 +201,7 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     name=pack.name,
                     entity_type=pack_entity_type,
                     version=pack.manifest.version or "1.0.0",
-                    author=author_val,
+                    author=resolved_author,
                     author_id=author_id,
                     author_badges=author_badges,
                     github_username=author_gh,
@@ -199,6 +244,7 @@ class LocalModScannerMixin(ModBrowserClientBase):
             ver: str = "1.0.0"
             cfg_ver: int = CURRENT_CONFIG_VERSION
             author: str = "LocalCreator"
+            stored_author_id: str = ""
             tags: list[str] = ["local"]
             deps: list[str] = []
             opt_deps: list[str] = []
@@ -208,6 +254,7 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     config_data: dict[str, Any] = _read_config_json(config_file)
                     ver, cfg_ver = _extract_mod_version_and_cfg(config_data)
                     author = str(config_data.get("author", author))
+                    stored_author_id = str(config_data.get("author_id") or "").strip()
                     if isinstance(config_data.get("tags"), list):
                         tags = list(set(tags + config_data["tags"]))
                     deps = normalize_dependency_list(config_data.get("dependencies"))
@@ -217,8 +264,15 @@ class LocalModScannerMixin(ModBrowserClientBase):
                 except Exception:
                     pass
 
-            author_id, author_badges, author_gh, author_avatar = (
-                _resolve_local_author_meta(author)
+            (
+                resolved_author,
+                author_id,
+                author_badges,
+                author_gh,
+                author_avatar,
+            ) = _resolve_local_author_meta(
+                author,
+                stored_author_id=stored_author_id,
             )
             items.append(
                 CommunityModItem(
@@ -226,7 +280,7 @@ class LocalModScannerMixin(ModBrowserClientBase):
                     name=name,
                     entity_type=entity_type,
                     version=ver,
-                    author=author,
+                    author=resolved_author,
                     author_id=author_id,
                     author_badges=author_badges,
                     github_username=author_gh,

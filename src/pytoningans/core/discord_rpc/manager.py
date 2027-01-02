@@ -43,7 +43,7 @@ class DiscordRPCManager(_DiscordContextMixin, _DiscordWorkerMixin, QObject):
         self._desired_enabled: bool = False
         self._has_failed_once: bool = False
         self._last_client_id: str = ""
-        self._base_details: str = "Desktop Entities Engine"
+        self._base_details: str = "Desktop Entities & Sandbox"
         self._base_state: str = "Idle on Desktop"
         self._contexts: dict[str, _PresenceContext] = {}
         self._context_order: list[str] = []

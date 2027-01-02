@@ -16,12 +16,17 @@
     {
       file: "control-panel.png",
       title: "Control Panel and Live Controls",
-      desc: "Spawn entities, pause or step simulation time, and monitor counts in a compact tabbed hub.",
+      desc: "Spawn entities, launch Mod Tools, step simulation time, and monitor counts in a compact hub.",
+    },
+    {
+      file: "sandbox.png",
+      title: "2D Multi-Material Sandbox",
+      desc: "Pour liquids, powders, static solid walls, and gases with GPU physics and chemistry.",
     },
     {
       file: "desktop-physics.png",
       title: "Desktop Window Physics",
-      desc: "Characters walk, jump, and collide with real non-maximized Windows application windows.",
+      desc: "Characters walk, jump, and collide with real Windows apps and drawn solid sandbox terrain.",
     },
     {
       file: "mod-sprite-editor.png",
@@ -31,9 +36,35 @@
     {
       file: "mod-browser.png",
       title: "Community Mod Browser",
-      desc: "Browse pinned GitHub-hosted mods, check dependency badges, and switch Mod Collections.",
+      desc: "Browse pinned GitHub-hosted Content, UI, Library, and Extension packs and switch Collections.",
     },
   ];
+
+  // --- Seasonal event logos (Dec 1 – Jan 1 inclusive, reverts Jan 2) ---
+  function applySeasonalAssets() {
+    const now = new Date();
+    const month = now.getMonth() + 1;
+    const day = now.getDate();
+    const isFestive = month === 12 || (month === 1 && day === 1);
+    if (!isFestive) return;
+
+    const festiveLogo = "./assets/events/festive/logo.png";
+    const festiveFavicon = "./assets/events/festive/favicon.ico";
+    const probe = new Image();
+    probe.addEventListener("load", () => {
+      document
+        .querySelectorAll('img[src="./assets/logo.png"]')
+        .forEach((img) => {
+          img.src = festiveLogo;
+        });
+      const iconLink = document.querySelector('link[rel="icon"]');
+      if (iconLink) {
+        iconLink.setAttribute("href", festiveFavicon);
+      }
+    });
+    probe.src = festiveLogo;
+  }
+  applySeasonalAssets();
 
   // --- Theme toggle ---
   const root = document.documentElement;

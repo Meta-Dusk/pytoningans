@@ -1,6 +1,10 @@
 """Organized action handlers for ModManagerHub."""
 from __future__ import annotations
 
+from .authorship import (
+    attach_verified_account_to_pack_folder,
+    attach_verified_account_to_selected,
+)
 from .collections import add_selected_to_collection, open_collections_dialog
 from .common import refresh_hub_after_change
 from .lifecycle import (
@@ -35,6 +39,8 @@ from .workspace import (
 __all__ = [
     "add_selected_to_collection",
     "add_to_pack",
+    "attach_verified_account_to_pack_folder",
+    "attach_verified_account_to_selected",
     "create_mod",
     "create_pack_controller",
     "delete_pack_folder",

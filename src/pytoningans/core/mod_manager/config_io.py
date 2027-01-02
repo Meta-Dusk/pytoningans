@@ -69,7 +69,10 @@ def parse_state_animations(
 
 
 def normalize_frame_triggers(raw_triggers: Any) -> list[str]:
-    """Normalizes frame trigger input (str, list, tuple) into a deduplicated list of event names."""
+    """
+    Normalizes frame trigger input (str, list, tuple) into a deduplicated
+    list of event names.
+    """
     if raw_triggers is None:
         return []
     tokens: list[str]
@@ -232,7 +235,9 @@ def _to_enum_member_name(name: str, used: set[str]) -> str:
     return candidate
 
 
-def generate_animations_enum(mod_path: Path, animations: dict[str, AnimationMeta]) -> None:
+def generate_animations_enum(
+    mod_path: Path, animations: dict[str, AnimationMeta]
+) -> None:
     """
     Generates `animations.py` in the mod directory with `Animations(StrEnum)` and
     `Triggers(StrEnum)` for all named animations and frame triggers.
@@ -475,6 +480,7 @@ def ensure_config_file(config_path: Path, mod_folder_name: str) -> None:
 _PRESERVED_STANDALONE_META_KEYS: tuple[str, ...] = (
     "mod_version",
     "author",
+    "author_id",
     "description",
 )
 

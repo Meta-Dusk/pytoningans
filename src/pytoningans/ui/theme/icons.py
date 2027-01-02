@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Callable, Optional
 from PySide6.QtCore import QSize, Qt
 from PySide6.QtGui import QIcon, QPixmap
 
-from ...utils.paths import get_asset_path
+from ...utils.seasonal import resolve_seasonal_asset_path
 from .glyphs import render_glyph_pixmap, render_star_bar_pixmap
 
 if TYPE_CHECKING:
@@ -99,7 +99,7 @@ def get_icon(name: str) -> QIcon:
 
     rel_path: Optional[str] = _DEFAULT_ICON_PATHS.get(name)
     if rel_path is not None:
-        asset_path: Path = get_asset_path(rel_path)
+        asset_path: Path = resolve_seasonal_asset_path(rel_path)
         if asset_path.exists():
             icon = QIcon(asset_path.as_posix())
             _icon_cache[name] = icon

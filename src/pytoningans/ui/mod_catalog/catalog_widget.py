@@ -67,7 +67,7 @@ class ModCatalogTableWidget(QWidget):
         self._view_mode: str = (
             settings.mod_catalog_view_mode
             if settings.mod_catalog_view_mode in ("flat", "folders")
-            else "flat"
+            else "folders"
         )
         self._current_folder: Optional[str] = None
         self._entries: list[ModEntryInfo] = []
@@ -509,6 +509,7 @@ class ModCatalogTableWidget(QWidget):
             app_version: str = pack_obj.app_version
             folder_path: Optional[Path] = pack_obj.folder_path
             author: str = pack_obj.author
+            author_id: str = pack_obj.author_id
             description: str = pack_obj.description
             tags: list[str] = list(pack_obj.manifest.tags)
             deps: list[str] = list(pack_obj.manifest.dependencies)
@@ -520,6 +521,7 @@ class ModCatalogTableWidget(QWidget):
             app_version = ""
             folder_path = None
             author = ""
+            author_id = ""
             description = ""
             tags = []
             deps = []
@@ -546,6 +548,7 @@ class ModCatalogTableWidget(QWidget):
             version=version,
             app_version=pack_compat.effective_app_version,
             author=author,
+            author_id=author_id,
             description=description,
             tags=tags,
             entries=children,

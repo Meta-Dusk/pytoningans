@@ -25,15 +25,15 @@ but around medium effort required.
 
 ### [P6] Immersive Conversations Modpack
 
-- [ ] Add AI conversations for the pets (shared conversation to save performance).
-- [ ] "Dumb Mode": disable AI, and leave only player interactions to it.
+- Add AI conversations for the pets (shared conversation to save performance).
+- "Dumb Mode": disable AI, and leave only player interactions to it.
 
 ### [P4] Idler Modpack
 
-- [ ] Find a better name for the modpack.
-- [ ] Add a "Town Hall" where it represents as the house, where the pets can go in/out of.
-- [ ] Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
-- [ ] Add an affection meter for pets.
+- Find a better name for the modpack.
+- Add a "Town Hall" where it represents as the house, where the pets can go in/out of.
+- Add a score counter (for time passed), where optionally, it can upgrade the *town hall*.
+- Add an affection meter for pets.
 
 ## Important Fixes
 
@@ -41,7 +41,8 @@ None for now.
 
 ## Main Features
 
-None for now.
+- [P2] Add more believable chemical/material reactions in the PyxSimulator modpack (such as steam condensing into water when it gets concentrated in a closed space).
+- [P2] Make the explosion interactions in the PyxSimulator modpack to also affect entities (also gets pushed away, and damaged).
 
 ## Mod Editor Improvements
 

@@ -456,12 +456,18 @@ class PublishModDialog(
             return
 
         info = inspect_local_mod_for_publish(target_dir)
+        author_id: Optional[str] = (
+            self.auth.current_user.id
+            if (self.auth.is_signed_in_account and self.auth.current_user is not None)
+            else None
+        )
         stamp_publish_version(
             target_dir,
             is_pack=info.is_pack,
             version_str=version_str,
             author=author,
             description=desc,
+            author_id=author_id,
         )
 
         icon_url: str = self.icon_url_input.text().strip()

@@ -444,7 +444,13 @@ class ModCreationDialog(QDialog):
                 (target_dir / "items").mkdir(exist_ok=True)
                 (target_dir / "structures").mkdir(exist_ok=True)
 
+            auth: AuthManager = AuthManager.get()
             author: str = self._resolve_author_handle()
+            author_id: str = (
+                auth.current_user.id
+                if (auth.is_signed_in_account and auth.current_user is not None)
+                else ""
+            )
             default_desc: dict[ModPackType, str] = {
                 ModPackType.CONTENT: "Content pack containing multiple mods.",
                 ModPackType.UI: "UI / tool pack adding custom menus or windows.",
@@ -462,6 +468,7 @@ class ModCreationDialog(QDialog):
                 version="1.0.0",
                 app_version=get_app_version(),
                 author=author,
+                author_id=author_id,
                 description=desc,
                 shared_script="pack.py",
             ).to_dict()
@@ -601,8 +608,11 @@ class ModCreationDialog(QDialog):
         )
 
         config_dict = new_config.to_dict()
+        auth: AuthManager = AuthManager.get()
         author_val: str = self._resolve_author_handle()
         config_dict["author"] = author_val
+        if auth.is_signed_in_account and auth.current_user is not None:
+            config_dict["author_id"] = auth.current_user.id
 
         with open(config_path, "w", encoding="utf-8") as f:
             json.dump(config_dict, f, indent=4)

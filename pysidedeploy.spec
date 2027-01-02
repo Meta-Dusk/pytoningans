@@ -41,11 +41,11 @@ qml_files =
 excluded_qml_plugins = 
 
 # qt modules used. comma separated
-modules = Core,Gui,Widgets,Multimedia
+modules = Core,Gui,Widgets,Multimedia,OpenGL
 
 # qt plugins used by the application. only relevant for desktop deployment
 # for qt plugins used in android application see [android][plugins]
-plugins = accessiblebridge,egldeviceintegrations,generic,iconengines,imageformats,platforminputcontexts,platforms,platforms/darwin,platformthemes,styles,wayland-decoration-client,wayland-graphics-integration-client,wayland-shell-integration,xcbglintegrations
+plugins = accessiblebridge,egldeviceintegrations,generic,iconengines,imageformats,multimedia,platforminputcontexts,platforms,platforms/darwin,platformthemes,styles,wayland-decoration-client,wayland-graphics-integration-client,wayland-shell-integration,xcbglintegrations
 
 [android]
 
@@ -69,7 +69,7 @@ macos.permissions =
 mode = standalone
 
 # specify any extra nuitka arguments
-extra_args = --quiet --noinclude-qt-translations --include-data-dir=assets=assets --include-data-files=cloud_config.json=cloud_config.json --windows-company-name="MetaDusk Inc." --windows-product-name="PyToNingans" --windows-file-version=0.18.0.0 --windows-product-version=0.18.0.0 --output-filename="PyToNingans.exe" --nofollow-import-to="pytoningans.tests" --windows-console-mode=force
+extra_args = --quiet --noinclude-qt-translations --include-data-dir=assets=assets --include-data-files=cloud_config.json=cloud_config.json --windows-company-name="MetaDusk Inc." --windows-product-name="PyToNingans" --windows-file-version=0.18.1.0 --windows-product-version=0.18.1.0 --output-filename="PyToNingans.exe" --nofollow-import-to="pytoningans.tests" --windows-console-mode=force
 
 [buildozer]
 

@@ -69,7 +69,7 @@ class AuthUserLookupMixin(BaseAuthMixin):
                     "user_id": user.id,
                     "username": user.username,
                     "bio": user.bio or "",
-                    "avatar_url": user.custom_avatar_path or user.avatar_url,
+                    "avatar_url": user.effective_avatar_source,
                     "github_username": sanitize_github_username(user.github_username),
                 }
                 return profile

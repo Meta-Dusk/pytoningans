@@ -61,7 +61,8 @@ Below is an example:
   "id": "vocaloid_crew_pack",
   "name": "Vocaloid Desktop Companions",
   "version": "1.2.0",
-  "app_version": "0.18.0",
+  "app_version": "0.18.1",
+  "pack_type": "content",
   "author": "MikuFan99",
   "description": "A delightful bundle containing Hatsune Miku, Rin, and Len!",
   "shared_script": "pack.py",
@@ -75,6 +76,17 @@ Below is an example:
   ]
 }
 ```
+
+### Pack Types (`pack_type`) & Load Ordering
+
+Modpacks support four first-class `pack_type` values:
+
+* **`content`** *(default)*: Standard bundles containing entities, items, or structures.
+* **`ui`**: UI / Tool packs adding custom floating windows, HUDs, or **Mod Tools** actions without requiring spawnable entities.
+* **`library`**: Shared Python API packs loaded before dependent packs.
+* **`extension`**: System extension packs hooking into world, entity, or sandbox simulation APIs (`world.sandbox`).
+
+PyToNingans loads packs in **topological dependency order**, calls `on_pack_unloaded()` on shutdown, and exposes any `get_menu_actions()` entries under **Control Panel → Menu → Mod Tools**. In the **Mod Manager Hub** (which defaults to **Folders** view), non-content packs are visually distinguished with custom icons, accent bars, `"No Entities"` badges, and **`Sort: Pack Type`**.
 
 ### Required & Optional Dependencies
 

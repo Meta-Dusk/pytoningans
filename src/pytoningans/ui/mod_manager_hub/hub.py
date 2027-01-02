@@ -58,8 +58,8 @@ class ModManagerHub(QWidget):
             QTimer.singleShot(0, self._refresh_list)
         DiscordRPCManager.get().push_context(
             "mod_manager_hub",
-            details="Managing Mods",
-            state="Viewing Mod List",
+            details="Managing Mods & Packs",
+            state="Organizing Mod Library",
             widget=self,
         )
 
@@ -573,6 +573,12 @@ class ModManagerHub(QWidget):
     def _on_force_upgrade_all_clicked(self) -> None:
         actions.force_upgrade_all_outdated_mods(self)
 
+    def _on_attach_account_clicked(self) -> None:
+        actions.attach_verified_account_to_selected(self)
+
+    def _on_attach_account_pack_folder(self, folder: CatalogFolderInfo) -> None:
+        actions.attach_verified_account_to_pack_folder(self, folder)
+
     def _on_collections_clicked(self) -> None:
         actions.open_collections_dialog(self)
 
@@ -647,8 +653,8 @@ class ModManagerHub(QWidget):
         """Restores RPC context and refreshes only if invalidated."""
         DiscordRPCManager.get().push_context(
             "mod_manager_hub",
-            details="Managing Mods",
-            state="Viewing Mod List",
+            details="Managing Mods & Packs",
+            state="Organizing Mod Library",
             widget=self,
         )
         if refresh_if_dirty and self._is_dirty:

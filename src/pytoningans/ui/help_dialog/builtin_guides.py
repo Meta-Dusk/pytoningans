@@ -111,9 +111,9 @@ Customize health bar visibility (`Show On Damage Only`, `Always Visible`, or `Hi
 
 Open {menu:Settings > Graphics} to configure particle layering, skippable startup/shutdown logo animations, subtle UI micro-animations, startup menu preloading, and **Run System Benchmark...** (isolated 5–1000 entity and hardware-acceleration comparison test with one-click recommended presets).
 
-### Smart Hardware Acceleration
+### Smart Hardware Acceleration & 2D Sandbox GPU Compute
 
-Choose **Smart Auto**, **Disabled**, or **Always Active** in {menu:Settings > Graphics}, with a configurable **Auto Threshold** (`50` to `5000` objects). At high density, PyToNingans automatically engages its spatial-hash broad-phase grid and batched-particle rendering pipeline.
+Choose **Smart Auto**, **Disabled**, or **Always Active** in {menu:Settings > Graphics}, with a configurable **Auto Threshold** (`50` to `5000` objects). At high density, PyToNingans automatically engages its spatial-hash broad-phase grid, batched-particle rendering pipeline, and OpenGL 4.3 Compute GPU backend for the **2D Multi-Material Sandbox** (`world.sandbox`, with automatic CPU fallback).
 
 To keep your desktop responsive, set per-type hard caps:
 
@@ -140,6 +140,8 @@ Open {menu:Menu > Manage Mods} in the Control Panel to organize your local libra
 
 ## Key Actions
 
+- **Folders View & Pack-Type Sorting:** The Mod Manager Hub opens in **Folders** view by default (toggleable to Flat) with **`Sort: Pack Type`** and distinct icons, left accent bars, and `"No Entities"` badges for `ui`, `library`, and `extension` packs.
+- **Mod Tools Submenu:** Packs that register menu actions appear automatically under {menu:Control Panel > Menu > Mod Tools}.
 - **Edit / Open:** Double-click any mod to open it in the **Mod Editor**, or open a pack/standalone folder.
 - **New Mod / Import .zip:** Create a fresh entity, item, or structure mod, or safely extract a `.zip` package with built-in zip-slip and size checks.
 - **Enable All / Disable All:** Quickly toggle your entire library without creating a collection.

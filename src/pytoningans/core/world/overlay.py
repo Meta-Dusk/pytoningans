@@ -3,16 +3,15 @@ from __future__ import annotations
 
 import ctypes
 from ctypes import wintypes
-from typing import TYPE_CHECKING, Any, Union
+from typing import TYPE_CHECKING, Any, Optional, Union
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QBrush, QColor, QGuiApplication
-from PySide6.QtCore import QObject
 from PySide6.QtWidgets import QGraphicsScene, QMainWindow
 
 from ..api.types import Pos2D, Rect2D
 from ..constants import RenderLayer
-from ..sandbox import SandboxSimulation
+from ..sandbox import SandboxSimulation, release_shared_sandbox_gpu_backend
 from ..hardware_accel import (
     BatchedFieldItem,
     BatchedParticleField,
@@ -92,22 +91,13 @@ class WorldOverlay(
         self._spawning_input_capture = False
         self._os_click_through = None
 
-        self.sandbox = SandboxSimulation(self)
-        self.sandbox.graphics_item.setZValue(RenderLayer.SANDBOX_LAYER)
-        self.scene.addItem(self.sandbox.graphics_item)
-
-        self.batched_field = BatchedParticleField()
-        self.particle_manager = ParticleManager(
-            self.scene, batched_field=self.batched_field
-        )
-        self._batched_field_item = BatchedFieldItem(self.batched_field)
-        self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
-        self._batched_field_item.setVisible(False)
-        self.scene.addItem(self._batched_field_item)
+        self._sandbox: Optional[SandboxSimulation] = None
+        self._batched_field: Optional[BatchedParticleField] = None
+        self._particle_manager: Optional[ParticleManager] = None
+        self._batched_field_item: Optional[BatchedFieldItem] = None
+        self._particles_idle_ms: int = 0
         self._accel_status = evaluate_accel_status(0)
-        self._accel_settings_conn = SettingsManager.get().settings_changed.connect(
-            self._sync_batched_z
-        )
+        self._accel_settings_conn: Optional[QMetaObject.Connection] = None
         self.ui = manager.ui_manager
 
         self.view = WorldView(self.scene, self)
@@ -153,8 +143,173 @@ class WorldOverlay(
         g: QRect = self.geometry()
         return Pos2D(float(g.x()) + float(pos.x), float(g.y()) + float(pos.y))
 
+    @property
+    def is_sandbox_active(self) -> bool:
+        """Returns True if the per-world sandbox simulation is currently instantiated."""
+        return self._sandbox is not None
+
+    @property
+    def sandbox_count(self) -> int:
+        """Returns active sandbox particle count without waking a dormant engine."""
+        return self._sandbox.count if self._sandbox is not None else 0
+
+    @property
+    def has_sandbox_activity(self) -> bool:
+        """Returns True if the sandbox has particles, emitters, or an active tool."""
+        return self._sandbox.has_activity if self._sandbox is not None else False
+
+    @property
+    def is_sandbox_tool_active(self) -> bool:
+        """Returns True if an interactive sandbox desktop tool is active."""
+        return self._sandbox.is_tool_active if self._sandbox is not None else False
+
+    @property
+    def sandbox(self) -> SandboxSimulation:
+        """Lazily instantiates and attaches the per-world 2D sandbox simulation."""
+        if self._sandbox is None:
+            sb = SandboxSimulation(self)
+            r: QRectF = self.scene.sceneRect()
+            sb.set_bounds(r.width(), r.height())
+            sb.graphics_item.setZValue(RenderLayer.SANDBOX_LAYER)
+            self.scene.addItem(sb.graphics_item)
+            self._sandbox = sb
+        return self._sandbox
+
+    def deactivate_sandbox(self) -> bool:
+        """
+        Tears down the sandbox simulation and releases shared GPU resources if unused.
+        """
+        sb: Optional[SandboxSimulation] = self._sandbox
+        if sb is None:
+            return False
+        self._sandbox = None
+        sb.cleanup()
+        if sb.graphics_item.scene() is not None:
+            self.scene.removeItem(sb.graphics_item)
+        if not any(
+            w.is_sandbox_active for w in self.entity_manager.active_worlds
+        ):
+            release_shared_sandbox_gpu_backend()
+        return True
+
+    @property
+    def is_particle_system_active(self) -> bool:
+        """Returns True if either the particle manager or batched field is live."""
+        return self._particle_manager is not None or self._batched_field is not None
+
+    @property
+    def has_particle_activity(self) -> bool:
+        """Returns True if any VFX particle, emitter, or batched particle is active."""
+        if self._particle_manager is not None and (
+            self._particle_manager.active_particles
+            or self._particle_manager.active_emitters
+        ):
+            return True
+        return self._batched_field is not None and self._batched_field.count > 0
+
+    @property
+    def particle_count(self) -> int:
+        """Returns active QGraphicsItem particle count without waking the manager."""
+        return (
+            len(self._particle_manager.active_particles)
+            if self._particle_manager is not None
+            else 0
+        )
+
+    @property
+    def batched_particle_count(self) -> int:
+        """Returns active batched particle count without waking the field."""
+        return self._batched_field.count if self._batched_field is not None else 0
+
+    @property
+    def emitter_count(self) -> int:
+        """Returns active particle emitter count without waking the manager."""
+        return (
+            len(self._particle_manager.active_emitters)
+            if self._particle_manager is not None
+            else 0
+        )
+
+    def _ensure_batched_field(self) -> BatchedParticleField:
+        if self._batched_field is None:
+            field = BatchedParticleField()
+            item = BatchedFieldItem(field)
+            r: QRectF = self.scene.sceneRect()
+            item.set_bounds(r.width(), r.height())
+            item.setZValue(ParticleManager.get_particle_z_value())
+            item.setVisible(False)
+            self.scene.addItem(item)
+            self._batched_field = field
+            self._batched_field_item = item
+            if self._accel_settings_conn is None:
+                self._accel_settings_conn = (
+                    SettingsManager.get().settings_changed.connect(
+                        self._sync_batched_z
+                    )
+                )
+            if self._particle_manager is not None:
+                self._particle_manager.batched_field = field
+        return self._batched_field
+
+    @property
+    def batched_field(self) -> BatchedParticleField:
+        """Lazily instantiates and attaches the flat-array batched particle field."""
+        return self._ensure_batched_field()
+
+    @property
+    def particle_manager(self) -> ParticleManager:
+        """Lazily instantiates the per-world VFX `ParticleManager`."""
+        if self._particle_manager is None:
+            self._particle_manager = ParticleManager(
+                self.scene,
+                batched_field=self._batched_field,
+                batched_field_provider=self._ensure_batched_field,
+            )
+        return self._particle_manager
+
+    def _detach_idle_batched_field(self, *, force: bool = False) -> bool:
+        field: Optional[BatchedParticleField] = self._batched_field
+        if field is None:
+            return False
+        if not force and field.count > 0:
+            return False
+        if force:
+            field.clear()
+        conn: Optional[QMetaObject.Connection] = self._accel_settings_conn
+        if conn is not None:
+            self._accel_settings_conn = None
+            QObject.disconnect(conn)
+        item: Optional[BatchedFieldItem] = self._batched_field_item
+        self._batched_field_item = None
+        if item is not None and item.scene() is not None:
+            self.scene.removeItem(item)
+        if self._particle_manager is not None:
+            self._particle_manager.batched_field = None
+        self._batched_field = None
+        return True
+
+    def deactivate_particle_system(self, *, force: bool = False) -> bool:
+        """Reclaims idle batched field and VFX `ParticleManager` when unused."""
+        if not force and self.has_particle_activity:
+            return False
+        detached: bool = self._detach_idle_batched_field(force=force)
+        pm: Optional[ParticleManager] = self._particle_manager
+        if pm is not None:
+            has_live_owners: bool = bool(
+                self.active_entities or self.active_structures or self.active_items
+            )
+            if force or not has_live_owners:
+                pm.cleanup()
+                self._particle_manager = None
+                self._particles_idle_ms = 0
+                return True
+            pm.trim_pool()
+            return False
+        return detached
+
     def _sync_batched_z(self) -> None:
-        self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
+        if self._batched_field_item is not None:
+            self._batched_field_item.setZValue(ParticleManager.get_particle_z_value())
 
     def get_acceleration_status(self) -> HardwareAccelStatus:
         """Returns the latest smart hardware-acceleration status for this world."""
@@ -178,10 +333,6 @@ class WorldOverlay(
         return super().nativeEvent(eventType, message)
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        conn: QMetaObject.Connection | None = self._accel_settings_conn
-        if conn is not None:
-            self._accel_settings_conn = None
-            QObject.disconnect(conn)
-        self.particle_manager.cleanup()
-        self.sandbox.cleanup()
+        self.deactivate_particle_system(force=True)
+        self.deactivate_sandbox()
         super().closeEvent(event)

@@ -581,9 +581,9 @@ wheels = [
 
 [[package]]
 name = "nuitka"
-version = "4.5.2"
+version = "4.5.3"
 source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/92/6c/8c36ef38b53a2f6be99a50d6dec69765f28b7e7729e59eb3638761f2f480/nuitka-4.5.2.tar.gz", hash = "sha256:1583d9729a4b2d2db005c466928079b7c5abcf98210355358c012c00d623076a", size = 5145516, upload-time = "2027-01-01T13:12:13.577Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/73/56/60a0e0cfc6f5b69080b5c2aca5167662c5845159b7471cae21fbf22cbb5e/nuitka-4.5.3.tar.gz", hash = "sha256:54d196c29433c4f80fd63d77d6ed0c3bc6e62ce80d0f4b2c315ac38ae51e2707", size = 5147128, upload-time = "2027-01-02T17:23:39.3Z" }
 
 [[package]]
 name = "packaging"
@@ -748,7 +748,7 @@ wheels = [
 
 [[package]]
 name = "pytoningans"
-version = "0.18.0"
+version = "0.18.1"
 source = { editable = "." }
 dependencies = [
     { name = "keyring" },

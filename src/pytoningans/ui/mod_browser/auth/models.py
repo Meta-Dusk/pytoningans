@@ -6,6 +6,7 @@ Pure data containers for user identity and session state.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Optional
 
 from pytoningans.core.roles import is_developer_account
@@ -50,6 +51,19 @@ class UserProfile:
     email_verified: bool = False
     is_developer: bool = False
     badges: list[str] = field(default_factory=list)
+
+    @property
+    def effective_avatar_source(self) -> Optional[str]:
+        """Returns an existing custom avatar path, else provider URL, else GitHub avatar."""
+        custom: str = (self.custom_avatar_path or "").strip()
+        if custom and Path(custom).is_file():
+            return custom
+        url: str = (self.avatar_url or "").strip()
+        if url:
+            return url
+        if self.github_username:
+            return f"https://github.com/{self.github_username}.png?size=64"
+        return None
 
     @property
     def display_provider(self) -> str:

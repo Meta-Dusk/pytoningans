@@ -12,9 +12,10 @@ cleanly in any editor or IDE when you open `Documents/PyToNingans/mods` as a wor
 - `api.components`: Entity and structure component base classes and protocols.
 - `api.protocol`: Structural subtyping interfaces for entities, structures, items, managers (including `IAudioManager`), worlds, and particles.
 - `api.behaviors`: Base hook classes (`BaseEntityBehavior`, `BaseStructureBehavior`, `BaseItemBehavior`) for `behavior.py`.
-- `api.modpack`: Shared modpack controller base class (`BaseModPack`) and context menu actions (`PackMenuAction`).
+- `api.modpack`: Shared modpack controller base class (`BaseModPack`), `ModPackType` enum (`content`, `ui`, `library`, `extension`), and context menu actions (`PackMenuAction`).
 - `api.tags`: `TagContext` dataclass for documenting custom modpack tags in the Mod Editor.
-- `api.ui`: Qt-free protocols for floating mod windows, screen-anchored HUD overlays, and **Mod Settings** panels.
+- `api.ui`: Qt-free protocols for floating mod windows, screen-anchored HUD overlays, **Mod Settings** panels, and visual swatch grids / collapsible sections.
+- `api.sandbox`: Per-world 2D multi-material sandbox simulation (`world.sandbox`, 14 built-in presets across 4 phases, custom materials, emitters, chemistry, and desktop tools).
 
 ## Checking Optional Dependencies & Cross-Modpack APIs at Runtime
 

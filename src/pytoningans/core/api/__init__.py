@@ -15,7 +15,7 @@ Modular Package Structure:
 """
 from __future__ import annotations
 
-__version__: str = "0.18.0"
+__version__: str = "0.18.1"
 
 from .protocol.core import (
     IAudioManager,

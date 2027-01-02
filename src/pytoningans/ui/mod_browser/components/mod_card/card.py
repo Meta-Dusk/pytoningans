@@ -52,6 +52,7 @@ class ModCardWidget(QFrame):
     rate_requested = Signal(object)
     publish_requested = Signal(object)
     unpublish_requested = Signal(object)
+    link_account_requested = Signal(object)
     dependency_clicked = Signal(str)
     creator_clicked = Signal(object)
 

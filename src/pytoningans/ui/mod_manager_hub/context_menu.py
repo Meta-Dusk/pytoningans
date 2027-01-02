@@ -88,6 +88,10 @@ def _populate_folder_menu(
         get_themed_icon(UiIcon.UPDATE, size=16), "Force Upgrade Pack Configs"
     )
     upgrade_act.triggered.connect(hub._on_force_upgrade_clicked)
+    link_acct_act = menu.addAction(
+        get_themed_icon(UiIcon.SHIELD, size=16), "Attach Verified Account..."
+    )
+    link_acct_act.triggered.connect(hub._on_attach_account_clicked)
     add_col_act = menu.addAction(
         get_themed_icon(UiIcon.FLAT_LIST, size=16), "Add Pack to Collection..."
     )
@@ -173,6 +177,10 @@ def _populate_entry_menu(
         get_themed_icon(UiIcon.UPDATE, size=16), "Force Upgrade Config"
     )
     upgrade_act.triggered.connect(hub._on_force_upgrade_clicked)
+    link_acct_act = menu.addAction(
+        get_themed_icon(UiIcon.SHIELD, size=16), "Attach Verified Account..."
+    )
+    link_acct_act.triggered.connect(hub._on_attach_account_clicked)
     add_col_act = menu.addAction(
         get_themed_icon(UiIcon.FLAT_LIST, size=16), "Add to Collection..."
     )
@@ -258,6 +266,13 @@ def _populate_empty_menu(menu: QMenu, hub: ModManagerHub) -> None:
         )
         upgrade_pack_act.triggered.connect(
             lambda: hub._on_force_upgrade_pack_folder(cur_pack)
+        )
+        link_pack_acct_act = menu.addAction(
+            get_themed_icon(UiIcon.SHIELD, size=16),
+            f"Attach Verified Account to '{cur_pack.name}'...",
+        )
+        link_pack_acct_act.triggered.connect(
+            lambda: hub._on_attach_account_pack_folder(cur_pack)
         )
         menu.addSeparator()
         del_cur_pack_act = menu.addAction(

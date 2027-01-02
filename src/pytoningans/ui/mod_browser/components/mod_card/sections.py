@@ -33,6 +33,7 @@ from .helpers import (
     build_verification_badge,
     is_mod_owner,
 )
+from ...auth import AuthManager
 
 if TYPE_CHECKING:
     from ....theme import ThemePalette
@@ -370,6 +371,32 @@ def build_footer_row(card: ModCardWidget) -> QHBoxLayout:
         )
         inspect_btn.clicked.connect(lambda: card.inspect_requested.emit(item))
         footer_layout.addWidget(inspect_btn)
+
+        auth_mgr: AuthManager = AuthManager.get()
+        signed_user = auth_mgr.current_user
+        is_cloud_user: bool = auth_mgr.is_signed_in_account and signed_user is not None
+        needs_link: bool = (not item.author_id) or (
+            is_cloud_user and
+            signed_user is not None and
+            (
+                item.author_id != signed_user.id or
+                item.author != signed_user.username
+            )
+        )
+        if needs_link:
+            link_btn = QPushButton("Link Account", card)
+            link_btn.setObjectName("CompactSecondaryBtn")
+            apply_button_icon(
+                link_btn, UiIcon.SHIELD, size=12, color_token="text_base"
+            )
+            link_btn.setToolTip(
+                f"Attach your verified online account to '{item.name}' so its "
+                "author profile redirects to your account."
+            )
+            link_btn.clicked.connect(
+                lambda: card.link_account_requested.emit(item)
+            )
+            footer_layout.addWidget(link_btn)
 
         pub_btn = QPushButton("Publish", card)
         pub_btn.setObjectName("SuccessBtn")

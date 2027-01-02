@@ -8,6 +8,7 @@ from __future__ import annotations
 import json, time
 import urllib.error, urllib.request
 from dataclasses import dataclass
+from pathlib import Path
 from typing import TYPE_CHECKING, Optional
 
 from pytoningans.core.settings import SettingsManager
@@ -258,7 +259,9 @@ class AuthSignInMixin(BaseAuthMixin):
 
         custom_avatar: str = ""
         try:
-            custom_avatar = SettingsManager.get().settings.creator_avatar_path
+            candidate: str = SettingsManager.get().settings.creator_avatar_path.strip()
+            if candidate and Path(candidate).is_file():
+                custom_avatar = candidate
         except Exception:
             pass
 
