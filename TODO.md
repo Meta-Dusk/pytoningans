@@ -42,8 +42,8 @@ but around medium effort required.
 - [x] Stabilize fluid SPH pressure (normalize by density / Endoh-accurate scaling & substepping) to eliminate "popcorn" particle jumping.
 - [x] Eliminate redundant fluid neighbor checks (cache Pass 1 neighbor pairs / 5-cell half-neighborhood traversal + spatial-grid cursor/brush queries).
 - [x] Upgrade fluid appearance & sizing: sharp `0.5x` smooth Metaball, true nearest-neighbor Pixel/Voxel Liquid renderer with configurable block scale, and larger particle sizes (up to `32px`).
-- [ ] Support multiple simultaneous fluid types (per-particle fluid type/material so different fluids like Water, Slime, and Lava can coexist and interact).
-- [ ] Expand entity-fluid interactions (allow mod scripts/entities to react to specific fluid types, swim/float/burn/bounce, or actively manipulate fluid particles).
+- [x] Support multiple simultaneous fluid types (per-particle fluid type/material so different fluids like Water, Slime, and Lava can coexist and interact).
+- [x] Expand entity-fluid interactions (allow mod scripts/entities to react to specific fluid types, swim/float/burn/bounce, or actively manipulate fluid particles).
 
 ## Important Fixes
 

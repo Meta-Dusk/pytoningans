@@ -9,6 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional, Union
 
 if TYPE_CHECKING:
+    from .fluid import FluidContactDTO
     from .protocol import IBaseEntity, IItem, IEntity, IStructure
     from .types import InteractionType, Pos2D, SeekTarget
 
@@ -43,6 +44,13 @@ class BaseEntityBehavior:
         extra hitboxes) overlaps another entity, item, or structure's hitboxes.
         Return True to mark the collision as handled (suppressing default item
         collision handling).
+        """
+        return False
+
+    def on_fluid_contact(self, entity: IEntity, contact: FluidContactDTO) -> bool:
+        """
+        Called when the entity overlaps simulated fluid particles.
+        Return True to suppress built-in fluid reactions (e.g. Lava damage, Slime bounce).
         """
         return False
 
@@ -188,6 +196,15 @@ class BaseStructureBehavior:
         """
         return False
 
+    def on_fluid_contact(
+        self, structure: IStructure, contact: FluidContactDTO
+    ) -> bool:
+        """
+        Called when the structure overlaps simulated fluid particles.
+        Return True to mark the fluid contact as handled.
+        """
+        return False
+
     def on_hover_enter(self, structure: IStructure) -> None:
         """Called when the mouse cursor enters the structure's bounding area."""
         pass
@@ -274,6 +291,13 @@ class BaseItemBehavior:
         extra hitboxes) overlaps another entity, item, or structure's hitboxes
         while the item is interactable.
         Return True to override default collision handling (e.g. consumable pickup/use).
+        """
+        return False
+
+    def on_fluid_contact(self, item: IItem, contact: FluidContactDTO) -> bool:
+        """
+        Called when the item overlaps simulated fluid particles.
+        Return True to suppress built-in fluid reactions.
         """
         return False
 

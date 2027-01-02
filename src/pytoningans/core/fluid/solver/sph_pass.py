@@ -302,18 +302,114 @@ class SphPassMixin(FluidSolverBase):
             vxs[i] *= keep
             vys[i] *= keep
 
+    def _apply_mobile_forces_multitype(
+        self,
+        dt: float,
+        two_rest: float,
+    ) -> None:
+        vxs: list[float] = self.vxs
+        vys: list[float] = self.vys
+        dens: list[float] = self.densities
+        slots: list[int] = self.type_slots
+        mats: list[FluidMaterialDTO] = self._materials
+
+        p_tab: list[float] = [float(m.pressure) * 2.2 * dt for m in mats]
+        c_tab: list[float] = [float(m.cohesion) * 1.8 * dt for m in mats]
+        v_tab: list[float] = [float(m.viscosity) * 0.40 for m in mats]
+        m_tab: list[float] = [max(0.1, float(m.density_mass)) for m in mats]
+        strat_k: float = 22.0 * dt
+
+        for i, j, nx, ny, q in zip(
+            self._pair_i, self._pair_j, self._pair_nx, self._pair_ny, self._pair_q
+        ):
+            ti: int = slots[i]
+            tj: int = slots[j]
+            if ti == tj:
+                pair_p: float = p_tab[ti]
+                pair_c: float = c_tab[ti]
+                pair_v: float = v_tab[ti]
+                strat_dy: float = 0.0
+            else:
+                pair_p = 0.5 * (p_tab[ti] + p_tab[tj]) * 1.15
+                pair_c = 0.0
+                pair_v = 0.5 * (v_tab[ti] + v_tab[tj])
+                mi: float = m_tab[ti]
+                mj: float = m_tab[tj]
+                strat_dy = ((mi - mj) / (mi + mj)) * strat_k * q
+
+            d_sum: float = dens[i] + dens[j]
+            norm_p: float = (d_sum - two_rest) / d_sum
+            force: float = pair_p * norm_p * q if norm_p > 0.0 else pair_c * norm_p * q
+            fx: float = nx * force
+            fy: float = ny * force
+            vxi: float = vxs[i]
+            vyi: float = vys[i]
+            vxj: float = vxs[j]
+            vyj: float = vys[j]
+
+            if pair_v > 0.0:
+                vblend: float = pair_v * q
+                if vblend > 0.40:
+                    vblend = 0.40
+                dvx: float = (vxj - vxi) * vblend
+                dvy: float = (vyj - vyi) * vblend
+                vxs[i] = vxi - fx + dvx
+                vys[i] = vyi - fy + dvy + strat_dy
+                vxs[j] = vxj + fx - dvx
+                vys[j] = vyj + fy - dvy - strat_dy
+            else:
+                vxs[i] = vxi - fx
+                vys[i] = vyi - fy + strat_dy
+                vxs[j] = vxj + fx
+                vys[j] = vyj + fy - strat_dy
+
+    def _apply_wall_forces_multitype(self, dt: float, two_rest: float) -> None:
+        vxs: list[float] = self.vxs
+        vys: list[float] = self.vys
+        dens: list[float] = self.densities
+        slots: list[int] = self.type_slots
+        mats: list[FluidMaterialDTO] = self._materials
+        wp_tab: list[float] = [max(float(m.pressure), 140.0) * 2.0 * dt for m in mats]
+        wv_tab: list[float] = [max(0.04, float(m.viscosity) * 0.30) for m in mats]
+
+        for i, wnx, wny, q in zip(
+            self._wpair_i, self._wpair_nx, self._wpair_ny, self._wpair_q
+        ):
+            ti: int = slots[i]
+            w_sum: float = dens[i] + WALL_BASE_DENSITY
+            norm_w: float = (w_sum - two_rest) / w_sum
+            if norm_w > 0.0:
+                wf: float = wp_tab[ti] * norm_w * q
+                vxs[i] -= wnx * wf
+                vys[i] -= wny * wf
+            drag_w: float = wv_tab[ti] * q
+            if drag_w > 0.25:
+                drag_w = 0.25
+            keep: float = 1.0 - drag_w
+            vxs[i] *= keep
+            vys[i] *= keep
+
     def _apply_cached_sph_forces(self, dt: float) -> None:
         """
         Pass 2 (Rules 2 & 3): pure flat-list pass over cached pairs with zero
-        grid lookups or `sqrt()` calls.
+        grid lookups or `sqrt()` calls. Uses single-material fast path when
+        all active particles share one fluid type.
         """
-        mat: FluidMaterialDTO = self.material
+        two_rest: float = 2.0 * REST_DENSITY
+        slots: list[int] = self.type_slots
+        first_slot: int = slots[0] if slots else self._active_slot
+        is_single_type: bool = all(s == first_slot for s in slots)
+        if not is_single_type:
+            self._apply_mobile_forces_multitype(dt, two_rest)
+            self._apply_wall_forces_multitype(dt, two_rest)
+            return
+
+        mat: FluidMaterialDTO = self._materials[first_slot]
         pressure_k: float = float(mat.pressure) * 2.2 * dt
         wall_pressure_k: float = max(float(mat.pressure), 140.0) * 2.0 * dt
         cohesion_k: float = float(mat.cohesion) * 1.8 * dt
         visc_k: float = float(mat.viscosity) * 0.40
         wall_visc_k: float = max(0.04, float(mat.viscosity) * 0.30)
-        two_rest: float = 2.0 * REST_DENSITY
 
         self._apply_mobile_forces(pressure_k, cohesion_k, visc_k, two_rest)
         self._apply_wall_forces(wall_pressure_k, wall_visc_k, two_rest)

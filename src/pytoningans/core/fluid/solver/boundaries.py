@@ -126,14 +126,23 @@ class BoundaryCollisionMixin(FluidSolverBase):
         obstacle_rects: Sequence[RectBounds],
         taskbar_rects: Sequence[RectBounds],
     ) -> RectBounds:
-        mat: FluidMaterialDTO = self.material
+        slots: list[int] = self.type_slots
         xs: list[float] = self.xs
         ys: list[float] = self.ys
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
-        grav_dy: float = float(mat.gravity) * dt
-        damp: float = float(mat.damping) ** (dt * FRAME_TO_SEC)
-        restitution: float = max(0.0, min(0.95, float(mat.restitution)))
+        mats: list[FluidMaterialDTO] = self._materials
+        first_slot: int = slots[0] if slots else self._active_slot
+        is_single_type: bool = all(s == first_slot for s in slots)
+        time_scale: float = dt * FRAME_TO_SEC
+        grav_tab: list[float] = [float(m.gravity) * dt for m in mats]
+        damp_tab: list[float] = [float(m.damping) ** time_scale for m in mats]
+        rest_tab: list[float] = [
+            max(0.0, min(0.95, float(m.restitution))) for m in mats
+        ]
+        s_grav_dy: float = grav_tab[first_slot]
+        s_damp: float = damp_tab[first_slot]
+        s_rest: float = rest_tab[first_slot]
         min_x: float = r
         max_x: float = max(r, bounds_w - r)
         min_y: float = r
@@ -148,6 +157,16 @@ class BoundaryCollisionMixin(FluidSolverBase):
         bb_b: float = float("-inf")
 
         for i in range(n):
+            if is_single_type:
+                grav_dy = s_grav_dy
+                damp = s_damp
+                restitution = s_rest
+            else:
+                ti: int = slots[i]
+                grav_dy = grav_tab[ti]
+                damp = damp_tab[ti]
+                restitution = rest_tab[ti]
+
             vx: float = vxs[i] * damp
             vy: float = (vys[i] + grav_dy) * damp
 

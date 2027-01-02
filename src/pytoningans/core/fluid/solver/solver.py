@@ -12,7 +12,9 @@ from ...api.fluid import (
     FluidPresetId,
     FluidSampleDTO,
 )
+from dataclasses import replace
 from .boundaries import BoundaryCollisionMixin
+from .constants import MAX_FLUID_TYPES
 from .coupling import EntityCouplingMixin
 from .gpu_backend import get_shared_fluid_gpu_backend
 from .grid import FluidGridMixin
@@ -40,52 +42,144 @@ class FluidSolver(
         material: Optional[FluidMaterialDTO] = None,
         max_particles: int = 1000,
     ) -> None:
-        self.xs = []
-        self.ys = []
-        self.vxs = []
-        self.vys = []
-        self.densities = []
-        self.material = (
-            material if material is not None else FLUID_PRESETS[FluidPresetId.WATER]
+        self.xs: list[float] = []
+        self.ys: list[float] = []
+        self.vxs: list[float] = []
+        self.vys: list[float] = []
+        self.densities: list[float] = []
+        self.type_slots: list[int] = []
+        self._materials: list[FluidMaterialDTO] = [
+            FLUID_PRESETS[FluidPresetId.WATER],
+            FLUID_PRESETS[FluidPresetId.SLIME],
+            FLUID_PRESETS[FluidPresetId.LAVA],
+            FLUID_PRESETS[FluidPresetId.ZERO_G],
+        ]
+        self._type_id_to_slot: dict[str, int] = {
+            FluidPresetId.WATER.value: 0,
+            FluidPresetId.SLIME.value: 1,
+            FluidPresetId.LAVA.value: 2,
+            FluidPresetId.ZERO_G.value: 3,
+        }
+        self._active_slot: int = 0
+        if material is not None:
+            norm_id: str = str(material.id or "water").strip().lower()
+            slot: int = self.register_material(norm_id, material)
+            self._active_slot = slot
+        self.max_particles: int = max(1, int(max_particles))
+        self._recycle_cursor: int = 0
+
+        self._wall_xs: list[float] = []
+        self._wall_ys: list[float] = []
+        self._wall_cache_key: Optional[tuple[tuple[int, int, int, int], ...]] = None
+        self._wall_step_key: int = 0
+
+        self._cell_head: list[int] = []
+        self._particle_next: list[int] = []
+        self._used_cells: list[int] = []
+        self._wall_head: list[int] = []
+        self._wall_next: list[int] = []
+        self._used_wall_cells: list[int] = []
+        self._grid_cols: int = 0
+        self._grid_rows: int = 0
+        self._cell_size: float = 20.0
+        self._grid_count: int = 0
+        self._wall_grid_dirty: bool = True
+        self._wall_version: int = 0
+        self._last_backend: str = "CPU"
+
+        self._pair_i: list[int] = []
+        self._pair_j: list[int] = []
+        self._pair_nx: list[float] = []
+        self._pair_ny: list[float] = []
+        self._pair_q: list[float] = []
+
+        self._wpair_i: list[int] = []
+        self._wpair_nx: list[float] = []
+        self._wpair_ny: list[float] = []
+        self._wpair_q: list[float] = []
+
+        self._last_active_bounds: Optional[QRectF] = None
+
+    @property
+    def material(self) -> FluidMaterialDTO:
+        return self._materials[self._active_slot]
+
+    @material.setter
+    def material(self, value: FluidMaterialDTO) -> None:
+        cur_id: str = self._materials[self._active_slot].id
+        updated: FluidMaterialDTO = (
+            value if value.id == cur_id else replace(value, id=cur_id)
         )
-        self.max_particles = max(1, int(max_particles))
-        self._recycle_cursor = 0
+        self._materials[self._active_slot] = updated
 
-        self._wall_xs = []
-        self._wall_ys = []
-        self._wall_cache_key = None
-        self._wall_step_key = 0
-
-        self._cell_head = []
-        self._particle_next = []
-        self._used_cells = []
-        self._wall_head = []
-        self._wall_next = []
-        self._used_wall_cells = []
-        self._grid_cols = 0
-        self._grid_rows = 0
-        self._cell_size = 20.0
-        self._grid_count = 0
-        self._wall_grid_dirty = True
-        self._wall_version = 0
-        self._last_backend = "CPU"
-
-        self._pair_i = []
-        self._pair_j = []
-        self._pair_nx = []
-        self._pair_ny = []
-        self._pair_q = []
-
-        self._wpair_i = []
-        self._wpair_nx = []
-        self._wpair_ny = []
-        self._wpair_q = []
-
-        self._last_active_bounds = None
+    @property
+    def active_type_id(self) -> str:
+        return self._materials[self._active_slot].id
 
     @property
     def count(self) -> int:
         return len(self.xs)
+
+    def register_material(self, type_id: str, material: FluidMaterialDTO) -> int:
+        norm: str = str(type_id).strip().lower() or "water"
+        mat: FluidMaterialDTO = (
+            material if material.id == norm else replace(material, id=norm)
+        )
+        existing: Optional[int] = self._type_id_to_slot.get(norm)
+        if existing is not None:
+            self._materials[existing] = mat
+            return existing
+        if len(self._materials) >= MAX_FLUID_TYPES:
+            return self._active_slot
+        slot: int = len(self._materials)
+        self._materials.append(mat)
+        self._type_id_to_slot[norm] = slot
+        return slot
+
+    def resolve_slot(self, fluid_type: Optional[FluidPresetId | str]) -> int:
+        if fluid_type is None:
+            return self._active_slot
+        norm: str = (
+            fluid_type.value
+            if isinstance(fluid_type, FluidPresetId)
+            else str(fluid_type).strip().lower()
+        )
+        existing: Optional[int] = self._type_id_to_slot.get(norm)
+        if existing is not None:
+            return existing
+        for pid, dto in FLUID_PRESETS.items():
+            if pid.value == norm or dto.name.lower() == norm:
+                return self._type_id_to_slot[pid.value]
+        return self._active_slot
+
+    def get_material(self, type_id: FluidPresetId | str) -> FluidMaterialDTO:
+        return self._materials[self.resolve_slot(type_id)]
+
+    def get_material_by_slot(self, slot: int) -> FluidMaterialDTO:
+        if 0 <= slot < len(self._materials):
+            return self._materials[slot]
+        return self._materials[0]
+
+    def list_type_ids(self) -> list[str]:
+        return [m.id for m in self._materials]
+
+    def get_type_counts(self) -> dict[str, int]:
+        counts: dict[str, int] = {}
+        mats: list[FluidMaterialDTO] = self._materials
+        for sl in self.type_slots:
+            tid: str = mats[sl].id
+            counts[tid] = counts.get(tid, 0) + 1
+        return counts
+
+    def set_active_type(self, type_id: FluidPresetId | str) -> int:
+        self._active_slot = self.resolve_slot(type_id)
+        return self._active_slot
+
+    def replace_all_type(self, type_id: FluidPresetId | str) -> None:
+        slot: int = self.resolve_slot(type_id)
+        self._active_slot = slot
+        if self.type_slots:
+            self.type_slots = [slot] * len(self.type_slots)
 
     @property
     def wall_particle_count(self) -> int:
@@ -105,6 +199,7 @@ class FluidSolver(
         self.vxs.clear()
         self.vys.clear()
         self.densities.clear()
+        self.type_slots.clear()
         self._recycle_cursor = 0
         self._clear_mobile_grid()
         self._clear_pairs()
@@ -119,6 +214,7 @@ class FluidSolver(
             del self.vxs[self.max_particles :]
             del self.vys[self.max_particles :]
             del self.densities[self.max_particles :]
+            del self.type_slots[self.max_particles :]
             self._grid_count = 0
         if self._recycle_cursor >= len(self.xs):
             self._recycle_cursor = 0
@@ -130,12 +226,14 @@ class FluidSolver(
             self.ys[idx] = self.ys[last]
             self.vxs[idx] = self.vxs[last]
             self.vys[idx] = self.vys[last]
+            self.type_slots[idx] = self.type_slots[last]
             if idx < len(self.densities) and last < len(self.densities):
                 self.densities[idx] = self.densities[last]
         self.xs.pop()
         self.ys.pop()
         self.vxs.pop()
         self.vys.pop()
+        self.type_slots.pop()
         if self.densities:
             self.densities.pop()
         self._grid_count = 0
@@ -150,7 +248,9 @@ class FluidSolver(
         vy: float = 0.0,
         *,
         recycle: bool = False,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> bool:
+        slot: int = self.resolve_slot(fluid_type)
         n: int = len(self.xs)
         if n >= self.max_particles:
             if not recycle or n == 0:
@@ -160,6 +260,7 @@ class FluidSolver(
             self.ys[idx] = float(y)
             self.vxs[idx] = float(vx)
             self.vys[idx] = float(vy)
+            self.type_slots[idx] = slot
             if idx < len(self.densities):
                 self.densities[idx] = 1.0
             self._recycle_cursor = (idx + 1) % n
@@ -170,6 +271,7 @@ class FluidSolver(
         self.vxs.append(float(vx))
         self.vys.append(float(vy))
         self.densities.append(1.0)
+        self.type_slots.append(slot)
         self._grid_count = 0
         return True
 
@@ -184,6 +286,7 @@ class FluidSolver(
         vy: float = 0.0,
         speed_spread: float = 90.0,
         recycle: bool = False,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> int:
         spawned: int = 0
         rad: float = max(0.0, float(radius))
@@ -196,11 +299,11 @@ class FluidSolver(
             spd: float = random.uniform(0.0, spread)
             sang: float = random.uniform(0.0, math.tau)
             ok: bool = self.spawn_particle(
-                px,
-                py,
+                px, py,
                 vx + math.cos(sang) * spd,
                 vy + math.sin(sang) * spd,
                 recycle=recycle,
+                fluid_type=fluid_type,
             )
             if ok:
                 spawned += 1
@@ -313,8 +416,18 @@ class FluidSolver(
             return FluidSampleDTO(count=0, vx=0.0, vy=0.0, density=0.0)
         vxs: list[float] = self.vxs
         vys: list[float] = self.vys
+        slots: list[int] = self.type_slots
+        mats: list[FluidMaterialDTO] = self._materials
         sum_vx: float = sum(vxs[i] for i in hits)
         sum_vy: float = sum(vys[i] for i in hits)
+        tcounts: dict[str, int] = {}
+        for i in hits:
+            tid: str = mats[slots[i]].id
+            tcounts[tid] = tcounts.get(tid, 0) + 1
+        ordered: tuple[tuple[str, int], ...] = tuple(
+            sorted(tcounts.items(), key=lambda kv: -kv[1])
+        )
+        dom_type: str = ordered[0][0] if ordered else ""
         pr: float = max(3.0, self.material.particle_radius)
         capacity: float = max(1.0, (math.pi * radius * radius) / (pr * pr * 3.2))
         return FluidSampleDTO(
@@ -322,6 +435,8 @@ class FluidSolver(
             vx=sum_vx / count,
             vy=sum_vy / count,
             density=min(1.0, count / capacity),
+            dominant_type=dom_type,
+            type_counts=ordered,
         )
 
     def _substep(
@@ -390,6 +505,8 @@ class FluidSolver(
                     dt=dt,
                     substeps=gpu_substeps,
                     material=self.material,
+                    type_slots=self.type_slots,
+                    materials=self._materials,
                     h=h,
                     cols=self._grid_cols,
                     rows=self._grid_rows,

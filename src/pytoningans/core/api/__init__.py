@@ -103,6 +103,7 @@ from .modpack import (
 
 from .fluid import (
     FLUID_PRESETS,
+    FluidContactDTO,
     FluidEmitterInfo,
     FluidMaterialDTO,
     FluidPresetId,
@@ -222,6 +223,7 @@ __all__ = [
 
     # Fluid Simulation
     "FLUID_PRESETS",
+    "FluidContactDTO",
     "FluidEmitterInfo",
     "FluidMaterialDTO",
     "FluidPresetId",

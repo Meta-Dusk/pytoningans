@@ -60,10 +60,16 @@ class FluidMaterialDTO:
     damping: float = 0.992
     particle_radius: float = 7.0
     pixel_scale: int = 6
+    id: str = "water"
+    density_mass: float = 1.0
+    damage_per_sec: float = 0.0
+    bounce_boost: float = 0.0
+    steam_on_water: bool = False
 
 
 FLUID_PRESETS: dict[FluidPresetId, FluidMaterialDTO] = {
     FluidPresetId.WATER: FluidMaterialDTO(
+        id="water",
         name="Water",
         color="#38bdf8",
         highlight_color="#e0f2fe",
@@ -77,8 +83,13 @@ FLUID_PRESETS: dict[FluidPresetId, FluidMaterialDTO] = {
         drag=0.90,
         damping=0.993,
         particle_radius=7.0,
+        density_mass=1.0,
+        damage_per_sec=0.0,
+        bounce_boost=0.0,
+        steam_on_water=False,
     ),
     FluidPresetId.SLIME: FluidMaterialDTO(
+        id="slime",
         name="Slime",
         color="#4ade80",
         highlight_color="#dcfce7",
@@ -92,8 +103,13 @@ FLUID_PRESETS: dict[FluidPresetId, FluidMaterialDTO] = {
         drag=0.78,
         damping=0.990,
         particle_radius=8.5,
+        density_mass=1.35,
+        damage_per_sec=0.0,
+        bounce_boost=0.85,
+        steam_on_water=False,
     ),
     FluidPresetId.LAVA: FluidMaterialDTO(
+        id="lava",
         name="Lava",
         color="#f97316",
         highlight_color="#fef08a",
@@ -107,8 +123,13 @@ FLUID_PRESETS: dict[FluidPresetId, FluidMaterialDTO] = {
         drag=0.74,
         damping=0.988,
         particle_radius=8.0,
+        density_mass=2.2,
+        damage_per_sec=14.0,
+        bounce_boost=0.45,
+        steam_on_water=True,
     ),
     FluidPresetId.ZERO_G: FluidMaterialDTO(
+        id="zero_g",
         name="Zero-G",
         color="#a855f7",
         highlight_color="#f0abfc",
@@ -122,6 +143,10 @@ FLUID_PRESETS: dict[FluidPresetId, FluidMaterialDTO] = {
         drag=0.94,
         damping=0.995,
         particle_radius=7.5,
+        density_mass=0.65,
+        damage_per_sec=0.0,
+        bounce_boost=0.0,
+        steam_on_water=False,
     ),
 }
 
@@ -149,6 +174,7 @@ class FluidEmitterInfo:
     rate: float
     spread: float
     radius: float
+    fluid_type: str = "water"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -159,6 +185,21 @@ class FluidSampleDTO:
     vx: float
     vy: float
     density: float
+    dominant_type: str = ""
+    type_counts: tuple[tuple[str, int], ...] = ()
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FluidContactDTO:
+    """Snapshot describing fluid contact with an entity, item, or structure."""
+
+    dominant_type: str
+    material: FluidMaterialDTO
+    submerged_count: int
+    submerged_fraction: float
+    flow_vx: float
+    flow_vy: float
+    type_counts: tuple[tuple[str, int], ...] = ()
 
 
 @runtime_checkable
@@ -179,6 +220,14 @@ class IFluidSimulation(Protocol):
 
     @property
     def material(self) -> FluidMaterialDTO:
+        ...
+
+    @property
+    def active_type_id(self) -> str:
+        ...
+
+    @property
+    def fluid_hazards(self) -> bool:
         ...
 
     @property
@@ -213,6 +262,24 @@ class IFluidSimulation(Protocol):
         ...
 
     def set_material(self, material: FluidMaterialDTO) -> None:
+        ...
+
+    def register_fluid_type(self, type_id: str, material: FluidMaterialDTO) -> str:
+        ...
+
+    def get_fluid_material(self, type_id: FluidPresetId | str) -> FluidMaterialDTO:
+        ...
+
+    def list_fluid_types(self) -> list[str]:
+        ...
+
+    def get_type_counts(self) -> dict[str, int]:
+        ...
+
+    def set_active_fluid_type(self, type_id: FluidPresetId | str) -> None:
+        ...
+
+    def replace_all_fluid_type(self, type_id: FluidPresetId | str) -> None:
         ...
 
     def update_physics(
@@ -250,6 +317,7 @@ class IFluidSimulation(Protocol):
         collide_windows: Optional[bool] = None,
         entity_coupling: Optional[bool] = None,
         cursor_wake: Optional[bool] = None,
+        fluid_hazards: Optional[bool] = None,
     ) -> None:
         ...
 
@@ -261,6 +329,7 @@ class IFluidSimulation(Protocol):
         vy: float = 0.0,
         *,
         recycle: bool = False,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> bool:
         ...
 
@@ -275,6 +344,7 @@ class IFluidSimulation(Protocol):
         vy: float = 0.0,
         speed_spread: float = 90.0,
         recycle: bool = False,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> int:
         ...
 
@@ -302,6 +372,7 @@ class IFluidSimulation(Protocol):
         rate: float = 45.0,
         spread: float = 28.0,
         radius: float = 10.0,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> int:
         ...
 

@@ -15,9 +15,9 @@ from ..api.fluid import (
     FluidRenderMode,
     FluidSampleDTO,
     FluidToolMode,
-    get_fluid_preset,
 )
 from ..settings import SettingsManager
+from .reactions import FluidReactionEngine
 from .renderer import FluidFieldItem
 from .solver import FluidSolver
 
@@ -37,6 +37,7 @@ class _EmitterRecord:
     rate: float
     spread: float
     radius: float
+    fluid_type: str = "water"
     accumulator: float = 0.0
 
 
@@ -56,6 +57,8 @@ class FluidSimulation:
         self._collide_windows: bool = True
         self._entity_coupling: bool = True
         self._cursor_wake: bool = True
+        self._fluid_hazards: bool = True
+        self._reactions = FluidReactionEngine()
         self._brush_radius: float = 44.0
         self._brush_rate: float = 55.0
 
@@ -89,6 +92,14 @@ class FluidSimulation:
     @property
     def material(self) -> FluidMaterialDTO:
         return self.solver.material
+
+    @property
+    def active_type_id(self) -> str:
+        return self.solver.active_type_id
+
+    @property
+    def fluid_hazards(self) -> bool:
+        return self._fluid_hazards
 
     @property
     def active_tool(self) -> FluidToolMode:
@@ -134,11 +145,32 @@ class FluidSimulation:
         self.graphics_item.set_bounds(width, height)
 
     def apply_preset(self, preset: FluidPresetId | str) -> None:
-        self.solver.material = get_fluid_preset(preset)
-        self.graphics_item.update_dirty_region()
+        self.set_active_fluid_type(preset)
 
     def set_material(self, material: FluidMaterialDTO) -> None:
         self.solver.material = material
+        self.graphics_item.update_dirty_region()
+
+    def register_fluid_type(self, type_id: str, material: FluidMaterialDTO) -> str:
+        slot: int = self.solver.register_material(type_id, material)
+        self.graphics_item.update_dirty_region()
+        return self.solver.get_material_by_slot(slot).id
+
+    def get_fluid_material(self, type_id: FluidPresetId | str) -> FluidMaterialDTO:
+        return self.solver.get_material(type_id)
+
+    def list_fluid_types(self) -> list[str]:
+        return self.solver.list_type_ids()
+
+    def get_type_counts(self) -> dict[str, int]:
+        return self.solver.get_type_counts()
+
+    def set_active_fluid_type(self, type_id: FluidPresetId | str) -> None:
+        self.solver.set_active_type(type_id)
+        self.graphics_item.update_dirty_region()
+
+    def replace_all_fluid_type(self, type_id: FluidPresetId | str) -> None:
+        self.solver.replace_all_type(type_id)
         self.graphics_item.update_dirty_region()
 
     def update_physics(
@@ -236,6 +268,7 @@ class FluidSimulation:
         collide_windows: Optional[bool] = None,
         entity_coupling: Optional[bool] = None,
         cursor_wake: Optional[bool] = None,
+        fluid_hazards: Optional[bool] = None,
     ) -> None:
         if collide_windows is not None:
             self._collide_windows = bool(collide_windows)
@@ -243,6 +276,8 @@ class FluidSimulation:
             self._entity_coupling = bool(entity_coupling)
         if cursor_wake is not None:
             self._cursor_wake = bool(cursor_wake)
+        if fluid_hazards is not None:
+            self._fluid_hazards = bool(fluid_hazards)
 
     # ------------------------------------------------------------------
     # Simulation operations
@@ -256,8 +291,11 @@ class FluidSimulation:
         vy: float = 0.0,
         *,
         recycle: bool = False,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> bool:
-        ok: bool = self.solver.spawn_particle(x, y, vx, vy, recycle=recycle)
+        ok: bool = self.solver.spawn_particle(
+            x, y, vx, vy, recycle=recycle, fluid_type=fluid_type
+        )
         if ok:
             self.graphics_item.setVisible(True)
         return ok
@@ -273,6 +311,7 @@ class FluidSimulation:
         vy: float = 0.0,
         speed_spread: float = 90.0,
         recycle: bool = False,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> int:
         spawned: int = self.solver.spawn_burst(
             x,
@@ -283,6 +322,7 @@ class FluidSimulation:
             vy=vy,
             speed_spread=speed_spread,
             recycle=recycle,
+            fluid_type=fluid_type,
         )
         if spawned > 0:
             self.graphics_item.setVisible(True)
@@ -332,9 +372,13 @@ class FluidSimulation:
         rate: float = 45.0,
         spread: float = 28.0,
         radius: float = 10.0,
+        fluid_type: Optional[FluidPresetId | str] = None,
     ) -> int:
         eid: int = self._next_emitter_id
         self._next_emitter_id += 1
+        resolved_type: str = self.solver.get_material_by_slot(
+            self.solver.resolve_slot(fluid_type)
+        ).id
         self._emitters.append(
             _EmitterRecord(
                 id=eid,
@@ -345,6 +389,7 @@ class FluidSimulation:
                 rate=max(1.0, float(rate)),
                 spread=max(0.0, float(spread)),
                 radius=max(0.0, float(radius)),
+                fluid_type=resolved_type,
             )
         )
         self.graphics_item.setVisible(True)
@@ -375,6 +420,7 @@ class FluidSimulation:
                 rate=em.rate,
                 spread=em.spread,
                 radius=em.radius,
+                fluid_type=em.fluid_type,
             )
             for em in self._emitters
         ]
@@ -384,6 +430,7 @@ class FluidSimulation:
 
     def clear(self) -> None:
         self._emitters.clear()
+        self._reactions.clear()
         self.solver.clear()
         self.graphics_item.update_dirty_region()
         if not self.is_tool_active:
@@ -400,6 +447,7 @@ class FluidSimulation:
                 self._world.view.viewport().unsetCursor()
             self._world.sync_input_capture()
         self._emitters.clear()
+        self._reactions.clear()
         self.solver.clear()
         self.graphics_item.update_dirty_region()
         self.graphics_item.setVisible(False)
@@ -504,6 +552,7 @@ class FluidSimulation:
                 vy=em.vy,
                 speed_spread=em.spread,
                 recycle=True,
+                fluid_type=em.fluid_type,
             )
 
     def _step_active_brush(
@@ -633,7 +682,15 @@ class FluidSimulation:
             use_gpu=use_gpu,
         )
         if surviving > 0 and self._entity_coupling:
-            self.solver.couple_entities(dt, entities, items)
+            contacts = self.solver.couple_entities(dt, entities, items)
+            self._reactions.process_contacts(
+                dt,
+                contacts,
+                hazards_enabled=self._fluid_hazards,
+                world=self._world,
+            )
+        if surviving > 1:
+            self._reactions.emit_mixing_steam(dt, self.solver, self._world)
 
         if self.has_activity:
             if not self.graphics_item.isVisible():

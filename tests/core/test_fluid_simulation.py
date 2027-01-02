@@ -518,16 +518,19 @@ def test_fluid_v2_calm_pile_no_popcorn_and_voxel_scale(
 
 def test_fluid_gpu_shader_sources_and_param_packing() -> None:
     from pytoningans.core.fluid.solver.gpu_shaders import (
+        MAT_TABLE_BYTE_SIZE,
         PARAMS_BYTE_SIZE,
         SHADER_BUILD_GRID,
         SHADER_CLEAR_GRID,
         SHADER_DENSITY,
         SHADER_FORCES_INTEGRATE,
+        pack_material_table,
         pack_rects,
         pack_sim_params,
     )
 
     assert PARAMS_BYTE_SIZE == 96
+    assert MAT_TABLE_BYTE_SIZE == 768
     for src in (
         SHADER_CLEAR_GRID,
         SHADER_BUILD_GRID,
@@ -539,7 +542,15 @@ def test_fluid_gpu_shader_sources_and_param_packing() -> None:
         assert "std430" in src
 
     assert "binding = 9" in SHADER_FORCES_INTEGRATE
+    assert "binding = 10" in SHADER_FORCES_INTEGRATE
+    assert "binding = 11" in SHADER_FORCES_INTEGRATE
     assert "min(0.55, viscW)" in SHADER_FORCES_INTEGRATE
+
+    mat_table = pack_material_table(
+        [FLUID_PRESETS[FluidPresetId.WATER], FLUID_PRESETS[FluidPresetId.LAVA]],
+        0.016,
+    )
+    assert len(mat_table) * 4 == 768
 
     packed: bytes = pack_sim_params(
         count=10,
@@ -656,6 +667,197 @@ def test_fluid_smart_accel_mode_and_stats_overlay(
         )
         world.update_systems(16)
         assert world.get_acceleration_status().engaged is True
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_multi_fluid_coexistence_stratification_and_replace_all(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    from pytoningans.core.api import FluidMaterialDTO
+
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        fl = em.active_worlds[0].fluid
+        fl.spawn_burst(
+            120.0, 120.0, count=20, radius=16.0, speed_spread=0.0, fluid_type="water"
+        )
+        fl.apply_preset(FluidPresetId.LAVA)
+        fl.spawn_burst(
+            120.0, 120.0, count=20, radius=16.0, speed_spread=0.0, fluid_type="lava"
+        )
+        # apply_preset must NOT overwrite existing fluid types
+        counts = fl.get_type_counts()
+        assert counts.get("water") == 20
+        assert counts.get("lava") == 20
+
+        fl.spawn_burst(
+            240.0, 120.0, count=15, radius=12.0, speed_spread=0.0, fluid_type="zero_g"
+        )
+        # Register a custom fluid material
+        honey = FluidMaterialDTO(
+            id="honey",
+            name="Honey",
+            color="#f59e0b",
+            highlight_color="#fef3c7",
+            core_color="#b45309",
+            gravity=500.0,
+            viscosity=0.45,
+            density_mass=1.8,
+        )
+        reg_id = fl.register_fluid_type("honey", honey)
+        assert reg_id == "honey"
+        fl.spawn_burst(
+            320.0, 120.0, count=5, radius=8.0, speed_spread=0.0, fluid_type="honey"
+        )
+        assert fl.get_type_counts()["honey"] == 5
+
+        for _ in range(30):
+            fl.update(0.016, 400.0, 300.0)
+
+        # Zero-G stays near its spawn height while Water and Lava fall
+        solver = fl.solver
+        mats = solver._materials
+        zero_g_ys = [
+            solver.ys[i]
+            for i, sl in enumerate(solver.type_slots)
+            if mats[sl].id == "zero_g"
+        ]
+        lava_ys = [
+            solver.ys[i]
+            for i, sl in enumerate(solver.type_slots)
+            if mats[sl].id == "lava"
+        ]
+        assert sum(zero_g_ys) / len(zero_g_ys) < sum(lava_ys) / len(lava_ys) - 30.0
+
+        sample = fl.sample_at(240.0, 120.0, radius=60.0)
+        assert sample.dominant_type == "zero_g"
+        assert dict(sample.type_counts).get("zero_g", 0) > 0
+
+        # Replace All converts every existing particle to Slime
+        fl.replace_all_fluid_type(FluidPresetId.SLIME)
+        assert fl.get_type_counts() == {"slime": 60}
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_multi_fluid_renderer_all_four_modes(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        fl = em.active_worlds[0].fluid
+        fl.spawn_burst(
+            70.0, 120.0, count=25, radius=14.0, speed_spread=0.0, fluid_type="water"
+        )
+        fl.spawn_burst(
+            150.0, 120.0, count=25, radius=14.0, speed_spread=0.0, fluid_type="slime"
+        )
+        fl.spawn_burst(
+            230.0, 120.0, count=25, radius=14.0, speed_spread=0.0, fluid_type="lava"
+        )
+        fl.update(0.016, 300.0, 300.0)
+
+        for mode in (
+            FluidRenderMode.METABALL,
+            FluidRenderMode.PIXEL,
+            FluidRenderMode.DROPLET,
+            FluidRenderMode.ASCII,
+        ):
+            fl.set_render_mode(mode)
+            canvas = QImage(300, 300, QImage.Format.Format_ARGB32_Premultiplied)
+            canvas.fill(0)
+            painter = QPainter(canvas)
+            opt = QStyleOptionGraphicsItem()
+            opt.exposedRect = QRectF(0.0, 0.0, 300.0, 300.0)
+            fl.graphics_item.paint(painter, opt, None)
+            painter.end()
+
+            has_blue = False
+            has_green = False
+            has_red_orange = False
+            for y in range(60, 180, 3):
+                for x in range(30, 270, 3):
+                    c = canvas.pixelColor(x, y)
+                    if c.alpha() < 40:
+                        continue
+                    if c.blue() > c.red() + 40:
+                        has_blue = True
+                    elif c.green() > c.red() + 40 and c.green() > c.blue() + 20:
+                        has_green = True
+                    elif c.red() > c.blue() + 60:
+                        has_red_orange = True
+            assert has_blue and has_green and has_red_orange, (
+                f"Mode {mode} missing distinct hues: "
+                f"blue={has_blue}, green={has_green}, lava={has_red_orange}"
+            )
+    finally:
+        em.shutdown()
+        qapp.processEvents()
+
+
+def test_entity_fluid_reactions_lava_damage_slime_bounce_and_behavior_override(
+    qapp: QApplication, isolated_settings: SettingsManager, tmp_path: Path
+) -> None:
+    from pytoningans.core.api import BaseEntityBehavior
+
+    class _DamageableEntity(_DummyEntity):
+        def __init__(self, x: float, y: float, vx: float = 0.0, vy: float = 0.0) -> None:
+            super().__init__(x, y, vx, vy)
+            self.damage_taken: int = 0
+            self.behavior: Any = None
+
+        def take_damage(self, amount: int) -> None:
+            self.damage_taken += int(amount)
+
+    class _ImmuneBehavior(BaseEntityBehavior):
+        def __init__(self) -> None:
+            self.seen_types: list[str] = []
+
+        def on_fluid_contact(self, entity: Any, contact: Any) -> bool:
+            self.seen_types.append(contact.dominant_type)
+            return True
+
+    em = EntityManager(ModManager(tmp_path.as_posix()))
+    try:
+        fl = em.active_worlds[0].fluid
+
+        # 1. Lava damages entities by default (pool rests on bottom floor at y=250..296)
+        for gx in range(88, 160, 8):
+            for gy in range(256, 296, 8):
+                fl.spawn_particle(float(gx), float(gy), fluid_type="lava")
+        victim = _DamageableEntity(100.0, 255.0, vy=1.0)
+        for _ in range(45):
+            fl.update(0.02, 400.0, 300.0, entities=[cast(Any, victim)])
+        assert victim.damage_taken > 0
+
+        # 2. Disabling fluid_hazards suppresses Lava damage
+        fl.set_interaction_flags(fluid_hazards=False)
+        safe_ent = _DamageableEntity(100.0, 255.0, vy=1.0)
+        for _ in range(45):
+            fl.update(0.02, 400.0, 300.0, entities=[cast(Any, safe_ent)])
+        assert safe_ent.damage_taken == 0
+
+        # 3. Behavior on_fluid_contact returning True suppresses built-in damage even when enabled
+        fl.set_interaction_flags(fluid_hazards=True)
+        immune_ent = _DamageableEntity(100.0, 255.0, vy=1.0)
+        beh = _ImmuneBehavior()
+        immune_ent.behavior = beh
+        for _ in range(45):
+            fl.update(0.02, 400.0, 300.0, entities=[cast(Any, immune_ent)])
+        assert "lava" in beh.seen_types
+        assert immune_ent.damage_taken == 0
+
+        # 4. Slime bounces a falling body upward
+        fl.clear()
+        for gx in range(88, 160, 8):
+            for gy in range(256, 296, 8):
+                fl.spawn_particle(float(gx), float(gy), fluid_type="slime")
+        bouncer = _DamageableEntity(100.0, 255.0, vy=6.0)
+        fl.update(0.016, 400.0, 300.0, entities=[cast(Any, bouncer)])
+        assert bouncer.velocity_y < 0.0
     finally:
         em.shutdown()
         qapp.processEvents()

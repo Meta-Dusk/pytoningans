@@ -16,7 +16,10 @@ class FluidSolverBase:
     vxs: list[float]
     vys: list[float]
     densities: list[float]
-    material: FluidMaterialDTO
+    type_slots: list[int]
+    _materials: list[FluidMaterialDTO]
+    _type_id_to_slot: dict[str, int]
+    _active_slot: int
     max_particles: int
     _recycle_cursor: int
 
@@ -54,6 +57,10 @@ class FluidSolverBase:
     _wpair_q: list[float]
 
     _last_active_bounds: Optional[QRectF]
+
+    @property
+    def material(self) -> FluidMaterialDTO:
+        return self._materials[self._active_slot]
 
     def _rebuild_mobile_grid(self) -> None:
         raise NotImplementedError

@@ -16,11 +16,13 @@ from shiboken6 import isValid
 
 from .constants import FRAME_TO_SEC, REST_DENSITY, WALL_BASE_DENSITY
 from .gpu_shaders import (
+    MAT_TABLE_BYTE_SIZE,
     PARAMS_BYTE_SIZE,
     SHADER_BUILD_GRID,
     SHADER_CLEAR_GRID,
     SHADER_DENSITY,
     SHADER_FORCES_INTEGRATE,
+    pack_material_table,
     pack_rects,
     pack_sim_params,
 )
@@ -89,7 +91,7 @@ class FluidGpuComputeBackend:
             raise RuntimeError("Failed to make OpenGL 4.3 context current")
 
         self._destroyed: bool = False
-        self._bufs = (ctypes.c_uint * 10)()
+        self._bufs = (ctypes.c_uint * 12)()
         self._cap_particles: int = 0
         self._cap_cells: int = 0
         self._cap_walls: int = 0
@@ -103,7 +105,7 @@ class FluidGpuComputeBackend:
             self._p_grid = _compile_compute_program(SHADER_BUILD_GRID)
             self._p_dens = _compile_compute_program(SHADER_DENSITY)
             self._p_force = _compile_compute_program(SHADER_FORCES_INTEGRATE)
-            self._gl_gen_buffers(10, self._bufs)
+            self._gl_gen_buffers(12, self._bufs)
             self._init_buffers()
         except Exception:
             self._ctx.doneCurrent()
@@ -156,8 +158,11 @@ class FluidGpuComputeBackend:
         self._b_whead: int = int(self._bufs[7])
         self._b_wnext: int = int(self._bufs[8])
         self._b_rects: int = int(self._bufs[9])
+        self._b_mats: int = int(self._bufs[10])
+        self._b_types: int = int(self._bufs[11])
 
         self._alloc_ssbo(self._b_params, max(16, PARAMS_BYTE_SIZE))
+        self._alloc_ssbo(self._b_mats, max(16, MAT_TABLE_BYTE_SIZE))
         self._ensure_particle_capacity(256)
         self._ensure_cell_capacity(1024)
         self._ensure_wall_capacity(64)
@@ -178,6 +183,7 @@ class FluidGpuComputeBackend:
         self._alloc_ssbo(self._b_next, cap * 4)
         self._alloc_ssbo(self._b_dens, cap * 4)
         self._alloc_ssbo(self._b_out, cap * 16)
+        self._alloc_ssbo(self._b_types, cap * 4)
         self._out_buf = array.array("f", [0.0] * (cap * 4))
 
     def _ensure_cell_capacity(self, needed: int) -> None:
@@ -262,6 +268,8 @@ class FluidGpuComputeBackend:
         base(_GL_SHADER_STORAGE_BUFFER, 7, self._b_whead)
         base(_GL_SHADER_STORAGE_BUFFER, 8, self._b_wnext)
         base(_GL_SHADER_STORAGE_BUFFER, 9, self._b_rects)
+        base(_GL_SHADER_STORAGE_BUFFER, 10, self._b_mats)
+        base(_GL_SHADER_STORAGE_BUFFER, 11, self._b_types)
 
     def _dispatch_substeps(self, substeps: int, groups_c: int, groups_p: int) -> int:
         dispatch = self._gl_dispatch_compute
@@ -299,6 +307,8 @@ class FluidGpuComputeBackend:
         dt: float,
         substeps: int,
         material: FluidMaterialDTO,
+        type_slots: list[int],
+        materials: Sequence[FluidMaterialDTO],
         h: float,
         cols: int,
         rows: int,
@@ -384,6 +394,23 @@ class FluidGpuComputeBackend:
             self._gl_bind_buffer(_GL_SHADER_STORAGE_BUFFER, self._b_params)
             self._gl_buffer_sub_data(_GL_SHADER_STORAGE_BUFFER, 0, len(params), params)
 
+            type_arr: array.array[int] = array.array("i", type_slots)
+            self._gl_bind_buffer(_GL_SHADER_STORAGE_BUFFER, self._b_types)
+            self._gl_buffer_sub_data(
+                _GL_SHADER_STORAGE_BUFFER,
+                0,
+                n * 4,
+                ctypes.c_void_p(type_arr.buffer_info()[0]),
+            )
+            mat_arr: array.array[float] = pack_material_table(materials, sub_dt)
+            self._gl_bind_buffer(_GL_SHADER_STORAGE_BUFFER, self._b_mats)
+            self._gl_buffer_sub_data(
+                _GL_SHADER_STORAGE_BUFFER,
+                0,
+                MAT_TABLE_BYTE_SIZE,
+                ctypes.c_void_p(mat_arr.buffer_info()[0]),
+            )
+
             self._bind_static_ssbos()
             groups_c: int = (total_cells + 255) // 256
             groups_p: int = (n + 127) // 128
@@ -429,7 +456,7 @@ class FluidGpuComputeBackend:
         if isValid(self._ctx) and isValid(self._surface):
             if self._ctx.makeCurrent(self._surface):
                 try:
-                    self._gl_delete_buffers(10, self._bufs)
+                    self._gl_delete_buffers(12, self._bufs)
                     for prog in (
                         self._p_clear,
                         self._p_grid,
